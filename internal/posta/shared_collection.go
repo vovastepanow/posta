@@ -85,7 +85,7 @@ func sharedSourceEligible(platform string, entry jx.M) bool {
 // do not interrupt a running job or schedule a recently completed job again.
 func (a *App) RequestSharedCollection(ctx context.Context, topic string, priority int) {
 	topic = strings.TrimSpace(topic)
-	key := TopicNorm(topic)
+	key := literalIntentKey(topic)
 	if key == "" || a.TopicLookup(topic) == nil {
 		return
 	}
@@ -349,7 +349,7 @@ func (a *App) waitSharedCollection(ctx context.Context, topic string) {
 	defer tick.Stop()
 	for {
 		var pending bool
-		err := a.DB.Pool.QueryRow(ctx, `SELECT requested_at>0 AND requested_at <= $2 FROM topic_collection_queue WHERE topic_key=$1`, TopicNorm(topic), now()).Scan(&pending)
+		err := a.DB.Pool.QueryRow(ctx, `SELECT requested_at>0 AND requested_at <= $2 FROM topic_collection_queue WHERE topic_key=$1`, literalIntentKey(topic), now()).Scan(&pending)
 		if err != nil || !pending {
 			return
 		}

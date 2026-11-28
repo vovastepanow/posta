@@ -84,7 +84,7 @@ func TestSharedCollectionQueuePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	topic := a.TopicRegistry()[0].Title
-	key := TopicNorm(topic)
+	key := literalIntentKey(topic)
 	if _, err = d.Pool.Exec(ctx, `DELETE FROM topic_collection_queue`); err != nil {
 		t.Fatal(err)
 	}

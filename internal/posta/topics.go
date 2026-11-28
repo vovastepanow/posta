@@ -25,6 +25,7 @@ const (
 
 // TopicProfile — профиль темы от умной модели: критерии, вопрос, план поиска. Идёт во все промпты темы.
 type TopicProfile struct {
+	OpenIntent string `json:"open_intent,omitempty"` // exact intent for newly generated criteria
 	Criteria   string   `json:"criteria"`
 	Exclude    string   `json:"exclude"`
 	Question   string   `json:"question"`
@@ -503,7 +504,7 @@ func (a *App) TopicOwnSourceCount(e *Topic, d *SourceDB) int {
 	for _, c := range CatalogKinds {
 		for _, s := range *d.List(c.Kind) {
 			for _, t := range jx.Strs(s, "topics") {
-				if names[TopicNorm(t)] {
+				if (a.openProfilesEnabled() && a.TopicSame(t, e.Title)) || (!a.openProfilesEnabled() && names[TopicNorm(t)]) {
 					count++
 					break
 				}
@@ -697,7 +698,7 @@ func (u *U) TopicPublic(e *Topic, d *SourceDB) jx.M {
 		out := jx.M{"id": e.ID, "title": e.Title, "path": e.Title, "scope":"narrow", "nsfw": u.TopicIsRestricted(e.Title), "parent":nil,
 			"children":[]string{}, "aliases":[]string{}, "key":"", "hint":"", "about":e.About, "own_sources":u.TopicOwnSourceCount(e,d),
 			"uses_parent_sources":false, "hashtags":jx.M{}, "criteria":"", "exclude":"", "question":"", "profile":nil}
-		if p := e.Profile; p != nil && p.V == TopicProfileVersion && e.Key == "" {
+		if p := openProfileCriteria(e); p != nil {
 			out["criteria"], out["exclude"], out["question"] = p.Criteria, p.Exclude, p.Question
 			out["profile"] = jx.M{"smart": p.Smart, "at": p.At}
 		}
@@ -949,7 +950,12 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 			kw = append(kw, k)
 		}
 	}
-	kw = topicProfileKeywords(e.Entities, uniqueStrings(kw))
+	entities := e.Entities
+	seedQueries := e.Queries
+	if u.openProfilesEnabled() {
+		entities, seedQueries = nil, nil
+	}
+	kw = topicProfileKeywords(entities, uniqueStrings(kw))
 	queries := []string{}
 	seen := map[string]bool{}
 	addQ := func(q string) {
@@ -958,7 +964,7 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 			queries = append(queries, q)
 		}
 	}
-	for _, q := range e.Queries {
+	for _, q := range seedQueries {
 		addQ(q)
 	}
 	for _, q := range append(jx.Strs(a, "queries"), jx.Strs(a, "queries_en")...) {
@@ -987,7 +993,11 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 		tg = append(tg, tmeRe.ReplaceAllString(strings.TrimLeft(strings.TrimSpace(h), "@"), ""))
 	}
 	smart := resp.Provider == "openrouter" || !u.LLM.Settings().FastOnly
-	return cleanProfile(&TopicProfile{Criteria: jx.Str(a, "criteria"), Exclude: jx.Str(a, "exclude"), Keywords: kw, Queries: queries, Question: question,
+	intent := ""
+	if u.openProfilesEnabled() {
+		intent = openSearchProfileKey(e.Title)
+	}
+	return cleanProfile(&TopicProfile{OpenIntent: intent, Criteria: jx.Str(a, "criteria"), Exclude: jx.Str(a, "exclude"), Keywords: kw, Queries: queries, Question: question,
 		Telegram: uniqueStrings(tg), V: TopicProfileVersion, Smart: smart, At: now()})
 }
 
@@ -998,6 +1008,9 @@ func (u *U) TopicProfileEnsure(topic string) *TopicProfile {
 		return nil
 	}
 	p := e.Profile
+	if u.openProfilesEnabled() {
+		p = openProfileCriteria(e)
+	}
 	if p != nil && p.V == TopicProfileVersion && (p.Smart || now()-p.At < topicProfileFallbackRetry) {
 		return p
 	}
@@ -1024,10 +1037,7 @@ func (u *U) TopicProfileEnsure(topic string) *TopicProfile {
 func (a *App) TopicProfileForPrompts(topic string) *TopicProfile {
 	if a.openProfilesEnabled() {
 		e := a.exactSearchProfile(topic)
-		if e != nil && e.Key == "" && e.Profile != nil && e.Profile.V == TopicProfileVersion {
-			return e.Profile
-		}
-		return nil
+		return openProfileCriteria(e)
 	}
 	first := topic
 	if parts := TopicParts(topic); len(parts) > 0 {

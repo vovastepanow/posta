@@ -63,3 +63,12 @@ func TestOpenProfileTitlePreservesQuotes(t *testing.T) {
 		t.Fatalf("quoted literal search changed: %q",entry.Title)
 	}
 }
+
+func TestOpenCriteriaMustMatchExactIntent(t *testing.T) {
+	e:= &Topic{Title:"C++", Key:"tech.programming", Profile:&TopicProfile{V:TopicProfileVersion, Criteria:"legacy"}}
+	if openProfileCriteria(e)!=nil {t.Fatal("old tree criteria used for independent profile")}
+	e.Profile.OpenIntent=openSearchProfileKey(e.Title)
+	if openProfileCriteria(e)!=e.Profile {t.Fatal("fresh independent criteria ignored for historical title")}
+	e.Title="C#"
+	if openProfileCriteria(e)!=nil {t.Fatal("criteria reused after query changed")}
+}

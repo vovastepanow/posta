@@ -59,12 +59,22 @@ func NormalizeOpenQuery(query string) string {
 	return trimRunes(collapseSpaces(query), config.TopicQueryMaxLen)
 }
 
-// Existing taxonomy entries may be visible as historical titles, but their
-// predefined aliases and criteria are not the definition of a new request.
-func (a *App) discoveryIntentProfile(query string) *Topic {
-	e := a.TopicLookup(query)
-	if a.openProfilesEnabled() && e != nil && e.Key != "" {
+// A criteria record belongs to the exact request, never to its previous
+// position in the old tree. Old criteria are regenerated lazily.
+func openProfileCriteria(e *Topic) *TopicProfile {
+	if e == nil || e.Profile == nil || e.Profile.V != TopicProfileVersion ||
+		e.Profile.OpenIntent == "" || e.Profile.OpenIntent != openSearchProfileKey(e.Title) {
 		return nil
 	}
-	return e
+	return e.Profile
+}
+
+// Keep historical metadata in storage for moderation and compatibility,
+// but do not expose it to discovery as search instructions.
+func (a *App) discoveryIntentProfile(query string) *Topic {
+	e := a.TopicLookup(query)
+	if !a.openProfilesEnabled() || e == nil {
+		return e
+	}
+	return &Topic{ID:e.ID, Title:e.Title, Profile:openProfileCriteria(e)}
 }
