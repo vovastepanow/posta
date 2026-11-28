@@ -288,3 +288,24 @@ func sameContentLabels(a, b []string) bool {
 	}
 	return true
 }
+
+func (u *U) confirmedContentTags(tags []string, response jx.M, text string) []string {
+	normalize := func(s string) string {
+		return strings.Join(strings.Fields(strings.ToLower(strings.ReplaceAll(s, "ё", "е"))), " ")
+	}
+	text = normalize(text)
+	confirmed := map[string]bool{}
+	for _, entry := range jx.Maps(response, "verified") {
+		quote := normalize(jx.Str(entry, "evidence"))
+		if jx.Bool(entry, "matches") && runeLen(quote) >= 12 && contentEvidenceGrounded(text, quote) {
+			confirmed[jx.Str(entry, "tag")] = true
+		}
+	}
+	out := []string{}
+	for _, key := range tags {
+		if tagInfo[key].NSFW || confirmed[key] {
+			out = append(out, key)
+		}
+	}
+	return out
+}

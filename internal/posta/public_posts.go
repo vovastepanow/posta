@@ -89,7 +89,6 @@ func (a *App) classifyStoredPublicPost(ctx context.Context, source, key, descrip
 		return
 	}
 	worker := a.User(ctx, "", nil)
-	worker.publicObservationOnly = true
 	// Shared observations describe the actual publication, not an earlier
 	// user's profile-conditioned analysis or editorial judgment.
 	description = PostCaptionForAI(item)
@@ -158,9 +157,6 @@ func (u *U) classifyPublicItem(item jx.M, caption, imageURL string) ([]string, b
 		// A caption alone cannot rule out subjects introduced by its image.
 		return u.classifyPublicImage(imageURL, caption)
 	}
-	if !u.publicObservationOnly && strings.TrimSpace(caption) != "" {
-		return u.classifyShortlist(caption, ""), false
-	}
 	return nil, false
 }
 
@@ -205,7 +201,7 @@ func (u *U) classifyPublicImageBytes(image []byte, caption string) ([]string, bo
 		return nil, false
 	}
 	u.recordPublicMediaDescription(jx.Str(data, "description"))
-	return u.classifyMediaDescription(jx.Str(data, "description"), caption, jx.Bool(data, "is_meme")), false
+	return []string{}, false
 }
 
 // Never treat missing or malformed safety information as a clean observation.
@@ -234,131 +230,6 @@ func validPublicMediaObservation(data jx.M) (sufficient, unsafe, valid bool) {
 	return sufficient, unsafe, true
 }
 
-func (u *U) classifyMediaDescription(description, caption string, isMeme bool) []string {
-	if u.publicObservationOnly {
-		return []string{} // validated observation, without a legacy taxonomy call
-	}
-	if isMeme {
-		description += "\nЭто самостоятельная визуальная шутка. Основная тема — подходящая конкретная подтема мемов. Вторую тему добавляй только если материал отдельно раскрывает её содержание; технология или профессия, упомянутая лишь как повод для шутки, не является самостоятельным разбором. Если конкретная подтема мема не подходит, оставь решение неопределённым."
-	}
-	tags := u.classifyContent(description, caption, false)
-	if isMeme && tags != nil {
-		for _, tag := range tags {
-			if strings.HasPrefix(tag, "memes.") || strings.HasPrefix(tag, "humor.") {
-				return tags
-			}
-		}
-		u.classificationReason = "media_meme_unresolved"
-		return nil
-	}
-	return tags
-}
-
-// publicSourcePosts returns recently seen public posts for one approved source.
-func (a *App) publicSourcePosts(ctx context.Context, sourceKey string, since int64, limit int) []jx.M {
-	rows, err := a.DB.Pool.Query(ctx, `SELECT data FROM public_posts WHERE source_key=$1 AND last_seen >= $2 AND media_safety_review = '[]'::jsonb ORDER BY last_seen DESC, post_key LIMIT $3`, sourceKey, since, limit)
-	if err != nil {
-		if ctx.Err() == nil {
-			log.Printf("чтение общего каталога: %v", err)
-		}
-		return nil
-	}
-	defer rows.Close()
-	var posts []jx.M
-	for rows.Next() {
-		var raw []byte
-		if rows.Scan(&raw) != nil {
-			continue
-		}
-		if post := jx.Unmarshal(raw); post != nil {
-			posts = append(posts, post)
-		}
-	}
-	if err := rows.Err(); err != nil && ctx.Err() == nil {
-		log.Printf("чтение общего каталога: %v", err)
-	}
-	return posts
-}
-
-func mergePublicPosts(current, stored []jx.M) []jx.M {
-	// Preserve the freshly collected bytes and metadata, not the cached
-	// version. A search rank can be attached only to identical evidence.
-	keyOf := func(post jx.M) string {
-		if key := CandidatePostKey(post); key != "" {
-			return key
-		}
-		return ContentItemKey(post)
-	}
-	seen := make(map[string]int, len(current))
-	for i, post := range current {
-		if key := keyOf(post); key != "" {
-			if _, exists := seen[key]; !exists {
-				seen[key] = i
-			}
-		}
-	}
-	for _, post := range stored {
-		key := keyOf(post)
-		if key == "" {
-			continue
-		}
-		if pos, exists := seen[key]; exists {
-			fresh := current[pos]
-			if jx.Str(post, "_inventory_rank_for") != "" &&
-				publicEvidenceMatches(fresh, post) {
-				current[pos] = withInventoryRank(fresh, jx.Str(post, "_inventory_rank_for"), int(jx.Int(post, "_inventory_rank")))
-			}
-			continue
-		}
-		seen[key] = len(current)
-		current = append(current, post)
-	}
-	return current
-}
-
-var publicClassificationSlots = make(chan struct{}, 2)
-
-// Revisit recent public media without a complete neutral observation.
-func (a *App) backfillPublicMedia(ctx context.Context) {
-	select {
-	case publicClassificationSlots <- struct{}{}:
-		defer func() { <-publicClassificationSlots }()
-	default:
-		return
-	}
-	allowed := a.publicEmbeddingSources()
-	if len(allowed) == 0 {
-		return
-	}
-	rows, err := a.DB.Pool.Query(ctx, publicMediaBackfillSQL, now()-7*86400, now()-3600, allowed)
-	if err != nil {
-		return
-	}
-	type candidate struct {
-		source, key, caption, image string
-		item                        jx.M
-	}
-	var candidates []candidate
-	for rows.Next() {
-		var source, key string
-		var raw []byte
-		if rows.Scan(&source, &key, &raw) != nil {
-			continue
-		}
-		post := jx.Unmarshal(raw)
-		if caption, image, ok := publicClassificationInput(post); ok {
-			candidates = append(candidates, candidate{source, key, caption, image, post})
-		}
-	}
-	rows.Close()
-	for _, item := range candidates {
-		if ctx.Err() != nil {
-			return
-		}
-		a.classifyStoredPublicPost(ctx, item.source, item.key, item.caption, item.image, item.item)
-	}
-}
-
 // Classify only globally public records and never send restricted content to the text model.
 func (u *U) classifyPublicPost(item, analysis jx.M, topic string, h History) {
 	if u.App.ctx == nil || u.analysisPrivate(topic, item) || u.ContentIsAdult(analysis) || len(u.contentSafetyTags(analysis["tags"])) > 0 || len(u.TopicComplaints(topic, h)) != 0 || !u.collectorPublicEvidence(item, topic) {
@@ -384,11 +255,6 @@ func (u *U) classifyPublicPost(item, analysis jx.M, topic string, h History) {
 		defer func() { <-publicClassificationSlots }()
 		u.App.classifyStoredPublicPost(ctx, source, key, description+" "+caption, jx.Str(itemSnapshot, "image"), itemSnapshot)
 	})
-}
-
-// classifyShortlist uses the same classifier as saved content, without local embeddings.
-func (u *U) classifyShortlist(description, caption string) []string {
-	return u.classifyContent(description, caption, false)
 }
 
 // Never publish labels for an album after classifying only one attachment.

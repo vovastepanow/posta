@@ -87,11 +87,11 @@ func TestPublicVideoSendsWholeSilentFileAndRejectsAudio(t *testing.T) {
 	u.LLM = llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"), llm.NewOpenRouter(srv.URL, "test", "", ""))
 	u.LLM.LoadSettings = func() llm.Settings { return llm.Preset("free") }
 	tags, unsafe := u.classifyPublicVideoFile(silent, "Робот дома")
-	if unsafe || !jx.Equal(tags, []string{"tech.gadgets"}) || calls != 3 {
+	if unsafe || tags == nil || len(tags) != 0 || calls != 1 {
 		t.Fatalf("tags=%v unsafe=%v calls=%d reason=%s", tags, unsafe, calls, u.classificationReason)
 	}
 	tags, unsafe = u.classifyPublicVideoFile(audio, "Робот дома")
-	if tags != nil || unsafe || calls != 3 || u.classificationReason != "video_audio_unavailable" {
+	if tags != nil || unsafe || calls != 1 || u.classificationReason != "video_audio_unavailable" {
 		t.Fatalf("audio silently ignored: %v %v %d %s", tags, unsafe, calls, u.classificationReason)
 	}
 }
@@ -183,7 +183,7 @@ printf '%s' '{"transcription":[{"offsets":{"from":0,"to":1000},"text":"умны�
 	u.LLM = llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"), llm.NewOpenRouter(srv.URL, "test", "", ""))
 	u.LLM.LoadSettings = func() llm.Settings { return llm.Preset("free") }
 	tags, unsafe := u.classifyPublicVideoFile(video, "Робот дома")
-	if unsafe || !jx.Equal(tags, []string{"tech.gadgets"}) || calls != 3 {
+	if unsafe || tags == nil || len(tags) != 0 || calls != 1 {
 		t.Fatalf("tags=%v unsafe=%v calls=%d reason=%s", tags, unsafe, calls, u.classificationReason)
 	}
 }

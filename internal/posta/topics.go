@@ -1327,15 +1327,6 @@ func ContentTagsPromptRules() string {
 		" Не заполняй массив до максимума: одной точной метки достаточно; нет подходящей темы — пустой массив. Не выводи тему из названия источника, темы подборки или случайного упоминания инструмента. Разработка механизма в CAD — инженерия, а не программирование; металлические детали — не комплектующие ПК; использование программы — не нейросети. Предпринимательство требует содержания об открытии или ведении бизнеса, а не просто результата работы специалиста. Только ключи из списка.\nТемы:\n%s\n", config.ContentTagsMax, ContentTagsPromptList())
 }
 
-// ContentTagsFromText — метки по описанию и подписи (для записей без меток). nil — модель не ответила.
-func (u *U) ContentTagsFromText(description, caption string) []string {
-	return u.contentTagsFromText(description, caption, false)
-}
-
-func (u *U) contentTagsFromText(description, caption string, private bool) []string {
-	return u.classifyContent(description, caption, private)
-}
-
 func uniqueStrings(list []string) []string {
 	seen := map[string]bool{}
 	out := []string{}

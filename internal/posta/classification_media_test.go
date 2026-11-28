@@ -57,11 +57,11 @@ func TestMediaClassificationNeedsContentNotCaptionLength(t *testing.T) {
 			u.Ctx = context.Background()
 			u.LLM = router
 			tags, unsafe := u.classifyPublicImageBytes(img.Bytes(), "")
-			if unsafe != tc.unsafe || (len(tags) > 0) != tc.want {
+			if unsafe != tc.unsafe || (tags != nil) != tc.want || len(tags) != 0 {
 				t.Fatalf("tags=%v unsafe=%v", tags, unsafe)
 			}
-			if !tc.want && selections != 0 {
-				t.Fatal("classified an insufficient or unsafe observation")
+			if selections != 0 {
+				t.Fatal("media observation invoked retired thematic classifier")
 			}
 		})
 	}
@@ -87,27 +87,10 @@ func TestMediaObservationRequiresSafetyAndMemeStatus(t *testing.T) {
 	}
 }
 
-func TestMemeWithoutMemeTopicRemainsUnresolved(t *testing.T) {
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/chat/completions" {
-			http.NotFound(w, r)
-			return
-		}
-		calls++
-		answer := `{"sufficient":true,"selected":[{"topic":"Кибербезопасность","evidence":"новый VPN обходит блокировки"}]}`
-		if calls == 2 {
-			answer = `{"verified":[{"tag":"tech.security","matches":true,"basis":"subject","aspect":"Обход блокировок","evidence":"новый VPN обходит блокировки"}]}`
-		}
-		json.NewEncoder(w).Encode(jx.M{"choices": []jx.M{{"message": jx.M{"content": answer}}}})
-	}))
-	defer srv.Close()
-	u := taxonomyTestUser()
-	u.Ctx = context.Background()
-	u.LLM = llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"), llm.NewOpenRouter(srv.URL, "test", "", ""))
-	u.LLM.LoadSettings = func() llm.Settings { return llm.Preset("free") }
-	tags := u.classifyMediaDescription("Шутка: новый VPN обходит блокировки", "Когда вышел VPN", true)
-	if tags != nil || u.classificationReason != "media_meme_unresolved" {
-		t.Fatalf("meme lost: %v, reason=%s", tags, u.classificationReason)
+func TestMemeObservationDoesNotNeedTaxonomy(t *testing.T) {
+	data := jx.M{"description": "Шутка про VPN", "sufficient": true, "is_meme": true, "safety": []any{}}
+	_, _, ok := validPublicMediaObservation(data)
+	if !ok {
+		t.Fatal("valid independent meme observation rejected")
 	}
 }

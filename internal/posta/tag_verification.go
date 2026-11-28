@@ -1,55 +1,11 @@
 package posta
 
 import (
-	"posta/internal/config"
 	"regexp"
 	"strings"
 
 	"posta/internal/jx"
 )
-
-// The relevance judge sees the requested topic. Check its labels separately,
-// without the collection topic or source name, using the actual topic meanings.
-func (u *U) verifyContentTags(raw any, description, caption string, private bool) []string {
-	safety := u.contentSafetyTags(raw)
-	// Newly detected sensitive content must not be sent to another external call.
-	if len(safety) > 0 {
-		private = true
-	}
-	tags := u.classifyContent(description, caption, private)
-	if tags == nil {
-		if !private {
-			return nil
-		}
-		tags = []string{}
-	}
-	if len(tags)+len(safety) > config.ContentTagsMax {
-		tags = tags[:max(0, config.ContentTagsMax-len(safety))]
-	}
-	tags = append(tags, safety...)
-	return tags
-}
-
-func (u *U) confirmedContentTags(tags []string, response jx.M, text string) []string {
-	normalize := func(s string) string {
-		return strings.Join(strings.Fields(strings.ToLower(strings.ReplaceAll(s, "ё", "е"))), " ")
-	}
-	text = normalize(text)
-	confirmed := map[string]bool{}
-	for _, entry := range jx.Maps(response, "verified") {
-		quote := normalize(jx.Str(entry, "evidence"))
-		if jx.Bool(entry, "matches") && runeLen(quote) >= 12 && contentEvidenceGrounded(text, quote) {
-			confirmed[jx.Str(entry, "tag")] = true
-		}
-	}
-	out := []string{}
-	for _, key := range tags {
-		if tagInfo[key].NSFW || confirmed[key] {
-			out = append(out, key)
-		}
-	}
-	return out
-}
 
 var contentMetadataToken = regexp.MustCompile(`(^|[^\pL\pN_])([#@][\pL\pN_]+|https?://[^\s]+)`)
 
@@ -95,30 +51,10 @@ func (u *U) contentSafetyTags(raw any) []string {
 	return contentSafetyLabels(raw)
 }
 
-// Topic relevance and optional content labels are independent decisions. A
-// provider outage must not erase a valid relevance analysis or its safety flags.
+// A completed editorial verdict carries only independent safety flags.
+// There is no second thematic-classification model call.
 func (u *U) applyContentClassification(result jx.M, description, caption string, private bool) {
-	raw := result["tags"]
-	if u.openProfilesEnabled() {
-		finishOpenContentLabels(result, u.contentSafetyTags(raw))
-		return
-	}
-	tags := u.verifyContentTags(raw, description, caption, private)
-	pending := tags == nil && !private
-	if pending {
-		tags = u.contentSafetyTags(raw)
-	}
-	result["tags"] = tags
-	result["tags_classification_pending"] = pending
-	if pending {
-		reason := u.classificationReason
-		if reason == "" {
-			reason = "unresolved"
-		}
-		result["tags_classification_reason"] = reason
-	} else {
-		delete(result, "tags_classification_reason")
-	}
+	finishOpenContentLabels(result, contentSafetyLabels(result["tags"]))
 }
 
 // The collector's relevance analysis can use a storyboard, but topic labels
@@ -135,13 +71,6 @@ func (u *U) applyVideoClassification(result jx.M, item jx.M, localVideo, caption
 	u.publicMediaDescriptions = nil
 	u.classificationErr = nil
 	u.classificationReason = ""
-	// The full-video/audio check is still mandatory. Only its extra
-	// taxonomy call is removed in open-search mode.
-	previous := u.publicObservationOnly
-	if u.openProfilesEnabled() {
-		u.publicObservationOnly = true
-	}
-	defer func() { u.publicObservationOnly = previous }()
 	var tags []string
 	var unsafe bool
 	if len(ContentGallery(item)) > 1 {

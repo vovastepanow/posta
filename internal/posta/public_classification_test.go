@@ -75,7 +75,7 @@ func TestPublicClassificationRealPost(t *testing.T) {
 	defer cancel()
 	post := fixture.Discovered.Posts[1].Text
 	u := a.User(ctx, "", nil)
-	tags := u.classifyShortlist(post, "")
+	tags := u.classifyContent(post, "", false)
 	t.Logf("tags: %v; reason: %s; error: %v", tags, u.classificationReason, u.classificationErr)
 	found := false
 	for _, tag := range tags {

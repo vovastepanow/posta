@@ -160,5 +160,5 @@ func (u *U) classifyPublicVideoFile(path, caption string) ([]string, bool) {
 		description += "\nПолная локальная расшифровка звука:\n" + transcript
 	}
 	u.recordPublicMediaDescription(description)
-	return u.classifyMediaDescription(description, caption, jx.Bool(answer, "is_meme")), false
+	return []string{}, false
 }

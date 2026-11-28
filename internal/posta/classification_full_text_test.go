@@ -51,20 +51,20 @@ func TestClassificationUsesTailInSelectionAndVerification(t *testing.T) {
 	}
 }
 
-func TestOversizedClassificationPreservesPendingWithoutModel(t *testing.T) {
+func TestCompletedEditorialVerdictNeedsNoExtraClassification(t *testing.T) {
 	u := taxonomyTestUser() // nil LLM: an attempted model call would fail the test
 	text := strings.Repeat("я", contentClassificationMaxPromptBytes/2+1)
 	result := jx.M{"relevance": 92, "tags": []string{"finance.taxes"}}
 	u.applyContentClassification(result, "", text, false)
-	if !jx.Bool(result, "tags_classification_pending") || jx.Str(result, "tags_classification_reason") != "input_too_large" || jx.Int(result, "relevance") != 92 {
+	if jx.Bool(result, "tags_classification_pending") || jx.Str(result, "tags_classification_reason") != "" || jx.Int(result, "relevance") != 92 {
 		t.Fatal(result)
 	}
 	if len(jx.ToStrs(result["tags"])) != 0 {
 		t.Fatal("oversized input received a topic verdict")
 	}
 	saved := analysisRecord(result, jx.M{}, "Налоги", "text")
-	if !jx.Bool(saved, "tags_classification_pending") || jx.Str(saved, "tags_classification_reason") != "input_too_large" {
-		t.Fatal("pending reason lost on save", saved)
+	if jx.Bool(saved, "tags_classification_pending") || jx.Str(saved, "tags_classification_reason") != "" {
+		t.Fatal("obsolete classification state persisted", saved)
 	}
 }
 

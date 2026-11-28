@@ -18,15 +18,15 @@ func TestUnavailableLabelsPreserveRelevanceAndMandatorySafety(t *testing.T) {
 	}
 	result := jx.M{"relevance": 92, "description": "Публикация о налогах", "tags": []string{"finance.taxes"}}
 	u.applyContentClassification(result, "", "Как оформить налоговый вычет", false)
-	if !jx.Bool(result, "tags_classification_pending") || jx.Int(result, "relevance") != 92 {
+	if jx.Bool(result, "tags_classification_pending") || jx.Int(result, "relevance") != 92 {
 		t.Fatal(result)
 	}
 	if len(jx.ToStrs(result["tags"])) != 0 {
 		t.Fatal("accepted unconfirmed topic", result)
 	}
 	saved := analysisRecord(result, jx.M{}, "Налоги", "text")
-	if !jx.Bool(saved, "tags_classification_pending") || jx.Str(saved, "tags_classification_reason") == "" {
-		t.Fatal("lost pending state", saved)
+	if jx.Bool(saved, "tags_classification_pending") || jx.Str(saved, "tags_classification_reason") != "" {
+		t.Fatal("obsolete pending state persisted", saved)
 	}
 	result["tags"] = []string{"finance.taxes", "adult"}
 	u.applyContentClassification(result, "", "sensitive text", false)
