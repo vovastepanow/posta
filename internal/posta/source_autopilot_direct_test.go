@@ -269,6 +269,9 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 			t.Fatalf("stale direct delivery: owner=%s count=%d err=%v", owner, stale, err)
 		}
 	}
+	if staleSources, err := a.autopilotVerifiedDirectSources(ctx, job, []DiscoveryCandidate{candidate}); err != nil || len(staleSources) != 0 {
+		t.Fatalf("stale assessment nominated its author: %v %v", staleSources, err)
+	}
 	// Restore the exact assessed public snapshot to exercise normal delivery.
 	if _, err := d.Pool.Exec(ctx, `UPDATE public_posts SET data=$3::jsonb WHERE source_key=$1 AND post_key=$2`, source, CandidatePostKey(post), indexed); err != nil {
 		t.Fatal(err)

@@ -37,7 +37,7 @@ func databaseAppCatalogEntryMatches(job *autopilotJob, entry jx.M) bool {
 		return false
 	}
 	for _, excluded := range jx.Strs(entry, "excluded_topics") {
-		if TopicNorm(excluded) == TopicNorm(TopicBase(job.Topic)) {
+		if literalIntentKey(excluded) == literalIntentKey(TopicBase(job.Topic)) {
 			return false
 		}
 	}
@@ -46,7 +46,7 @@ func databaseAppCatalogEntryMatches(job *autopilotJob, entry jx.M) bool {
 		return true
 	}
 	for _, topic := range topics {
-		if TopicNorm(topic) == TopicNorm(TopicBase(job.Topic)) {
+		if literalIntentKey(topic) == literalIntentKey(TopicBase(job.Topic)) {
 			return true
 		}
 	}

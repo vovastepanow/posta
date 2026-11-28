@@ -107,9 +107,12 @@ func (a *App) autopilotConsumeCitations(ctx context.Context, job *autopilotJob) 
 		JOIN source_autopilot_sources s USING(scope,topic_key,source_id)
 		WHERE r.scope=$1 AND r.topic_key=$2 AND r.policy_version=$3
 		AND r.published_at >= $4 AND r.assessed_at >= $4 AND s.state IN ('active','probation')
+		AND r.assessed_at >= COALESCE((s.evidence->>'full_recheck_at')::bigint,0)
+		AND `+autopilotCurrentContentRevisionSQL+`
 		UNION ALL
-		SELECT source_id,post,assessed_at,post_hash FROM source_autopilot_direct_results
+		SELECT source_id,post,assessed_at,post_hash FROM source_autopilot_direct_results r
 		WHERE scope=$1 AND topic_key=$2 AND policy_version=$3 AND published_at >= $4 AND assessed_at >= $4
+		AND `+autopilotCurrentDirectRevisionSQL+`
 	), diverse AS (
 		SELECT *,row_number() OVER (PARTITION BY source_id ORDER BY assessed_at DESC,post_hash) AS n
 		FROM accepted

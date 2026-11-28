@@ -287,6 +287,55 @@ func TestAutopilotDeliversContentPerOwnerPostgres(t *testing.T) {
 	if err = d.Pool.QueryRow(ctx, `SELECT count(*) FROM pool_items WHERE user_id=$1`, videoOwner).Scan(&videoCount); err != nil || videoCount != 1 {
 		t.Fatalf("uncached video delivered: %d %v", videoCount, err)
 	}
+	// Mixed albums must keep all files and use the exact same evidence gate as warm readiness.
+	albumOwner := a.User(ctx, owners[0], nil)
+	albumImage, err := a.MediaWrite(MediaCacheName("test-album-photo", "jpg"), []byte("album photo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	albumVideo, err := a.MediaWrite(MediaCacheName("test-album-video", "mp4"), []byte("album video"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	albumCover, err := a.MediaWrite(MediaCacheName("test-album-cover", "jpg"), []byte("album cover"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	albumPost := jx.M{"url": "https://example.org/news/delivery-album", "image": "https://example.org/album.jpg", "image_local": albumImage, "posted_at": at.Unix(), "text": "Полезная публикация с фото и видео",
+		"repeat_file_hashes": []string{repeatDigest("album photo"), repeatDigest("album video")}, "gallery": []jx.M{
+			{"image": "https://example.org/album.jpg", "image_local": albumImage},
+			{"image": "https://example.org/cover.jpg", "image_local": albumCover, "video": "https://example.org/album.mp4", "video_local": albumVideo},
+		}}
+	albumAnalysis := jx.Merge(fullVideoAnalysis, jx.M{"album_members_assessed": 2})
+	if err = a.saveAutopilotContentResult(ctx, job, source, albumPost, fullVideoAnalysis); err != nil {
+		t.Fatal(err)
+	}
+	var albumCount int
+	if err = d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND post_hash=$3`, job.Scope, key, repeatDigest(CandidatePostKey(albumPost))).Scan(&albumCount); err != nil || albumCount != 0 {
+		t.Fatalf("partial album saved: %d %v", albumCount, err)
+	}
+	if err = a.saveAutopilotContentResult(ctx, job, source, albumPost, albumAnalysis); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.deliverAutopilotTopicContent(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	// Use a video-only subscriber so earlier single-photo deliveries do not fill its demand.
+	var deliveredAlbum []byte
+	if err = d.Pool.QueryRow(ctx, `SELECT data FROM pool_items WHERE user_id=$1 AND data->>'url'=$2`, videoOwner, jx.Str(albumPost, "url")).Scan(&deliveredAlbum); err != nil {
+		t.Fatal(err)
+	}
+	members := ContentGallery(jx.Unmarshal(deliveredAlbum))
+	if len(members) != 2 || jx.Str(members[0], "image") != albumImage || jx.Str(members[1], "video") != albumVideo || !autopilotSavedMediaReady(jx.Unmarshal(deliveredAlbum), albumAnalysis, a.MediaExisting) {
+		t.Fatalf("album not delivered with all assessed local bytes: %v", members)
+	}
+	// Restore the original text-only owner count expected by the legacy pause test.
+	if _, err = d.Pool.Exec(ctx, `DELETE FROM pool_items WHERE user_id=$1 AND data->>'url'=$2`, albumOwner.ID, jx.Str(albumPost, "url")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Pool.Exec(ctx, `DELETE FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND post_hash=$3`, job.Scope, key, repeatDigest(CandidatePostKey(albumPost))); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = a.UpdateCatalog(ctx, func(c *SourceDB) bool {
 		var keep []jx.M
 		for _, entry := range c.RSS {
