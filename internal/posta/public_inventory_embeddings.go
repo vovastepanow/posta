@@ -52,6 +52,11 @@ const publicEmbeddingSafeSQL = `NOT (p.data @> '{"text_incomplete":true}' OR p.d
  OR p.data @> '{"nsfw":true}' OR p.data @> '{"attachment_recovered":true}')
  AND coalesce(p.data->>'fetched_via','') <> 'telegram_mtproto'
  AND coalesce(p.data->'safety','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb)
+ AND NOT EXISTS (
+  SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.data->'tags')='array'
+   THEN p.data->'tags' ELSE '[]'::jsonb END) AS old_safety(tag)
+  WHERE lower(btrim(tag)) IN ('adult','shock','lewd_humor')
+   OR lower(btrim(tag)) LIKE 'adult.%' OR lower(btrim(tag)) LIKE 'shock.%')
  AND p.media_safety_review = '[]'::jsonb`
 
 const publicEmbeddingBackfillSQL = `SELECT p.source_key,p.post_key,p.data,coalesce(m.description,''),p.media_observation_revision

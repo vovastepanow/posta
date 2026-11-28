@@ -455,7 +455,7 @@ func (u *U) analysisPrivate(topic string, item jx.M) bool {
 	if u.TopicIsRestricted(topic) {
 		return true
 	}
-	return item != nil && (u.ContentIsAdult(item) || jx.Bool(item, "source_sensitive") || jx.Bool(item, "nsfw") || strings.HasPrefix(ContentSourceKey(item), "own:"))
+	return item != nil && (u.ContentIsAdult(item) || sourceReviewSensitive(item) || strings.HasPrefix(ContentSourceKey(item), "own:"))
 }
 
 // AnalyzeContentWithVision — полный анализ картинки или кадров одного видео. С размышлениями, если просили; не вышло — без них.

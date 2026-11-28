@@ -68,14 +68,31 @@ func contentEvidenceGrounded(text, quote string) bool {
 	return runeLen(quote) >= 4 && strings.Contains(text, quote)
 }
 
-func (u *U) contentSafetyTags(raw any) []string {
+// Safety labels are independent of search intent and never compete for the
+// limited number of old thematic labels. Keep compatibility with stored flags.
+func contentSafetyLabels(raw any) []string {
 	out := []string{}
-	for _, key := range u.ContentTagsClean(raw) {
-		if tagInfo[key].NSFW && !contains(out, key) {
+	for _, value := range jx.ToStrs(raw) {
+		key := strings.ToLower(strings.TrimSpace(value))
+		switch {
+		case key == "lewd_humor" || key == ContentLewdHumorTag:
+			key = ContentLewdHumorTag
+		case key == "adult" || strings.HasPrefix(key, "adult."):
+			key = "adult"
+		case key == "shock" || strings.HasPrefix(key, "shock."):
+			key = "shock"
+		default:
+			continue
+		}
+		if !contains(out, key) {
 			out = append(out, key)
 		}
 	}
 	return out
+}
+
+func (u *U) contentSafetyTags(raw any) []string {
+	return contentSafetyLabels(raw)
 }
 
 // Topic relevance and optional content labels are independent decisions. A

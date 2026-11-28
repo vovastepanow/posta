@@ -1355,11 +1355,8 @@ func (a *App) ContentIsAdult(r jx.M) bool {
 	if jx.Bool(r, "source_sensitive") || jx.Bool(r, "nsfw") {
 		return true
 	}
-	cat := a.ContentTagCatalog()
-	for _, k := range jx.Strs(r, "tags") {
-		if t, ok := cat[k]; ok && t.NSFW {
-			return true
-		}
+	if len(contentSafetyLabels(r["tags"])) > 0 || len(contentSafetyLabels(r["safety"])) > 0 {
+		return true
 	}
 	if a.TopicIsRestricted(jx.Str(r, "topic")) {
 		return true

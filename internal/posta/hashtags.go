@@ -158,11 +158,13 @@ func (a *App) HashtagEntity(entity string, note bool) string {
 	if n == "" {
 		return ""
 	}
-	if f := HashtagLookup(n); f != nil {
-		if f.Kind == "entity" {
-			return f.Tag
+	if !a.openProfilesEnabled() {
+		if f := HashtagLookup(n); f != nil {
+			if f.Kind == "entity" {
+				return f.Tag
+			}
+			return ""
 		}
-		return ""
 	}
 	tag := strings.ReplaceAll(n, "_", "")
 	if !HashtagValid(tag) {
@@ -253,9 +255,9 @@ func PostSourceHashtags(item jx.M) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, m := range sourceHashtagRe.FindAllStringSubmatch(jx.Str(item, "text"), -1) {
-		if f := HashtagLookup(m[1]); f != nil && !seen[f.Tag] {
-			seen[f.Tag] = true
-			out = append(out, f.Tag)
+		if tag := HashtagNorm(m[1]); HashtagValid(tag) && !seen[tag] {
+			seen[tag] = true
+			out = append(out, tag)
 			if len(out) >= 8 {
 				break
 			}
@@ -338,8 +340,10 @@ func (u *U) ChannelHashtags(c *Channel, tags []string) []string {
 		if contains(own, strings.TrimPrefix(t, "#")) {
 			return "rubric"
 		}
-		if f := HashtagLookup(t); f != nil {
-			return f.Kind
+		if !u.openProfilesEnabled() {
+			if f := HashtagLookup(t); f != nil {
+				return f.Kind
+			}
 		}
 		return ""
 	}

@@ -1240,7 +1240,16 @@ var tagCatalog = func() (keys []string, m map[string]TagInfo) {
 var tagKeys, tagInfo = tagCatalog()
 
 // ContentTagCatalog — [ключ темы → название, путь, 18+] в порядке дерева. Ключи веток — «общая тема ветки».
-func (a *App) ContentTagCatalog() map[string]TagInfo { return tagInfo }
+func (a *App) ContentTagCatalog() map[string]TagInfo {
+	if a.openProfilesEnabled() {
+		return map[string]TagInfo{
+			"adult": {Title: "18+", Path: "18+", NSFW: true},
+			"shock": {Title: "Шокирующий контент", Path: "Шокирующий контент", NSFW: true},
+			ContentLewdHumorTag: {Title: "Пошлый юмор", Path: "Пошлый юмор", NSFW: true},
+		}
+	}
+	return tagInfo
+}
 
 // ContentTagsPromptList — список меток для промпта: строка на ветку. Неизменен — начало промпта остаётся в кэше.
 func ContentTagsPromptList() string {
@@ -1277,6 +1286,9 @@ func MigrateTagKey(k string) string {
 
 // ContentTagsClean — метки из ответа модели: ключи дерева (в том числе «ветка.лист» и старые ключи), без повторов, до ContentTagsMax.
 func (a *App) ContentTagsClean(v any) []string {
+	if a.openProfilesEnabled() {
+		return contentSafetyLabels(v)
+	}
 	out := []string{}
 	seen := map[string]bool{}
 	for _, raw := range jx.ToStrs(v) {
@@ -1296,8 +1308,9 @@ func (a *App) ContentTagsClean(v any) []string {
 // ContentTagsPublic — метки для интерфейса.
 func (a *App) ContentTagsPublic(v any) []jx.M {
 	out := []jx.M{}
+	catalog := a.ContentTagCatalog()
 	for _, k := range a.ContentTagsClean(v) {
-		t := tagInfo[k]
+		t := catalog[k]
 		out = append(out, jx.M{"key": k, "title": t.Title, "path": t.Path, "nsfw": t.NSFW})
 	}
 	return out

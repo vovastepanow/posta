@@ -34,6 +34,7 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 		{"url": "https://example.com/inventory/irrelevant", "text": "Вязание крючком"},
 		{"url": "https://example.com/inventory/incomplete", "text": "Продвижение социальных сетей", "text_incomplete": true},
 		{"url": "https://example.com/inventory/sensitive", "text": "Продвижение социальных сетей", "source_sensitive": true},
+		{"url": "https://example.com/inventory/legacy-safety", "text": "Продвижение социальных сетей", "tags": []string{"animals", "science", "business", "adult.erotic"}},
 	})
 	a.storePublicPosts(ctx, PlatformRSS, blocked, []jx.M{
 		{"url": "https://example.com/inventory/blocked", "text": "Продвижение социальных сетей"},
