@@ -33,7 +33,7 @@ type DiscoveryCandidate struct {
 
 // TopicOwnSourcesCount — своих источников у темы: каналы и паблики, привязанные к ней, и доски, совпавшие по тегам.
 func (u *U) TopicOwnSourcesCount(d *SourceDB, topic string) int {
-	if u.TopicSame(config.DefaultTopic, topic) {
+	if !u.openProfilesEnabled() && u.TopicSame(config.DefaultTopic, topic) {
 		return math.MaxInt32
 	}
 	n := 0
@@ -63,7 +63,7 @@ func (u *U) TopicLacksSources(d *SourceDB, topic string) bool {
 
 // TopicUsableSources — свои источники темы плюс высокие предложения автоподбора.
 func (u *U) TopicUsableSources(d *SourceDB, topic string) int {
-	if u.TopicSame(config.DefaultTopic, topic) {
+	if !u.openProfilesEnabled() && u.TopicSame(config.DefaultTopic, topic) {
 		return math.MaxInt32
 	}
 	n := 0

@@ -34,25 +34,3 @@ func TestUnavailableLabelsPreserveRelevanceAndMandatorySafety(t *testing.T) {
 		t.Fatal("lost sensitive safety label", result)
 	}
 }
-
-func TestPendingFillNeverReplacesExistingOrReviewedTopics(t *testing.T) {
-	for _, tc := range []struct {
-		name          string
-		data          jx.M
-		old, proposed []string
-		want          bool
-	}{
-		{"pending empty", jx.M{"tags_classification_pending": true}, nil, []string{"finance.taxes"}, true},
-		{"pending safety", jx.M{"tags_classification_pending": true}, []string{"adult"}, []string{"adult", "finance.taxes"}, true},
-		{"existing topic", jx.M{"tags_classification_pending": true}, []string{"business.logistics"}, []string{"style.tattoo"}, false},
-		{"reviewed empty", jx.M{"tags_classification_pending": true, "tags_reviewed": true}, nil, []string{"finance.taxes"}, false},
-		{"not pending", jx.M{}, nil, []string{"finance.taxes"}, false},
-		{"unavailable", jx.M{"tags_classification_pending": true}, nil, nil, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := canFillPendingLabels(tc.data, tc.old, tc.proposed); got != tc.want {
-				t.Fatal(got)
-			}
-		})
-	}
-}

@@ -52,7 +52,6 @@ const usage = `posta — сервер и служебные команды Posta
   outbox-repair [--dry-run] [id]     починить очередь постов
   classify-text <текст>              проверить метки текста без сохранения
   audit-classifications <directory>  снимок и проверка пула и каталога без замены меток
-  reclassify-saved                    повторно определить метки сохранённых постов
   media-repair <id> [--dry-run]      исправить ссылки на кэш медиа
   users-gc                           удалить пустые анонимные профили
   users-merge <из> <в>               слить профили
@@ -243,15 +242,6 @@ func command(ctx context.Context, cfg config.Server, args []string) error {
 			}
 		}
 		return a.AuditClassifications(ctx, args[1], snapshotOnly, limit, print)
-	case "reclassify-saved":
-		if model := os.Getenv("POSTA_RECLASSIFY_MODEL"); model != "" {
-			a.LLM.LoadSettings = func() llm.Settings {
-				s := a.LLMSettings()
-				s.Roles[llm.RoleClassify] = llm.RoleConfig{Primary: llm.Target{Provider: "ollama", Model: model}}
-				return s
-			}
-		}
-		return a.ReclassifySaved(ctx, print)
 	case "seed-rss":
 		added, err := a.SeedThematicRSS(ctx)
 		for _, feed := range added {
