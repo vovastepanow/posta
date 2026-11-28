@@ -654,7 +654,7 @@ func QueryTextHit(text, query string) bool {
 // TopicPromptContext — тема для промптов: название, что в неё входит, общая тема, другие названия, примеры.
 func (a *App) TopicPromptContext(topic string) string {
 	if a.openProfilesEnabled() {
-		return "«" + NormalizeOpenQuery(topic) + "»"
+		return "«" + normalizeSearchIntent(topic) + "»"
 	}
 	if parts := TopicParts(topic); len(parts) > 1 {
 		var out []string
@@ -700,7 +700,7 @@ func (a *App) TopicPromptContext(topic string) string {
 func (u *U) TopicPublic(e *Topic, d *SourceDB) jx.M {
 	if u.openProfilesEnabled() {
 		out := jx.M{"id": e.ID, "title": e.Title, "path": e.Title, "scope":"narrow", "nsfw": u.TopicIsRestricted(e.Title), "parent":nil,
-			"children":[]string{}, "aliases":[]string{}, "key":"", "hint":"", "about":e.About, "own_sources":u.TopicOwnSourceCount(e,d),
+			"children":[]string{}, "aliases":[]string{}, "key":"", "hint":"", "about":"", "own_sources":u.TopicOwnSourceCount(e,d),
 			"uses_parent_sources":false, "hashtags":jx.M{}, "criteria":"", "exclude":"", "question":"", "profile":nil}
 		if p := openProfileCriteria(e); p != nil {
 			out["criteria"], out["exclude"], out["question"] = p.Criteria, p.Exclude, p.Question

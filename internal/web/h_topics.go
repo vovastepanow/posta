@@ -32,13 +32,6 @@ func init() {
 		_, err := c.A.TopicSave(c.R.Context(), &cp)
 		return ok(nil), err
 	})
-	post("topic_rubric", func(c *Ctx) (any, error) {
-		e, err := c.U.TopicSetRubric(c.Str("id"), c.Str("rubric"))
-		if err != nil {
-			return nil, err
-		}
-		return ok(jx.M{"topic_info": c.U.TopicPublic(e, nil)}), nil
-	})
 	get("topic_info", topicInfo)
 	post("topic_format_save", topicFormatSave)
 }
@@ -60,7 +53,8 @@ func topicRecord(c *Ctx) (any, error) {
 	if e == nil {
 		return nil, fail(404, "Такой темы нет.")
 	}
-	return jx.M{"topic": e, "summary": c.U.TopicPublic(e, c.A.Catalog()), "health": c.U.TopicHealthPublic(e.Title)}, nil
+	summary := c.U.TopicPublic(e, c.A.Catalog())
+	return jx.M{"topic": summary, "summary": summary, "health": c.U.TopicHealthPublic(e.Title)}, nil
 }
 
 func topicsPublicList(u *posta.U) []jx.M {
@@ -72,23 +66,8 @@ func topicsPublicList(u *posta.U) []jx.M {
 			out = append(out, u.TopicPublic(e, d))
 		}
 	}
-	key := func(t jx.M) (string, int, string) {
-		parent := jx.Map(t, "parent")
-		if parent != nil {
-			return jx.Str(parent, "title"), 1, jx.Str(t, "title")
-		}
-		return jx.Str(t, "title"), 0, jx.Str(t, "title")
-	}
 	sort.SliceStable(out, func(i, j int) bool {
-		a1, a2, a3 := key(out[i])
-		b1, b2, b3 := key(out[j])
-		if a1 != b1 {
-			return a1 < b1
-		}
-		if a2 != b2 {
-			return a2 < b2
-		}
-		return a3 < b3
+		return jx.Str(out[i], "title") < jx.Str(out[j], "title")
 	})
 	if out == nil {
 		out = []jx.M{}

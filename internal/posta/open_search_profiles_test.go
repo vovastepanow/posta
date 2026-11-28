@@ -123,3 +123,11 @@ func TestCompoundSearchProfileDoesNotTruncateAtPrimaryLength(t *testing.T) {
 		t.Fatalf("full intent lost: %q", e.Title)
 	}
 }
+
+func TestLongOpenIntentPromptRetainsRefinement(t *testing.T) {
+	a := &App{DB: &db.DB{}}
+	intent := strings.Repeat("а", 100)+" + "+strings.Repeat("б", 100)+" ? без рекламы"
+	if got := a.TopicPromptContext(intent); got != "«"+intent+"»" {
+		t.Fatalf("prompt truncated: %q", got)
+	}
+}

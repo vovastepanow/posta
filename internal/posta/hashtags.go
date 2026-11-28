@@ -225,14 +225,15 @@ func HashtagFormat(r jx.M) string {
 	return ""
 }
 
-// PostHashtags — рубрика подтверждённой метки → имя → формат, с «#».
-// Тема поиска — запасной вариант только для старых записей без поля tags.
+// PostHashtags — имена и форматы; независимый поисковый запрос не назначает рубрики публикации.
 func (u *U) PostHashtags(r jx.M) []string {
 	key := ""
-	if tags := u.ContentTagsClean(r["tags"]); len(tags) > 0 {
-		key = tags[0]
-	} else if t := u.TopicLookup(jx.Str(r, "topic")); !jx.Has(r, "tags") && t != nil {
-		key = t.Key
+	if !u.openProfilesEnabled() {
+		if tags := u.ContentTagsClean(r["tags"]); len(tags) > 0 {
+			key = tags[0]
+		} else if t := u.TopicLookup(jx.Str(r, "topic")); !jx.Has(r, "tags") && t != nil {
+			key = t.Key
+		}
 	}
 	out := []string{}
 	seen := map[string]bool{}
@@ -408,43 +409,6 @@ func (u *U) TopicHashtagsPublic(e *Topic) jx.M {
 		}
 	}
 	return jx.M{"rubric": rubric, "rubric_default": rubricDefault, "entities": ents, "synonyms": syns}
-}
-
-// TopicSetRubric — своя рубрика пользователя для темы дерева ("" — вернуть из словаря).
-func (u *U) TopicSetRubric(id, rubric string) (*Topic, error) {
-	e := u.TopicByID(id)
-	if e == nil {
-		return nil, Bad("Такой темы нет.")
-	}
-	if e.Key == "" {
-		return nil, Bad("Рубрика есть только у тем из дерева.")
-	}
-	tag := strings.ReplaceAll(HashtagNorm(rubric), "_", "")
-	if tag != "" && !HashtagValid(tag) {
-		return nil, Bad("Рубрика — одно слово из букв и цифр, от 2 до %d символов.", HashtagMaxLen)
-	}
-	s := u.settingsRaw(u.Ctx, u.ID)
-	rub := jx.Map(s, "hashtag_rubrics")
-	if rub == nil {
-		rub = jx.M{}
-	}
-	def := ""
-	for _, t := range HashtagsForTopic(e.Key) {
-		if hashtagDictionary().tags[t].Kind == "rubric" {
-			def = t
-			break
-		}
-	}
-	if tag == "" || tag == def {
-		delete(rub, e.Key)
-	} else {
-		rub[e.Key] = tag
-	}
-	s["hashtag_rubrics"] = rub
-	if _, err := u.DB.Pool.Exec(u.Ctx, `UPDATE users SET settings = $1 WHERE id = $2`, jx.Marshal(s), u.ID); err != nil {
-		return nil, err
-	}
-	return e, nil
 }
 
 func jsonRoundTrip(src any, dst any) error { return json.Unmarshal(jx.Marshal(src), dst) }
