@@ -109,3 +109,17 @@ func TestRegistryDoesNotMergeDerivedLiteralQueries(t *testing.T) {
 		}
 	}
 }
+
+func TestCompoundSearchProfileDoesNotTruncateAtPrimaryLength(t *testing.T) {
+	primary := strings.Repeat("а", 200)
+	second := strings.Repeat("б", 200)
+	first := primary+" + "+second+" ? C++"
+	other := primary+" + "+second+" ? C#"
+	if openSearchProfileID(first) == openSearchProfileID(other) {
+		t.Fatal("distinct full profiles collapsed at primary length")
+	}
+	e := NormalizeTopicEntry(&Topic{ID: openSearchProfileID(first), Title: first, Manual: true})
+	if e.Title != first || normalizeSearchIntent(first) != first {
+		t.Fatalf("full intent lost: %q", e.Title)
+	}
+}

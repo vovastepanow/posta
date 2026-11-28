@@ -122,7 +122,7 @@ func NormalizeTopicEntry(e *Topic) *Topic {
 	t := *e
 	t.Title = trimRunes(TopicTitleCase(e.Title), topicTitleMax)
 	if e.Key == "" && e.Manual {
-		t.Title = NormalizeTopic(e.Title)
+		t.Title = normalizeSearchIntent(e.Title)
 	}
 	aliases := []string{}
 	seen := map[string]bool{TopicNorm(t.Title): true}
@@ -404,7 +404,7 @@ func topicRegistryFromDB(d *SourceDB) []*Topic {
 	// Source metadata may register a literal query, never an alias or
 	// a derived hierarchy. Preserve IDs of previously stored profiles.
 	add := func(title string, createdAt int64) {
-		title = NormalizeTopic(title)
+		title = normalizeSearchIntent(title)
 		key := openSearchProfileKey(title)
 		if key == "" || known[key] {
 			return
@@ -939,7 +939,7 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 	str := jx.M{"type": "string"}
 	schema := jx.M{"type": "object", "properties": jx.M{"criteria": str, "exclude": str, "question": str, "keywords": list, "queries": list, "queries_en": list, "telegram": list},
 		"required": []string{"criteria", "exclude", "question", "keywords", "queries", "queries_en", "telegram"}}
-	resp, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleSmart, Prompt: profilePrompt, Schema: schema, MaxTokens: 700, Temperature: 0.3, UserID: u.ID})
+	resp, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleSmart, Prompt: profilePrompt, Schema: schema, MaxTokens: 700, Temperature: 0.3, UserID: u.ID, Private: u.TopicIsRestricted(e.Title)})
 	if err != nil {
 		return nil
 	}

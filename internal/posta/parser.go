@@ -111,15 +111,15 @@ func (u *U) RunCollector() bool {
 		u.Log("Поиск: «%s» — ищу посты по площадкам (тема «%s» — только для оценки).", q, topic)
 	}
 	u.Log("Модели: быстрая оценка — %s, полный анализ — %s.", u.LLM.ModelFor(u.Ctx, "prescreen"), u.LLM.ModelFor(u.Ctx, "analysis"))
-	u.TopicEnsure(u.Ctx, topic)
-	u.TopicProfileEnsure(topic)
-	u.DvachBoardsForTopic(topic, true)
+	u.TopicEnsure(u.Ctx, key)
+	u.TopicProfileEnsure(key)
+	u.DvachBoardsForTopic(key, true)
 	d := u.Catalog()
-	usableSources := u.TopicUsableSources(d, topic)
+	usableSources := u.TopicUsableSources(d, key)
 	// The public source autopilot now owns source discovery. The content
 	// parser can still explore individual posts without running the legacy
 	// scanner or waiting for manual source approvals.
-	fastTopicSearch := shouldFastTopicSearch(u.CurrentQuery() != "", u.TBool("discovery"), u.TopicIsRestricted(topic),
+	fastTopicSearch := shouldFastTopicSearch(u.CurrentQuery() != "", u.TBool("discovery"), u.TopicIsRestricted(key),
 		usableSources, u.TInt("min_sources"), u.PoolTopicCount(key), u.TInt("pool_target"))
 	if usableSources < u.TInt("min_sources") {
 		u.Log("Источников по теме %d из %d — проверкой новых источников занимается автопилот.", usableSources, u.TInt("min_sources"))
@@ -160,7 +160,7 @@ func (u *U) RunCollector() bool {
 		}
 		if fastTopicSearch && u.Alive() && u.CurrentTopic() == topic {
 			fastStarted := time.Now()
-			fastPosts := u.TopicFastSearchCollect(topic)
+			fastPosts := u.TopicFastSearchCollect(key)
 			fastSearchSeconds = time.Since(fastStarted).Seconds()
 			for platform, posts := range fastPosts {
 				fastPostFound += len(posts)

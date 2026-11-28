@@ -12,7 +12,7 @@ import (
 // Preserve punctuation and all explicit qualifications in search intent.
 // In particular C++, C#, and C are different requests, not aliases.
 func openSearchProfileKey(query string) string {
-	return literalIntentKey(NormalizeTopic(query))
+	return literalIntentKey(query)
 }
 
 func openSearchProfileID(query string) string {
@@ -37,7 +37,7 @@ func (a *App) exactSearchProfile(query string) *Topic {
 }
 
 func (a *App) ensureOpenSearchProfile(ctx context.Context, query string) (*Topic, error) {
-	query = NormalizeTopic(query)
+	query = normalizeSearchIntent(query)
 	if query == "" {
 		return nil, Bad("Пустой поисковый запрос.")
 	}
@@ -53,6 +53,12 @@ func (a *App) ensureOpenSearchProfile(ctx context.Context, query string) (*Topic
 // Full compound intent keys must not truncate to the primary topic length.
 func literalIntentKey(query string) string {
 	return strings.ToLower(collapseSpaces(query))
+}
+
+// The complete request may contain two primary expressions and a refinement.
+// Do not truncate it to the length of one UI input.
+func normalizeSearchIntent(query string) string {
+	return trimRunes(collapseSpaces(query), 2*config.TopicMaxLength+config.TopicQueryMaxLen+6)
 }
 
 func NormalizeOpenQuery(query string) string {

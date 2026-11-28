@@ -548,17 +548,17 @@ func topicIsAdultIn(a *App, topic string) bool {
 func (u *U) DvachBoardsByTags(topic string, boards []string) map[string]int {
 	e := u.TopicLookup(topic)
 	parts := []string{topic}
-	if e != nil {
+	if !u.openProfilesEnabled() && e != nil {
 		parts = append([]string{e.Title}, e.Aliases...)
 	}
 	own := dvachTagWords(strings.Join(parts, " "))
 	var parent []string
-	if e != nil {
+	if !u.openProfilesEnabled() && e != nil {
 		if p := u.TopicParent(e); p != nil {
 			parent = dvachTagWords(p.Title)
 		}
 	}
-	adult := topicIsAdultIn(u.App, topic) || u.AdultAllowed()
+	adult := u.TopicIsRestricted(topic) || u.AdultAllowed()
 	scores := map[string]int{}
 	for _, b := range boards {
 		tags := DvachBoardTags(b)
