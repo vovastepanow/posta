@@ -398,34 +398,30 @@ func topicRegistryFromDB(d *SourceDB) []*Topic {
 	for _, e := range d.Topics {
 		if n := NormalizeTopicEntry(e); n != nil {
 			reg = append(reg, n)
-			for _, name := range TopicNames(n) {
-				known[name] = true
-			}
+			known[openSearchProfileKey(n.Title)] = true
 		}
 	}
-	add := func(e *Topic) {
-		if e == nil || known[TopicNorm(e.Title)] {
+	// Source metadata may register a literal query, never an alias or
+	// a derived hierarchy. Preserve IDs of previously stored profiles.
+	add := func(title string, createdAt int64) {
+		title = NormalizeTopic(title)
+		key := openSearchProfileKey(title)
+		if key == "" || known[key] {
 			return
 		}
-		reg = append(reg, e)
-		known[TopicNorm(e.Title)] = true
+		reg = append(reg, NormalizeTopicEntry(&Topic{
+			ID: openSearchProfileID(title), Title: title, Scope: "narrow",
+			Classified: true, Smart: true, Manual: true, CreatedAt: createdAt,
+		}))
+		known[key] = true
 	}
-	for _, e := range reg {
-		if TopicNorm(e.Title) == TopicNorm(config.DefaultTopic) || contains(TopicNames(e), TopicNorm(config.DefaultTopic)) {
-			e.Smart = true
-		}
-	}
-	add(NormalizeTopicEntry(&Topic{Title: config.DefaultTopic, Scope: "broad", Classified: true, Smart: true, CreatedAt: 1,
-		About: "Мемы, приколы, смешные картинки и видео на любые темы."}))
+	add(config.DefaultTopic, 1)
 	var used []string
 	for t := range d.DvachTopicBoards {
 		used = append(used, t)
 	}
-	for t := range jx.Map(d.Discovery, "runs") {
-		used = append(used, t)
-	}
-	for _, s := range d.Suggestions {
-		used = append(used, jx.Str(s, "topic"))
+	for _, suggestion := range d.Suggestions {
+		used = append(used, jx.Str(suggestion, "topic"))
 	}
 	for _, c := range CatalogKinds {
 		for _, e := range *d.List(c.Kind) {
@@ -433,10 +429,8 @@ func topicRegistryFromDB(d *SourceDB) []*Topic {
 		}
 	}
 	sort.Strings(used)
-	for _, t := range used {
-		if strings.TrimSpace(t) != "" {
-			add(NormalizeTopicEntry(&Topic{Title: t}))
-		}
+	for _, title := range used {
+		add(title, 0)
 	}
 	return reg
 }

@@ -98,3 +98,14 @@ func TestOpenProfileQueryPreservesSpecificity(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistryDoesNotMergeDerivedLiteralQueries(t *testing.T) {
+	d := &SourceDB{Topics: []*Topic{{ID: "t12345678", Title: "Programming", Aliases: []string{"C++"}}}, Suggestions: []jx.M{{"topic": "C++"}, {"topic": "C#"}, {"topic": "C"}}}
+	idx := buildTopicIndex(topicRegistryFromDB(d))
+	for _, q := range []string{"C++", "C#", "C"} {
+		e := idx.byLiteral[openSearchProfileKey(q)]
+		if e == nil || e.ID != openSearchProfileID(q) || e.Title != q || e.Parent != nil {
+			t.Fatalf("literal %q missing or inherited: %+v", q, e)
+		}
+	}
+}
