@@ -55,3 +55,11 @@ func TestLiteralIndexKeepsPunctuationDistinct(t *testing.T) {
 		t.Fatal("literal lookup inherited a taxonomy alias")
 	}
 }
+
+func TestOpenProfileTitlePreservesQuotes(t *testing.T) {
+	query := `мемы про игру "The Sims" без рекламы`
+	entry := NormalizeTopicEntry(&Topic{ID:openSearchProfileID(query), Title:query, Manual:true})
+	if entry.Title != query || openSearchProfileKey(entry.Title)!=openSearchProfileKey(query) {
+		t.Fatalf("quoted literal search changed: %q",entry.Title)
+	}
+}

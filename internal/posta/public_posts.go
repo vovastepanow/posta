@@ -84,7 +84,7 @@ func (a *App) classifyStoredPublicPost(ctx context.Context, source, key, descrip
 		return
 	}
 	claimSQL := publicClassificationClaimSQL
-	if a.TBool("public_open_search") {
+	if a.openProfilesEnabled() {
 		claimSQL = publicMediaClaimSQL
 	}
 	var needsLabels bool
@@ -351,7 +351,7 @@ func (a *App) backfillPublicClassifications(ctx context.Context) {
 		return
 	}
 	backfillSQL := publicClassificationBackfillSQL
-	if a.TBool("public_open_search") {
+	if a.openProfilesEnabled() {
 		backfillSQL = publicMediaBackfillSQL
 	}
 	rows, err := a.DB.Pool.Query(ctx, backfillSQL, now()-7*86400, now()-3600, allowed)
@@ -395,7 +395,7 @@ func (u *U) classifyPublicPost(item, analysis jx.M, topic string, h History) {
 	}
 	description := jx.Str(analysis, "description")
 	caption := PostCaptionForAI(item)
-	if source == "" || key == "" || description == "" || (u.TBool("public_open_search") && !PostItemHasMedia(item)) {
+	if source == "" || key == "" || description == "" || (u.openProfilesEnabled() && !PostItemHasMedia(item)) {
 		return
 	}
 	select {

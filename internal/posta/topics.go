@@ -5,7 +5,6 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
-	"math"
 	"regexp"
 	"sort"
 	"strings"
@@ -19,7 +18,6 @@ import (
 const (
 	topicParentFallbackMin    = 3
 	topicTitleMax             = config.TopicMaxLength
-	topicSameSimilarity       = 0.85 // «мемы и приколы» ↔ «Мемы и юмор» ≈ 0.91, «котики» ↔ «Кошки» ≈ 0.76
 	TopicProfileVersion       = 7    // уточнённые границы и расширенное дерево тем
 	topicProfileFallbackRetry = 3600
 	TopicComplaintExamples    = 8
@@ -122,6 +120,9 @@ func NormalizeTopicEntry(e *Topic) *Topic {
 	}
 	t := *e
 	t.Title = trimRunes(TopicTitleCase(e.Title), topicTitleMax)
+	if e.Key == "" && e.Manual {
+		t.Title = NormalizeTopic(e.Title)
+	}
 	aliases := []string{}
 	seen := map[string]bool{TopicNorm(t.Title): true}
 	for _, a := range e.Aliases {
@@ -474,33 +475,10 @@ func (a *App) TopicSave(ctx context.Context, e *Topic) (*Topic, error) {
 	return a.TopicByID(n.ID), nil
 }
 
-// TopicEnsure — тема из реестра; нет — регистрируется как есть (уточнит модель при запуске сборщика).
+// TopicEnsure registers the literal search profile without a model call.
 func (a *App) TopicEnsure(ctx context.Context, text string) *Topic {
-	if a.openProfilesEnabled() {
-		e, _ := a.ensureOpenSearchProfile(ctx, text)
-		return e
-	}
-	if e := a.TopicLookup(text); e != nil {
-		return e
-	}
-	if strings.TrimSpace(text) == "" {
-		return nil
-	}
-	e, _ := a.TopicSave(ctx, &Topic{Title: text, Scope: "narrow"})
+	e, _ := a.ensureOpenSearchProfile(ctx, text)
 	return e
-}
-
-func (a *App) TopicAddAlias(ctx context.Context, e *Topic, alias string) *Topic {
-	if contains(TopicNames(e), TopicNorm(alias)) {
-		return e
-	}
-	c := *e
-	c.Aliases = append(append([]string{}, e.Aliases...), strings.TrimSpace(alias))
-	out, err := a.TopicSave(ctx, &c)
-	if err != nil {
-		return e
-	}
-	return out
 }
 
 func (a *App) TopicChildren(e *Topic) []*Topic { return a.topicIdx().kids[e.ID] }
@@ -586,6 +564,9 @@ func (a *App) TopicRelatedNorms(topic string) map[string]bool {
 }
 
 func (a *App) TopicsAreEquivalent(entryTopic, topic string) bool {
+	if a.openProfilesEnabled() {
+		return literalIntentKey(entryTopic) == literalIntentKey(topic)
+	}
 	return a.TopicRelatedNorms(topic)[TopicNorm(entryTopic)]
 }
 
@@ -768,548 +749,20 @@ func (a *App) TopicIsNSFW(text string) bool {
 	return false
 }
 
-// ---- Засев дерева в реестр ----
-
-// TopicTreeSeed — дерево TopicTree в реестр: существующие темы обновляются (id, ручные синонимы и профиль сохраняются),
-// новые создаются; старые ключи переводятся по LegacyTagKeys. Повторный запуск ничего не меняет.
-func (a *App) TopicTreeSeed(ctx context.Context, logf func(string)) (map[string]int, error) {
-	counts := map[string]int{"created": 0, "updated": 0, "moved": 0, "skipped": 0, "retired": 0}
-	_, err := a.UpdateCatalog(ctx, func(d *SourceDB) bool {
-		topics := d.Topics
-		// старые ключи → новые: тема со старым ключом становится темой нового узла (если у нового ещё нет своей)
-		byKey := map[string]*Topic{}
-		for _, t := range topics {
-			if t.Key != "" {
-				byKey[t.Key] = t
-			}
-		}
-		removeMerged := map[string]bool{}
-		for _, t := range topics {
-			if nk, ok := LegacyTagKeys[t.Key]; ok && t.Key != nk {
-				if t.Key == "celebs.stars" && byKey[nk] != nil && t.Seed && !t.Manual {
-					removeMerged[t.ID] = true
-				}
-				if nk == "" || byKey[nk] != nil {
-					t.Key, t.Seed = "", false // узел исчез или слит — тема становится обычной
-					counts["retired"]++
-				} else {
-					delete(byKey, t.Key)
-					t.Key = nk
-					byKey[nk] = t
-				}
-			}
-		}
-		if len(removeMerged) > 0 {
-			kept := topics[:0]
-			for _, t := range topics {
-				if !removeMerged[t.ID] {
-					kept = append(kept, t)
-				}
-			}
-			topics = kept
-			d.Topics = topics
-		}
-		type node struct {
-			key, title, about, hint    string
-			aliases, entities, queries []string
-			format                     *TopicFormat
-			nsfw                       bool
-			parent                     string
-			broad                      bool
-		}
-		var nodes []node
-		for _, b := range TopicTree {
-			f := b.Format
-			nodes = append(nodes, node{key: b.Key, title: b.Title, about: b.About, aliases: b.Aliases, format: &f, nsfw: b.NSFW, parent: b.Parent, broad: true})
-			for _, c := range b.Children {
-				ns := b.NSFW
-				if c.NSFW != nil {
-					ns = *c.NSFW
-				}
-				nodes = append(nodes, node{key: c.Key, title: c.Title, about: c.About, hint: c.Hint, aliases: c.Aliases, entities: c.Entities,
-					queries: c.Queries, format: c.Format, nsfw: ns, parent: b.Key})
-			}
-		}
-		ids := map[string]bool{}
-		for _, t := range topics {
-			ids[t.ID] = true
-		}
-		resolved := map[string]string{}
-		for _, n := range nodes {
-			existing := byKey[n.key]
-			if existing == nil {
-				for _, t := range topics {
-					if t.Key != "" {
-						continue
-					}
-					for _, name := range append([]string{n.title}, n.aliases...) {
-						if contains(TopicNames(t), TopicNorm(name)) {
-							existing = t
-							break
-						}
-					}
-					if existing != nil {
-						break
-					}
-				}
-			}
-			var e Topic
-			before := ""
-			if existing != nil {
-				e = *existing
-				before = string(jx.Marshal(existing))
-				if existing.Seed && !existing.Manual && existing.Title != n.title {
-					e.Title = n.title
-				}
-			} else {
-				id := TopicIDFor(n.title)
-				if ids[id] {
-					id = TopicIDFor(n.key)
-				}
-				e = Topic{ID: id, Title: n.title, CreatedAt: now(), Classified: true, Smart: true}
-				ids[id] = true
-			}
-			resolved[n.key] = e.ID
-			e.Key, e.Seed, e.Format, e.NSFW, e.Hint = n.key, true, n.format, n.nsfw, n.hint
-			e.Entities, e.Queries = n.entities, n.queries
-			// Словарные синонимы обновляются вместе с деревом. Только ручные
-			// правки сохраняют прежние варианты названия.
-			aliases := append([]string{}, n.aliases...)
-			if e.Manual {
-				aliases = append(e.Aliases, aliases...)
-			}
-			e.Aliases = aliases
-			e.About = n.about // описание ведёт дерево
-			if e.Manual {
-				counts["skipped"]++
-			} else if n.parent != "" && !n.broad {
-				hasKids := false
-				for _, c := range topics {
-					if c.ParentID() == e.ID {
-						hasKids = true
-					}
-				}
-				if hasKids {
-					counts["skipped"]++
-					if logf != nil {
-						logf("«" + e.Title + "» оставлена общей: в неё входят другие темы.")
-					}
-				} else {
-					p := resolved[n.parent]
-					e.Scope, e.Parent = "narrow", &p
-				}
-			} else {
-				e.Scope = "broad"
-				if n.parent != "" {
-					p := resolved[n.parent]
-					e.Parent = &p
-				} else {
-					e.Parent = nil
-				}
-			}
-			norm := NormalizeTopicEntry(&e)
-			if existing != nil && (existing.About != norm.About || existing.Hint != norm.Hint || existing.ParentID() != norm.ParentID() || !jx.Equal(existing.Format, norm.Format) || !jx.Equal(existing.Entities, norm.Entities) || !jx.Equal(existing.Queries, norm.Queries)) {
-				norm.Profile = nil
-			}
-			if existing == nil {
-				topics = append(topics, norm)
-				counts["created"]++
-			} else {
-				for i, t := range topics {
-					if t.ID == existing.ID {
-						topics[i] = norm
-					}
-				}
-				if string(jx.Marshal(norm)) != before {
-					if norm.Scope != existing.Scope || norm.ParentID() != existing.ParentID() {
-						counts["moved"]++
-					} else {
-						counts["updated"]++
-					}
-				}
-			}
-		}
-		treeIDs := map[string]bool{}
-		for _, id := range resolved {
-			treeIDs[id] = true
-		}
-		for _, t := range topics {
-			if treeIDs[t.ID] || t.Manual {
-				continue
-			}
-			hasKids := false
-			for _, c := range topics {
-				if c.ParentID() == t.ID {
-					hasKids = true
-				}
-			}
-			if !hasKids {
-				t.Classified = false
-			}
-		}
-		d.Topics = topics
-		return true
-	})
-	return counts, err
-}
-
-// TopicMerge — слить тему from в to: название и синонимы from — синонимы to, дочерние переходят, from удаляется.
-func (a *App) TopicMerge(ctx context.Context, fromID, toID string) *Topic {
-	var merged *Topic
-	a.UpdateCatalog(ctx, func(d *SourceDB) bool {
-		var from, to *Topic
-		for _, t := range d.Topics {
-			if t.ID == fromID {
-				from = t
-			}
-			if t.ID == toID {
-				to = t
-			}
-		}
-		if from == nil || to == nil || fromID == toID {
-			return false
-		}
-		aliases := append(append(append([]string{}, to.Aliases...), from.Title), from.Aliases...)
-		var clean []string
-		for _, al := range aliases {
-			if TopicNorm(al) != TopicNorm(to.Title) {
-				clean = append(clean, al)
-			}
-		}
-		to.Aliases = shortList(clean, 30)
-		if from.Profile != nil {
-			if to.Profile == nil {
-				to.Profile = &TopicProfile{}
-			}
-			to.Profile.Queries = uniqueStrings(append(to.Profile.Queries, from.Profile.Queries...))
-			to.Profile.Telegram = uniqueStrings(append(to.Profile.Telegram, from.Profile.Telegram...))
-		}
-		var out []*Topic
-		for _, t := range d.Topics {
-			if t.ParentID() == fromID {
-				t.Parent = &toID
-			}
-			if t.ID != fromID {
-				out = append(out, t)
-			}
-		}
-		d.Topics = out
-		merged = to
-		return true
-	})
-	if merged == nil {
-		return nil
-	}
-	return a.TopicByID(toID)
-}
-
-// ---- Название и место новой темы ----
-
-type topicAnswer struct {
-	Match, Title, Scope, Parent, ParentTitle, About string
-	Smart                                           bool
-}
-
-// TopicAIClassify — модель определяет: совпадает ли ввод с существующей темой, название, широкая/узкая, общая тема.
-func (u *U) TopicAIClassify(text string, allowMatch bool, skipID string) *topicAnswer {
-	var lines []string
-	for _, e := range u.TopicRegistry() {
-		if e.ID == skipID {
-			continue
-		}
-		line := "- " + e.ID + ": «" + e.Title + "» — "
-		if e.Scope == "broad" {
-			line += "широкая"
-		} else {
-			line += "узкая"
-			if p := u.TopicParent(e); p != nil {
-				line += ", внутри «" + p.Title + "»"
-			}
-		}
-		if len(e.Aliases) > 0 {
-			line += "; ещё называли: " + strings.Join(e.Aliases[:min(5, len(e.Aliases))], ", ")
-		}
-		lines = append(lines, line)
-	}
-	existing := "(пока нет)"
-	if len(lines) > 0 {
-		existing = strings.Join(lines, "\n")
-	}
-	rule1 := "1. match — id существующей темы, если тема пользователя означает ровно её же (синоним, другая формулировка, опечатка, другой язык). Если тема пользователя — частный случай существующей (например, «мемы про котов» при теме «Мемы»), это НЕ совпадение: match = \"\". Если похожей нет — match = \"\".\n"
-	if !allowMatch {
-		rule1 = "1. match всегда \"\": пользователь подтвердил, что это новая тема.\n"
-	}
-	prompt := u.prompt("topic_normalize", map[string]string{"existing": existing, "text": text, "match_rule": rule1})
-	str := jx.M{"type": "string"}
-	schema := jx.M{"type": "object", "properties": jx.M{"match": str, "title": str, "parent": str, "parent_title": str, "about": str,
-		"scope": jx.M{"type": "string", "enum": []string{"broad", "narrow"}}}, "required": []string{"match", "title", "scope", "parent", "parent_title", "about"}}
-	resp, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleSmart, Prompt: prompt, Schema: schema, MaxTokens: 300, Temperature: 0, UserID: u.ID, Quiet: true})
-	if err != nil {
-		return nil
-	}
-	a := llm.DecodeJSON(resp.Text)
-	if a == nil || strings.TrimSpace(jx.Str(a, "title")) == "" {
-		return nil
-	}
-	title := TopicTitleCase(trimRunes(jx.Str(a, "title"), topicTitleMax))
-	parent := jx.Str(a, "parent")
-	if p := u.TopicByID(parent); p == nil || p.Scope != "broad" {
-		parent = ""
-	}
-	parentTitle := TopicTitleCase(trimRunes(jx.Str(a, "parent_title"), topicTitleMax))
-	if parent != "" && parentTitle != "" && !contains(TopicNames(u.TopicByID(parent)), TopicNorm(parentTitle)) {
-		parent = ""
-		if p := u.TopicLookup(parentTitle); p != nil {
-			parent = p.ID
-		}
-	}
-	scope := jx.Str(a, "scope")
-	if scope != "broad" && scope != "narrow" {
-		scope = "narrow"
-	}
-	if scope == "narrow" && parent == "" && parentTitle == "" {
-		scope = "broad"
-	}
-	match := ""
-	if allowMatch && u.TopicByID(jx.Str(a, "match")) != nil {
-		match = jx.Str(a, "match")
-	}
-	if len(strings.Fields(title)) > 5 {
-		title = ""
-	}
-	return &topicAnswer{Match: match, Title: title, Scope: scope, Parent: parent, ParentTitle: parentTitle, About: strings.TrimSpace(jx.Str(a, "about")),
-		Smart: resp.Provider == "openrouter" || resp.Model == u.LLM.ModelFor(u.Ctx, llm.RoleSmart)}
-}
-
-// TopicSimilarity — косинусная близость двух текстов по эмбеддингам; 0 — модель недоступна.
-func (a *App) TopicSimilarity(ctx context.Context, x, y string) float64 {
-	v, err := a.LLM.Embed(ctx, []string{strings.ToLower(x), strings.ToLower(y)})
-	if err != nil || len(v) != 2 || len(v[0]) != len(v[1]) || len(v[0]) == 0 {
-		return 0
-	}
-	var dot, nx, ny float64
-	for i := range v[0] {
-		dot += v[0][i] * v[1][i]
-		nx += v[0][i] * v[0][i]
-		ny += v[1][i] * v[1][i]
-	}
-	if nx == 0 || ny == 0 {
-		return 0
-	}
-	return dot / math.Sqrt(nx*ny)
-}
-
-func (a *App) topicEnsureBroad(ctx context.Context, title string) *Topic {
-	if f := a.TopicLookup(title); f != nil {
-		if f.Scope == "broad" {
-			return f
-		}
-		return nil
-	}
-	e, _ := a.TopicSave(ctx, &Topic{Title: title, Scope: "broad", Classified: true})
-	return e
-}
-
-func (a *App) topicParentFromAnswer(ctx context.Context, ans *topicAnswer, title string) *string {
-	if ans.Scope != "narrow" {
-		return nil
-	}
-	if ans.Parent != "" {
-		p := ans.Parent
-		return &p
-	}
-	if ans.ParentTitle != "" && TopicNorm(ans.ParentTitle) != TopicNorm(title) {
-		if b := a.topicEnsureBroad(ctx, ans.ParentTitle); b != nil {
-			id := b.ID
-			return &id
-		}
-	}
-	return nil
-}
-
-func (a *App) topicCreateFromAnswer(ctx context.Context, text string, ans *topicAnswer) *Topic {
-	title := ""
-	if ans != nil {
-		title = ans.Title
-	}
-	if title == "" {
-		title = TopicTitleCase(NormalizeTopic(text))
-	}
-	if ex := a.TopicLookup(title); ex != nil {
-		return a.TopicAddAlias(ctx, ex, text)
-	}
-	e := &Topic{Title: title, Scope: "narrow"}
-	if ans != nil {
-		e.Scope, e.About, e.Classified, e.Smart = ans.Scope, ans.About, true, ans.Smart
-		e.Parent = a.topicParentFromAnswer(ctx, ans, title)
-	}
-	if TopicNorm(text) != TopicNorm(title) {
-		e.Aliases = []string{text}
-	}
-	out, _ := a.TopicSave(ctx, e)
-	return out
-}
-
-// topicIsNarrowerInput — ввод длиннее названия темы и содержит её основу: уточнение, а не синоним.
-func topicIsNarrowerInput(text string, matched *Topic) bool {
-	words := strings.Fields(TopicNorm(text))
-	tw := strings.Fields(TopicNorm(matched.Title))
-	if len(words) == 0 || len(tw) == 0 || runeLen(TopicNorm(text)) <= runeLen(TopicNorm(matched.Title)) {
-		return false
-	}
-	stem := trimRunes(tw[0], 4)
-	for _, w := range words {
-		if stem != "" && strings.HasPrefix(w, stem) {
-			return true
-		}
-	}
-	return false
-}
-
 type TopicResolution struct {
 	Topic                *Topic
 	Matched, Created, AI bool
 }
 
-// TopicResolve — ввод → тема реестра. Совпадение от модели принимается, только если её название — имя той темы
-// или смысл почти тот же по эмбеддингам (малые модели почти на всё отвечают «совпадает с Мемы»).
-func (u *U) TopicResolve(text string, forceNew bool) TopicResolution {
+// TopicResolve preserves the user's literal intent. The old forceNew API
+// argument is accepted but no longer necessary: aliases cannot merge requests.
+func (u *U) TopicResolve(text string, _ bool) TopicResolution {
 	text = NormalizeTopic(text)
-	if u.openProfilesEnabled() {
-		if e := u.exactSearchProfile(text); e != nil {
-			return TopicResolution{Topic: e}
-		}
-		e, _ := u.ensureOpenSearchProfile(u.Ctx, text)
-		return TopicResolution{Topic: e, Created: e != nil}
+	if e := u.exactSearchProfile(text); e != nil {
+		return TopicResolution{Topic: e}
 	}
-	if !forceNew {
-		if f := u.TopicLookup(text); f != nil {
-			return TopicResolution{Topic: f, Matched: TopicNorm(f.Title) != TopicNorm(text)}
-		}
-	}
-	ans := u.TopicAIClassify(text, !forceNew, "")
-	if ans != nil && ans.Match != "" {
-		matched := u.TopicByID(ans.Match)
-		if !forceNew && topicIsNarrowerInput(text, matched) {
-			parent := matched.ID
-			if matched.Scope == "narrow" && matched.Parent != nil {
-				parent = *matched.Parent
-			}
-			narrow, _ := u.TopicSave(u.Ctx, &Topic{Title: TopicTitleCase(text), Scope: "narrow", Parent: &parent})
-			return TopicResolution{Topic: narrow, Created: true, AI: true}
-		}
-		same := ans.Title != "" && contains(TopicNames(matched), TopicNorm(ans.Title))
-		if same || u.TopicSimilarity(u.Ctx, text, matched.Title) >= topicSameSimilarity {
-			return TopicResolution{Topic: u.TopicAddAlias(u.Ctx, matched, text), Matched: true, AI: true}
-		}
-	}
-	if forceNew {
-		if ex := u.TopicLookup(text); ex != nil {
-			c := *ex
-			c.Aliases = nil
-			for _, al := range ex.Aliases {
-				if TopicNorm(al) != TopicNorm(text) {
-					c.Aliases = append(c.Aliases, al)
-				}
-			}
-			u.TopicSave(u.Ctx, &c)
-			if TopicNorm(ex.Title) == TopicNorm(text) {
-				return TopicResolution{Topic: u.TopicByID(ex.ID)}
-			}
-		}
-	}
-	if ans != nil {
-		ans.Match = ""
-	}
-	return TopicResolution{Topic: u.topicCreateFromAnswer(u.Ctx, text, ans), Created: true, AI: ans != nil}
-}
-
-// TopicClassifyPending — темы без описания от умной модели получают его (и место, если пользователь не правил).
-func (u *U) TopicClassifyPending(limit int, first string) int {
-	if u.openProfilesEnabled() {
-		return 0
-	}
-	done := 0
-	entries := u.TopicRegistry()
-	if first != "" {
-		if p := u.TopicLookup(first); p != nil {
-			entries = append([]*Topic{p}, entries...)
-		}
-	}
-	for _, e := range entries {
-		if (e.Classified && e.Smart) || done >= limit {
-			continue
-		}
-		done++
-		ans := u.TopicAIClassify(e.Title, false, e.ID)
-		if ans == nil || (e.Classified && !ans.Smart) {
-			continue
-		}
-		c := *e
-		if ans.About != "" {
-			c.About = ans.About
-		}
-		if !c.Manual {
-			c.Scope = ans.Scope
-			c.Parent = u.topicParentFromAnswer(u.Ctx, ans, c.Title)
-			if len(u.TopicChildren(e)) > 0 {
-				c.Scope, c.Parent = "broad", nil
-			}
-		}
-		c.Classified, c.Smart = true, ans.Smart
-		saved, _ := u.TopicSave(u.Ctx, &c)
-		if saved != nil {
-			where := "общая"
-			if saved.Scope == "narrow" {
-				where = "частная"
-				if p := u.TopicParent(saved); p != nil {
-					where += ", внутри «" + p.Title + "»"
-				}
-			}
-			u.Log("Тема «%s»: %s. Описание: %s", saved.Title, where, saved.About)
-		}
-	}
-	return done
-}
-
-// TopicSetParent — пользователь поправил место темы: parent — id, название новой общей темы или "" (тема сама общая).
-func (u *U) TopicSetParent(id, parent string) (*Topic, error) {
-	if u.openProfilesEnabled() {
-		return nil, Bad("Поисковые профили независимы и не имеют родительских тем.")
-	}
-	e := u.TopicByID(id)
-	if e == nil {
-		return nil, Bad("Такой темы нет.")
-	}
-	c := *e
-	parent = strings.TrimSpace(parent)
-	if parent == "" {
-		c.Scope, c.Parent = "broad", nil
-	} else {
-		target := u.TopicByID(parent)
-		if target == nil {
-			target = u.TopicLookup(parent)
-		}
-		if target != nil && target.ID == e.ID {
-			return nil, Bad("Тема не может входить сама в себя.")
-		}
-		if target != nil && target.Scope != "broad" {
-			return nil, Bad("«%s» — частная тема, общей она быть не может.", target.Title)
-		}
-		if len(u.TopicChildren(e)) > 0 {
-			return nil, Bad("В тему «%s» входят другие темы — она должна остаться общей.", e.Title)
-		}
-		if target == nil {
-			var err error
-			if target, err = u.TopicSave(u.Ctx, &Topic{Title: parent, Scope: "broad", Classified: true}); err != nil {
-				return nil, err
-			}
-		}
-		pid := target.ID
-		c.Scope, c.Parent = "narrow", &pid
-	}
-	c.Classified, c.Manual = true, true
-	return u.TopicSave(u.Ctx, &c)
+	e, _ := u.ensureOpenSearchProfile(u.Ctx, text)
+	return TopicResolution{Topic: e, Created: e != nil}
 }
 
 // ---- Профиль темы ----

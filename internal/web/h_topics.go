@@ -32,13 +32,6 @@ func init() {
 		_, err := c.A.TopicSave(c.R.Context(), &cp)
 		return ok(nil), err
 	})
-	post("topic_parent", func(c *Ctx) (any, error) {
-		e, err := c.U.TopicSetParent(c.Str("id"), c.Str("parent"))
-		if err != nil {
-			return nil, err
-		}
-		return ok(jx.M{"topic_info": c.U.TopicPublic(e, nil)}), nil
-	})
 	post("topic_rubric", func(c *Ctx) (any, error) {
 		e, err := c.U.TopicSetRubric(c.Str("id"), c.Str("rubric"))
 		if err != nil {
@@ -191,10 +184,7 @@ func saveSecondTopic(c *Ctx) (any, error) {
 
 func saveQuery(c *Ctx) (any, error) {
 	u := c.U
-	q := posta.NormalizeQuery(c.Str("query"))
-	if u.TBool("public_open_search") {
-		q = posta.NormalizeOpenQuery(c.Str("query"))
-	}
+	q := posta.NormalizeOpenQuery(c.Str("query"))
 	if d := u.TopicSaveDenied(q); d != "" {
 		return nil, fail(409, d)
 	}
@@ -253,20 +243,9 @@ func adultAllow(c *Ctx) (any, error) {
 func topicInfo(c *Ctx) (any, error) {
 	u := c.U
 	topic := u.CurrentTopic()
-	e := u.TopicLookup(topic)
 	children := []jx.M{}
 	total := 0
 	var parent any
-	if e != nil && !u.TBool("public_open_search") {
-		kids := u.TopicChildren(e)
-		total = len(kids)
-		for _, k := range kids[:min(12, len(kids))] {
-			children = append(children, jx.M{"title": k.Title, "key": k.Key})
-		}
-		if p := u.TopicParent(e); p != nil {
-			parent = jx.M{"title": p.Title}
-		}
-	}
 	return jx.M{"topic": topic, "format": u.TopicFormatOf(topic), "overridden": u.TopicFormatOverridden(topic), "children": children, "children_total": total, "parent": parent}, nil
 }
 

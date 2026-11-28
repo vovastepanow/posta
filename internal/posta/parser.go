@@ -112,7 +112,6 @@ func (u *U) RunCollector() bool {
 	}
 	u.Log("Модели: быстрая оценка — %s, полный анализ — %s.", u.LLM.ModelFor(u.Ctx, "prescreen"), u.LLM.ModelFor(u.Ctx, "analysis"))
 	u.TopicEnsure(u.Ctx, topic)
-	u.TopicClassifyPending(1, topic)
 	u.TopicProfileEnsure(topic)
 	u.DvachBoardsForTopic(topic, true)
 	d := u.Catalog()

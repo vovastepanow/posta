@@ -34,7 +34,6 @@ const usage = `posta — сервер и служебные команды Posta
   serve                              сайт и API (адрес — POSTA_LISTEN), публикатор, сборщики, радар
   migrate                            применить миграции Postgres и ClickHouse
   import-sqlite <файл> <id владельца> перенести данные из прежней базы SQLite в пустой Postgres
-  seed-topics                        засеять дерево тем (повтор ничего не меняет)
   seed-rss                           добавить проверенные тематические RSS-ленты
   user-password <id|логин> [логин]   новый пароль профиля (печатается); с логином — заодно задать логин
   owner <id> [--remove]              владелец: админка, радар, бета-соцсети (без id — список)
@@ -168,13 +167,6 @@ func serve(ctx context.Context, cfg config.Server) error {
 		return err
 	}
 	defer a.Close()
-	if !a.TBool("public_open_search") {
-		if res, err := a.TopicTreeSeed(ctx, nil); err != nil {
-			log.Printf("дерево тем: %v", err)
-		} else if res["added"]+res["updated"] > 0 {
-			log.Printf("дерево тем: %v", res)
-		}
-	}
 	if added, err := a.EnsureThematicRSS(ctx); err != nil {
 		log.Printf("тематические RSS: %v", err)
 	} else if len(added) > 0 {
@@ -266,10 +258,6 @@ func command(ctx context.Context, cfg config.Server, args []string) error {
 			fmt.Println(feed)
 		}
 		fmt.Printf("Добавлено RSS-лент: %d\n", len(added))
-		return err
-	case "seed-topics":
-		r, err := a.TopicTreeSeed(ctx, print)
-		fmt.Println(r)
 		return err
 	case "user-password":
 		if err := need(args, 2, "user-password <id|логин> [логин]"); err != nil {

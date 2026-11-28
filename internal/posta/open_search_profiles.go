@@ -21,7 +21,8 @@ func openSearchProfileID(query string) string {
 }
 
 func (a *App) openProfilesEnabled() bool {
-	return a != nil && a.DB != nil && a.TBool("public_open_search")
+	// Retrieval can be disabled independently; it must never restore the tree.
+	return a != nil && a.DB != nil
 }
 
 func (a *App) exactSearchProfile(query string) *Topic {
