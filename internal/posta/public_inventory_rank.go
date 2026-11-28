@@ -26,14 +26,14 @@ func inventoryPriority(item jx.M, query string) bool {
 	return rank > 0 && rank <= 60
 }
 
-// The primary search profile is itself a query. An optional refinement is
-// used by the existing explicit-query path, without disabling primary ranks.
+// Retrieval, reranking and collector priorities share the complete intent.
+// A refinement must never replace the subject or reuse a different profile's rank.
 func collectorRetrievalQuery(profile, refinement string, open bool) string {
-	if refinement != "" {
+	if !open {
 		return refinement
 	}
-	if open {
-		return TopicBase(profile)
+	if refinement != "" && TopicQueryOf(profile) == "" {
+		profile += " ? " + refinement
 	}
-	return ""
+	return collapseSpaces(profile)
 }

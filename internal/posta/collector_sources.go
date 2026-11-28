@@ -570,7 +570,7 @@ func (u *U) collectPostsByPlatform(topic string) map[string][]jx.M {
 	}
 	// Search across legacy topic boundaries; candidates still need admission.
 	if u.CurrentQuery() == "" && !u.TopicIsRestricted(topic) {
-		query := TopicQueryOf(topic)
+		query := collectorRetrievalQuery(topic, "", u.openProfilesEnabled())
 		if query == "" {
 			query = TopicBase(topic)
 		}

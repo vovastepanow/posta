@@ -250,8 +250,17 @@ func TestPrimaryIntentRetainsInventoryRank(t *testing.T) {
 	if queryRerankHint(ranked,"C#") != 50 {
 		t.Fatal("reranker reused a different intent")
 	}
-	if collectorRetrievalQuery("C++","templates",true)!="templates" || collectorRetrievalQuery("C++","",false)!="" {
-		t.Fatal("explicit or legacy query selection changed")
+	if collectorRetrievalQuery("C++", "templates", true) != "C++ ? templates" ||
+		collectorRetrievalQuery("C++ ? templates", "templates", true) != "C++ ? templates" ||
+		collectorRetrievalQuery("C++", "templates", false) != "templates" ||
+		collectorRetrievalQuery("C++", "", false) != "" {
+		t.Fatal("retrieval lost or duplicated the full request")
+	}
+	refined := withInventoryRank(post, "C++ ? templates", 1)
+	if !inventoryPriority(refined, collectorRetrievalQuery("C++", "templates", true)) ||
+		inventoryPriority(refined, collectorRetrievalQuery("C#", "templates", true)) ||
+		inventoryPriority(refined, "templates") {
+		t.Fatal("refinement rank leaked across independent intents")
 	}
 }
 

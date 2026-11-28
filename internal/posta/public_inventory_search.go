@@ -64,6 +64,7 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	if !u.TBool("public_open_search") {
 		return nil
 	}
+	rankQuery := query
 	query = trimRunes(strings.TrimSpace(query), 300)
 	if query == "" {
 		return nil
@@ -94,7 +95,7 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	lists = append(lists, u.searchPublicEmbeddings(query, allowed))
 	out := map[string][]jx.M{}
 	for i, candidate := range rankPublicInventory(lists...) {
-		out[candidate.platform] = append(out[candidate.platform], withInventoryRank(candidate.post, query, i+1))
+		out[candidate.platform] = append(out[candidate.platform], withInventoryRank(candidate.post, rankQuery, i+1))
 	}
 	return out
 }
