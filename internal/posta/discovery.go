@@ -21,7 +21,7 @@ var discoveryQueryStopwords = []string{"канал", "каналы", "телег
 
 var adultAgeMarker = regexp.MustCompile(`(^|[^0-9])18\s*\+`)
 
-var topicAdultWords = []string{ "nsfw", "порно", "порн", "эрот", "хентай", "секс", "фап", "голые", "обнажен", "nude", "porn", "hentai", "фетиш"}
+var topicAdultWords = []string{"nsfw", "порно", "порн", "эрот", "хентай", "секс", "фап", "голые", "обнажен", "nude", "porn", "hentai", "фетиш"}
 
 // DiscoveryCandidate — кандидат на проверку.
 type DiscoveryCandidate struct {
