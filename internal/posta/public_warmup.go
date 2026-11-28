@@ -129,7 +129,7 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		}
 		video,image:=PostItemHasVideo(p),ContentImageKey(p)!=""
 		if video {
-			if jx.Str(p,"video")=="" || a.MediaExisting(jx.Str(p,"video_local"))=="" {
+			if !jx.Bool(analysis,"media_evidence_complete") || jx.Str(p,"video")=="" || a.MediaExisting(jx.Str(p,"video_local"))=="" {
 				stats.MissingMedia++
 				continue
 			}

@@ -77,8 +77,11 @@ func (a *App) saveAutopilotContentResult(ctx context.Context, job *autopilotJob,
 	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind {
 		return nil
 	}
+	if PostItemHasVideo(post) && !jx.Bool(analysis, "media_evidence_complete") {
+		return nil
+	}
 	posted := jx.Int(post, "posted_at")
-	if !autopilotPublicPostURL(jx.Str(post, "url"), false) || posted <= 0 || posted > time.Now().Unix()+300 || IsPostOutdated(posted, 0, config.ContentMaxAgeDays) || jx.Bool(post, "source_sensitive") || jx.Bool(post, "nsfw") || len(jx.ToStrs(post["safety"])) > 0 || jx.Bool(analysis, "tags_classification_pending") {
+	if !autopilotPublicPostURL(jx.Str(post, "url"), false) || posted <= 0 || posted > time.Now().Unix()+300 || IsPostOutdated(posted, 0, config.ContentMaxAgeDays) || sourceReviewSensitive(post) || jx.Bool(post, "media_incomplete") || jx.Bool(post, "text_incomplete") || jx.Bool(post, "video_unavailable") || jx.Bool(analysis, "tags_classification_pending") {
 		return nil
 	}
 	if ad, ok := analysis["advertising"].(bool); !ok || ad || PostIsAdvertisement(post) {
@@ -341,6 +344,10 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 				continue
 			}
 			isVideo := PostItemHasVideo(post)
+			if isVideo && !jx.Bool(analysis, "media_evidence_complete") {
+				count("incomplete_saved_result", 1)
+				continue
+			}
 			isImage := ContentImageKey(post) != ""
 			if isVideo || isImage {
 				// Only locally retained, fully assessed bytes can reach a pool.

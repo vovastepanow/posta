@@ -168,7 +168,7 @@ func TestYouTubeLegacySettingsAndRegistryPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := jx.M{"url": "https://www.youtube.com/watch?v=Abcdefgh123", "text": "Публичное видео для проверки персональной доставки по теме.", "posted_at": time.Now().Unix(), "video": video, "video_local": video, "image": poster, "image_local": poster}
-	analysis := jx.M{"advertising": false, "relevance": 95, "topic_match": true, "model": "test", "description": "Видео", "why_relevant": "По теме", "tags": []any{}}
+	analysis := jx.M{"advertising": false, "relevance": 95, "topic_match": true, "model": "test", "description": "Видео", "why_relevant": "По теме", "tags": []any{}, "media_evidence_complete": true}
 	for _, source := range []string{sid, other} {
 		if err = a.saveAutopilotContentResult(ctx, job, source, post, analysis); err != nil {
 			t.Fatal(err)

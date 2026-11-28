@@ -18,7 +18,7 @@ import (
 const (
 	topicParentFallbackMin    = 3
 	topicTitleMax             = config.TopicMaxLength
-	TopicProfileVersion       = 8    // independent editorial verdicts without taxonomy
+	TopicProfileVersion       = 9    // independent verdicts with complete video evidence
 	topicProfileFallbackRetry = 3600
 	TopicComplaintExamples    = 8
 )

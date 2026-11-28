@@ -205,7 +205,7 @@ func TestAutopilotSocialProjectionAndPersonalControlPostgres(t *testing.T) {
 				}
 				posts[0]["image"], posts[0]["image_local"], posts[0]["video"], posts[0]["video_local"] = image, image, video, video
 			}
-			return a.saveAutopilotContentResult(ctx, job, source, posts[0], analysis)
+			return a.saveAutopilotContentResult(ctx, job, source, posts[0], jx.Merge(analysis, jx.M{"media_evidence_complete": true}))
 		}, policy); err != nil {
 			t.Fatal(err)
 		}

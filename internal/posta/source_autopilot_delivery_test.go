@@ -255,6 +255,14 @@ func TestAutopilotDeliversContentPerOwnerPostgres(t *testing.T) {
 	if err = a.saveAutopilotContentResult(ctx, job, source, videoPost, analysis); err != nil {
 		t.Fatal(err)
 	}
+	var incompleteVideoCount int
+	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND post_hash=$3`, job.Scope, key, repeatDigest(CandidatePostKey(videoPost))).Scan(&incompleteVideoCount); err != nil || incompleteVideoCount != 0 {
+		t.Fatalf("video without full evidence was stored: %d %v", incompleteVideoCount, err)
+	}
+	fullVideoAnalysis := jx.Merge(analysis, jx.M{"media_evidence_complete": true})
+	if err = a.saveAutopilotContentResult(ctx, job, source, videoPost, fullVideoAnalysis); err != nil {
+		t.Fatal(err)
+	}
 	if err = a.deliverAutopilotTopicContent(ctx, job); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +271,7 @@ func TestAutopilotDeliversContentPerOwnerPostgres(t *testing.T) {
 		t.Fatalf("video-only subscriber did not receive verified video: %d %v", videoCount, err)
 	}
 	staleVideo := jx.M{"url": "https://example.org/news/delivery-stale", "video": "https://example.org/stale.mp4", "posted_at": at.Unix()}
-	if err = a.saveAutopilotContentResult(ctx, job, source, staleVideo, analysis); err != nil {
+	if err = a.saveAutopilotContentResult(ctx, job, source, staleVideo, fullVideoAnalysis); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_content_results SET assessed_at=$4 WHERE scope=$1 AND topic_key=$2 AND post_hash=$3`, job.Scope, key, repeatDigest(CandidatePostKey(staleVideo)), at.Add(-48*time.Hour).Unix()); err != nil {
