@@ -131,3 +131,16 @@ func TestLongOpenIntentPromptRetainsRefinement(t *testing.T) {
 		t.Fatalf("prompt truncated: %q", got)
 	}
 }
+
+func TestOpenEditorialVerdictRequiresExplicitMatchAndSafety(t *testing.T) {
+	row := jx.M{"relevance":90,"advertising":false,"topic_match":true,"safety":[]any{}}
+	if !validOpenEditorialVerdict(row) {t.Fatal("valid independent verdict rejected")}
+	for _, patch := range []jx.M{
+		{"topic_match":nil}, {"safety":nil}, {"safety":"adult"}, {"safety":[]any{"unknown"}}, {"safety":[]any{false}},
+	} {
+		if validOpenEditorialVerdict(jx.Merge(row,patch)) {t.Fatalf("incomplete or invalid verdict accepted: %v",patch)}
+	}
+	if !validOpenEditorialVerdict(jx.Merge(row,jx.M{"topic_match":false,"safety":[]any{"adult"}})) {
+		t.Fatal("explicit negative/safety verdict discarded")
+	}
+}

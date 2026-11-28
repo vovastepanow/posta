@@ -56,6 +56,42 @@ func validModelContentVerdict(row jx.M) bool {
 	return true
 }
 
+// The independent judge must explicitly confirm every required condition.
+// Do not interpret missing safety information as an empty list.
+func validOpenEditorialVerdict(row jx.M) bool {
+	if !validModelContentVerdict(row) {
+		return false
+	}
+	if _, ok := row["topic_match"].(bool); !ok {
+		return false
+	}
+	switch flags := row["safety"].(type) {
+	case []any:
+		for _, flag := range flags {
+			s, ok := flag.(string)
+			if !ok || !contains([]string{"lewd_humor", "adult", "shock"}, s) {
+				return false
+			}
+		}
+	case []string:
+		for _, s := range flags {
+			if !contains([]string{"lewd_humor", "adult", "shock"}, s) {
+				return false
+			}
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+func (u *U) validEditorialVerdict(row jx.M) bool {
+	if u.openProfilesEnabled() {
+		return validOpenEditorialVerdict(row)
+	}
+	return validModelContentVerdict(row)
+}
+
 func contentFormatsLine() string {
 	var parts []string
 	for _, f := range config.ContentFormats {
@@ -459,7 +495,7 @@ func (u *U) AnalyzeContentWithVision(images [][]byte, caption string, h History,
 			OnThinking: u.thinkingLogger()})
 		if err == nil {
 			a := llm.DecodeJSON(r.Text)
-			if validModelContentVerdict(a) && (query == "" || validModelPercent(a["query_match"])) {
+			if u.validEditorialVerdict(a) && (query == "" || validModelPercent(a["query_match"])) {
 				result := u.finishAnalysis(a, topic, query, video != nil || PostItemHasVideo(item), encoded[0], private, r.Model)
 				tagCaption := caption
 				if text := PostCaptionForAI(item); text != "" {
@@ -837,7 +873,7 @@ func (u *U) analyzeTextBatch(texts []string, topic string, h History, private, c
 	rows := alignTextBatchAnalysis(jx.Maps(a, "items"), texts)
 	out := make([]Analysis, len(texts))
 	for i, row := range rows {
-		if row != nil && (query == "" || validModelPercent(row["query_match"])) {
+		if row != nil && u.validEditorialVerdict(row) && (query == "" || validModelPercent(row["query_match"])) {
 			out[i] = u.finishTextAnalysis(row, topic, r.Model)
 			// Verify against this record only, after batch alignment.
 			if classify {
