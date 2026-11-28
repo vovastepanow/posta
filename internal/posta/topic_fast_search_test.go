@@ -1,8 +1,8 @@
 package posta
 
 import (
-	"strings"
 	"slices"
+	"strings"
 	"testing"
 
 	"posta/internal/jx"
