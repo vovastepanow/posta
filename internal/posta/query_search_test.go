@@ -283,7 +283,7 @@ func TestOpenNativeSearchKeepsBoundedUnmatchedCandidates(t *testing.T) {
 	var posts []jx.M
 	for i := 0; i < 30; i++ {
 		posts = append(posts, jx.M{"source_key": "src:" + string(rune('A'+i)),
-			"url": "https://example.org/" + string(rune('A'+i)), "text": "synonym", "posted_at": now()})
+			"url": "https://example.org/" + string(rune('A'+i)), "text": "synonym " + string(rune('A'+i)), "posted_at": now()})
 	}
 	plan := QueryPlan{Must: []string{"keyword"}}
 	got := rankQuerySearch(map[string][]jx.M{PlatformRSS: posts}, plan, 30, noSkip, true)[PlatformRSS]
