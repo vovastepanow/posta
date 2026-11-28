@@ -132,10 +132,11 @@ func autopilotSafePostHints(source string, posts []jx.M, at int64) []jx.M {
 		date := jx.Int(post, "posted_at")
 		if date <= 0 || date > at+300 || IsPostOutdated(date, at, 2) ||
 			!autopilotPublicPostURL(jx.Str(post, "url"), false) ||
-			jx.Bool(post, "source_sensitive") || jx.Bool(post, "nsfw") ||
-			len(jx.ToStrs(post["safety"])) > 0 || jx.Bool(post, "advertising") ||
+			sourceReviewSensitive(post) || jx.Bool(post, "text_incomplete") || jx.Bool(post, "media_incomplete") ||
+			jx.Bool(post, "video_unavailable") || jx.Bool(post, "advertising") ||
 			PostIsAdvertisement(post) || PostSearchIsAd(post) || PostItemHasVideo(post) ||
-			ContentImageKey(post) != "" {
+			ContentImageKey(post) != "" || jx.Str(post, "audio") != "" || jx.Str(post, "video_via") != "" ||
+			len(jx.List(post, "source_attachments")) > 0 || len(ContentGallery(post)) > 0 {
 			continue
 		}
 		if !autopilotPostMatchesSource(source, post) {
@@ -147,7 +148,10 @@ func autopilotSafePostHints(source string, posts []jx.M, at int64) []jx.M {
 			continue
 		}
 		seen[key] = true
-		out = append(out, jx.Copy(post))
+		clean := jx.Copy(post)
+		delete(clean, "_inventory_rank")
+		delete(clean, "_inventory_rank_for")
+		out = append(out, clean)
 	}
 	return out
 }

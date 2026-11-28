@@ -641,6 +641,21 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	if err := autopilotBudgetError(ctx); err != nil {
 		return nil, nil, err
 	}
+	// Reuse existing public publications as direct assessment candidates,
+	// including when the external search returned no results. An index hit
+	// still must pass the same independent editorial and author checks.
+	if posts == nil {
+		posts = map[string][]jx.M{}
+	}
+	if !a.TopicIsRestricted(job.Topic) {
+		indexed := u.searchPublicInventory(job.Topic, func(string) bool { return true }, query)
+		for platform, items := range indexed {
+			posts[platform] = append(posts[platform], items...)
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
 	at := time.Now().Unix()
 	candidates, bySource := autopilotAssessablePostCandidates(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"))
 	nominations := autopilotPostSearchNominations(posts, query, at, min(8, limit), bySource)

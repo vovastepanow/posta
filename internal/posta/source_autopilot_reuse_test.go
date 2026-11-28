@@ -89,7 +89,7 @@ func TestIndexedSourceNominationUsesLiteralQueryAndDistinctPublicPosts(t *testin
 	at := time.Now().Unix()
 	query := "необычный свободный запрос"
 	post := func(channel, id string, rank int) jx.M {
-		return withInventoryRank(jx.M{"url":"https://t.me/"+channel+"/"+id, "posted_at":at, "text":"Публичный пост "+id}, query, rank)
+		return withInventoryRank(jx.M{"source_url":"https://t.me/"+channel, "url":"https://t.me/"+channel+"/"+id, "posted_at":at, "text":"Публичный пост "+id}, query, rank)
 	}
 	first := post("first_channel", "1", 1)
 	second := post("first_channel", "2", 7)

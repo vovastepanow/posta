@@ -110,3 +110,23 @@ func TestAutopilotOsnovaAndMastodonRequireExactPublisher(t *testing.T) {
 		t.Fatal("same-instance impersonation accepted")
 	}
 }
+
+func TestIndexedDirectHintsRejectIncompleteAndAccountMedia(t *testing.T) {
+	at := time.Now().Unix()
+	base := jx.M{"source_url":"https://t.me/marketing_digest","url":"https://t.me/marketing_digest/42","posted_at":at,"text":"Данные исследования"}
+	source := "telegram:marketing_digest"
+	for _, extra := range []jx.M{
+		{"text_incomplete":true},{"media_incomplete":true},{"video_unavailable":true},
+		{"fetched_via":"telegram_mtproto"},{"attachment_recovered":true},{"audio":"https://example.org/a.mp3"},
+		{"source_attachments":[]any{jx.M{"url":"https://example.org/a"}}},
+	} {
+		post:=jx.Copy(base)
+		for k,v:=range extra {post[k]=v}
+		if len(autopilotSafePostHints(source,[]jx.M{post},at))!=0 {t.Fatalf("unsafe hint: %#v",extra)}
+	}
+	ranked:=withInventoryRank(base,"запрос",1)
+	got:=autopilotSafePostHints(source,[]jx.M{ranked},at)
+	if len(got)!=1 || got[0]["_inventory_rank"]!=nil || got[0]["_inventory_rank_for"]!=nil {
+		t.Fatalf("ephemeral rank persisted: %#v",got)
+	}
+}
