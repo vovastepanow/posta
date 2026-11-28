@@ -2,8 +2,10 @@ package posta
 
 import (
 	"math"
+	"strings"
 	"testing"
 
+	"posta/internal/db"
 	"posta/internal/jx"
 )
 
@@ -75,5 +77,25 @@ func TestSourceReviewSensitiveRejectsAccountEvidence(t *testing.T) {
 	}
 	if sourceReviewSensitive(jx.M{"text": "ordinary public post"}) {
 		t.Fatal("ordinary public text blocked")
+	}
+}
+
+func TestOpenSourceEmbeddingInputsIgnoreLegacyTaxonomy(t *testing.T) {
+	const intent = "C++ без рекламы"
+	entry := &Topic{
+		ID: openSearchProfileID(intent), Title: intent,
+		About: "legacy description", Aliases: []string{"legacy alias"},
+		Queries: []string{"legacy query"},
+		Profile: &TopicProfile{V: TopicProfileVersion, Criteria: "legacy criteria", Queries: []string{"legacy profile"}},
+	}
+	a := &App{DB: &db.DB{}, catalog: &Catalog{idx: buildTopicIndex([]*Topic{entry})}}
+	query, anchors, _ := a.sourceEmbeddingInputs(intent, nil)
+	if query != intent || len(anchors) != 1 || anchors[0] != "c++ без рекламы" {
+		t.Fatalf("legacy taxonomy leaked into embedding inputs: %q %v", query, anchors)
+	}
+	entry.Profile = &TopicProfile{V: TopicProfileVersion, OpenIntent: openSearchProfileKey(intent), Criteria: "разборы программирования", Exclude: "реклама", Queries: []string{"c++ tutorials"}}
+	query, anchors, _ = a.sourceEmbeddingInputs(intent, nil)
+	if !strings.Contains(query, "разборы программирования") || len(anchors) != 2 || anchors[1] != "c++ tutorials" {
+		t.Fatalf("exact profile criteria missing: %q %v", query, anchors)
 	}
 }

@@ -144,17 +144,27 @@ func sourceEmbeddingLexicalMatch(anchors []string, captions []string) bool {
 func (a *App) sourceEmbeddingInputs(topic string, posts []jx.M) (string, []string, []string) {
 	positive := []string{topic}
 	anchors := []string{topic}
-	for _, name := range TopicParts(topic) {
-		t := a.TopicLookup(TopicBase(name))
-		if t == nil {
-			continue
+	if a.openProfilesEnabled() {
+		// Use the full intent and only criteria created for that exact request.
+		// Old aliases, descriptions and parents must not broaden the vector
+		// or provide an unrelated lexical veto against prescreening.
+		if profile := a.discoveryIntentProfile(topic); profile != nil && profile.Profile != nil {
+			positive = append(positive, profile.Profile.Criteria)
+			anchors = append(anchors, profile.Profile.Queries...)
 		}
-		positive = append(positive, t.Title, t.About)
-		anchors = append(anchors, t.Title)
-		anchors = append(anchors, t.Aliases...)
-		anchors = append(anchors, t.Queries...)
-		if t.Profile != nil {
-			anchors = append(anchors, t.Profile.Queries...)
+	} else {
+		for _, name := range TopicParts(topic) {
+			t := a.TopicLookup(TopicBase(name))
+			if t == nil {
+				continue
+			}
+			positive = append(positive, t.Title, t.About)
+			anchors = append(anchors, t.Title)
+			anchors = append(anchors, t.Aliases...)
+			anchors = append(anchors, t.Queries...)
+			if t.Profile != nil {
+				anchors = append(anchors, t.Profile.Queries...)
+			}
 		}
 	}
 	anchors = autopilotCleanDiscoveryQueries(topic, anchors)
