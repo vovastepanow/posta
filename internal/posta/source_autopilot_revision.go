@@ -37,6 +37,24 @@ const autopilotCurrentContentRevisionSQL = `NOT EXISTS (
 	AND encode(sha256(convert_to(p.post_key,'UTF8')),'hex')=r.post_hash
 	AND NOT (posta_autopilot_input_revision(p.data)=r.input_revision AND ` + publicEmbeddingSafeSQL + `))`
 
+const autopilotCurrentEvidenceRevisionSQL = `NOT EXISTS (
+	SELECT 1 FROM public_posts p WHERE p.source_key=e.source_id
+	AND encode(sha256(convert_to(p.post_key,'UTF8')),'hex')=e.post_hash
+	AND NOT (posta_autopilot_input_revision(p.data)=e.input_revision AND ` + publicEmbeddingSafeSQL + `))`
+
+func (a *App) autopilotCachedPostEvidence(ctx context.Context, job *autopilotJob, source, hash string, post jx.M) (bool, bool, error) {
+	var eligible bool
+	err := a.DB.Pool.QueryRow(ctx, `SELECT eligible FROM source_autopilot_post_evidence e
+		WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
+		AND input_revision=posta_autopilot_input_revision($6::jsonb)
+		AND observed_at >= `+autopilotFullRecheckEpochSQL+` AND `+autopilotCurrentEvidenceRevisionSQL,
+		job.Scope, job.TopicKey, source, hash, TopicProfileVersion, jx.Marshal(post)).Scan(&eligible)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, eligible, err
+}
+
 const autopilotCurrentDirectRevisionSQL = `EXISTS (
 	SELECT 1 FROM public_posts p WHERE p.source_key=r.source_id
 	AND encode(sha256(convert_to(p.post_key,'UTF8')),'hex')=r.post_hash

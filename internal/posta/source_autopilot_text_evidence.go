@@ -41,12 +41,12 @@ func autopilotPublicPostURL(raw string, media bool) bool {
 	return true
 }
 
-func (a *App) autopilotHasSavedResult(ctx context.Context, job *autopilotJob, source, postHash string) (bool, error) {
+func (a *App) autopilotHasSavedResult(ctx context.Context, job *autopilotJob, source, postHash string, post jx.M) (bool, error) {
 	if job.Scope != autopilotAutoScope {
 		return true, nil
 	}
 	var saved bool
-	err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND assessed_at >= `+autopilotFullRecheckEpochSQL+`)`, job.Scope, job.TopicKey, source, postHash, TopicProfileVersion).Scan(&saved)
+	err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND input_revision=posta_autopilot_input_revision($6::jsonb) AND assessed_at >= `+autopilotFullRecheckEpochSQL+`)`, job.Scope, job.TopicKey, source, postHash, TopicProfileVersion, jx.Marshal(post)).Scan(&saved)
 	return saved, err
 }
 
@@ -57,7 +57,7 @@ func (a *App) refreshAutopilotMedia(ctx context.Context, job *autopilotJob, sour
 		return true, nil
 	}
 	var raw []byte
-	err := a.DB.Pool.QueryRow(ctx, `SELECT post FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND assessed_at >= `+autopilotFullRecheckEpochSQL+``, job.Scope, job.TopicKey, source, postHash, TopicProfileVersion).Scan(&raw)
+	err := a.DB.Pool.QueryRow(ctx, `SELECT post FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND input_revision=posta_autopilot_input_revision($6::jsonb) AND assessed_at >= `+autopilotFullRecheckEpochSQL+``, job.Scope, job.TopicKey, source, postHash, TopicProfileVersion, jx.Marshal(post)).Scan(&raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -150,7 +150,7 @@ func (a *App) refreshAutopilotMedia(ctx context.Context, job *autopilotJob, sour
 		if err := lockAutopilotSource(ctx, tx, job.Scope, job.TopicKey, source); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE source_autopilot_content_results SET assessed_at=$5,post=$7 WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$6 AND EXISTS(SELECT 1 FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND state IN ('probation','active'))`, job.Scope, job.TopicKey, source, postHash, time.Now().Unix(), TopicProfileVersion, jx.Marshal(saved))
+		_, err := tx.Exec(ctx, `UPDATE source_autopilot_content_results SET assessed_at=$5,post=$7 WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$6 AND input_revision=posta_autopilot_input_revision($8::jsonb) AND EXISTS(SELECT 1 FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND state IN ('probation','active'))`, job.Scope, job.TopicKey, source, postHash, time.Now().Unix(), TopicProfileVersion, jx.Marshal(saved), jx.Marshal(post))
 		return err
 	})
 	return true, err
@@ -282,8 +282,8 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			continue
 		}
 		postHash := repeatDigest(CandidatePostKey(post))
-		var exists, wasEligible bool
-		if err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`), COALESCE((SELECT eligible FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`),false)`, job.Scope, job.TopicKey, source, postHash, TopicProfileVersion).Scan(&exists, &wasEligible); err != nil {
+		exists, wasEligible, err := a.autopilotCachedPostEvidence(ctx, job, source, postHash, original)
+		if err != nil {
 			return err
 		}
 		if exists {
@@ -292,7 +292,7 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 				entry["cached_eligible"] = wasEligible
 				continue
 			}
-			saved, err := a.autopilotHasSavedResult(ctx, job, source, postHash)
+			saved, err := a.autopilotHasSavedResult(ctx, job, source, postHash, original)
 			if err != nil {
 				return err
 			}
@@ -310,7 +310,7 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			if fingerprint != "" {
 				fingerprint = repeatDigest(fingerprint)
 			}
-			e := autopilotPostEvidence{PostHash: postHash, ContentHash: fingerprint, PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Advertising: true}
+			e := autopilotPostEvidence{InputSnapshot: original, PostHash: postHash, ContentHash: fingerprint, PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Advertising: true}
 			if err := recordAutopilotPostEvidence(ctx, a.DB, job, source, e); err != nil {
 				return err
 			}
@@ -357,7 +357,7 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 		if fingerprint != "" {
 			fingerprint = repeatDigest(fingerprint)
 		}
-		e := autopilotPostEvidence{PostHash: repeatDigest(CandidatePostKey(post)), ContentHash: fingerprint, PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
+		e := autopilotPostEvidence{InputSnapshot: originals[i], PostHash: repeatDigest(CandidatePostKey(post)), ContentHash: fingerprint, PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
 		if eligible {
 			if err := a.saveAutopilotContentResult(ctx, job, source, post, analysis, originals[i]); err != nil {
 				return err
@@ -373,8 +373,8 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, source string, post jx.M) error {
 	entry := autopilotPostAuditEntry(ctx, post)
 	postHash := repeatDigest(CandidatePostKey(post))
-	var exists, wasEligible bool
-	if err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`), COALESCE((SELECT eligible FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`),false)`, job.Scope, job.TopicKey, source, postHash, TopicProfileVersion).Scan(&exists, &wasEligible); err != nil {
+	exists, wasEligible, err := a.autopilotCachedPostEvidence(ctx, job, source, postHash, post)
+	if err != nil {
 		return err
 	}
 	if exists {
@@ -505,7 +505,7 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 	eligible := admission == ""
 	autopilotPostAuditVerdict(entry, analysis, relevant, eligible, ad, threshold, admission)
 	digest := sha256.Sum256(video)
-	e := autopilotPostEvidence{PostHash: postHash, ContentHash: "video:" + hex.EncodeToString(digest[:]), PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
+	e := autopilotPostEvidence{InputSnapshot: post, PostHash: postHash, ContentHash: "video:" + hex.EncodeToString(digest[:]), PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
 	if !eligible {
 		return recordAutopilotPostEvidence(ctx, a.DB, job, source, e)
 	}
@@ -554,8 +554,8 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 func (a *App) assessAutopilotImagePost(ctx context.Context, job *autopilotJob, source string, post jx.M) error {
 	entry := autopilotPostAuditEntry(ctx, post)
 	postHash := repeatDigest(CandidatePostKey(post))
-	var exists, wasEligible bool
-	if err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`), COALESCE((SELECT eligible FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`),false)`, job.Scope, job.TopicKey, source, postHash, TopicProfileVersion).Scan(&exists, &wasEligible); err != nil {
+	exists, wasEligible, err := a.autopilotCachedPostEvidence(ctx, job, source, postHash, post)
+	if err != nil {
 		return err
 	}
 	if exists {
@@ -605,7 +605,7 @@ func (a *App) assessAutopilotImagePost(ctx context.Context, job *autopilotJob, s
 	eligible := admission == ""
 	autopilotPostAuditVerdict(entry, analysis, relevant, eligible, ad, threshold, admission)
 	digest := sha256.Sum256(image)
-	e := autopilotPostEvidence{PostHash: postHash, ContentHash: "image:" + hex.EncodeToString(digest[:]), PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
+	e := autopilotPostEvidence{InputSnapshot: post, PostHash: postHash, ContentHash: "image:" + hex.EncodeToString(digest[:]), PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
 	if !eligible {
 		return recordAutopilotPostEvidence(ctx, a.DB, job, source, e)
 	}

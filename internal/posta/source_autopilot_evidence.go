@@ -7,12 +7,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"posta/internal/db"
+	"posta/internal/jx"
 )
 
 type autopilotPostEvidence struct {
 	PostHash, ContentHash           string
 	PublishedAt, ObservedAt         int64
 	Relevant, Eligible, Advertising bool
+	InputSnapshot                   jx.M
 }
 
 // Only completed assessments are written; transport and model failures have
@@ -25,15 +27,29 @@ func recordAutopilotPostEvidence(ctx context.Context, database *db.DB, job *auto
 		if err := ensureAutopilotShadowDemand(ctx, tx, job); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising)
+		revision := ""
+		if e.InputSnapshot != nil {
+			var err error
+			revision, err = autopilotInputRevision(ctx, tx, e.InputSnapshot)
+			if err != nil {
+				return err
+			}
+			current, err := autopilotPublicRevisionCurrent(ctx, tx, source, CandidatePostKey(e.InputSnapshot), revision, false)
+			if err != nil || !current {
+				return err
+			}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising,input_revision)
 			VALUES($1,$2,$3,$4,$5,$6,
 			COALESCE((SELECT min(published_at) FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4),$7),
-			$8,$9,$10,$11)
+			$8,$9,$10,$11,$12)
 			ON CONFLICT(scope,topic_key,source_id,post_hash,policy_version) DO UPDATE SET
 			content_hash=EXCLUDED.content_hash,observed_at=EXCLUDED.observed_at,relevant=EXCLUDED.relevant,
-			eligible=EXCLUDED.eligible,advertising=EXCLUDED.advertising
-			WHERE source_autopilot_post_evidence.observed_at < `+autopilotFullRecheckEpochSQL+` AND EXCLUDED.observed_at >= `+autopilotFullRecheckEpochSQL+``,
-			job.Scope, job.TopicKey, source, e.PostHash, e.ContentHash, TopicProfileVersion, e.PublishedAt, e.ObservedAt, e.Relevant, e.Eligible, e.Advertising)
+			eligible=EXCLUDED.eligible,advertising=EXCLUDED.advertising,input_revision=EXCLUDED.input_revision
+			WHERE EXCLUDED.observed_at >= `+autopilotFullRecheckEpochSQL+` AND (
+				source_autopilot_post_evidence.observed_at < `+autopilotFullRecheckEpochSQL+` OR
+				(EXCLUDED.input_revision<>'' AND EXCLUDED.input_revision<>source_autopilot_post_evidence.input_revision))`,
+			job.Scope, job.TopicKey, source, e.PostHash, e.ContentHash, TopicProfileVersion, e.PublishedAt, e.ObservedAt, e.Relevant, e.Eligible, e.Advertising, revision)
 		return err
 	})
 }
@@ -53,6 +69,7 @@ func autopilotEvidenceWindow(ctx context.Context, q db.Querier, scope, topicKey,
 	err := q.QueryRow(ctx, `WITH latest AS (
 		SELECT DISTINCT ON (source_id,post_hash) source_id,post_hash,content_hash,published_at,relevant,eligible,advertising
 		FROM source_autopilot_post_evidence e WHERE scope=$1 AND topic_key=$2 AND policy_version=$6
+		AND `+autopilotCurrentEvidenceRevisionSQL+`
 		AND e.observed_at >= COALESCE((SELECT (s.evidence->>'full_recheck_at')::bigint
 			FROM source_autopilot_sources s WHERE s.scope=e.scope AND s.topic_key=e.topic_key AND s.source_id=e.source_id),0)
 		ORDER BY source_id,post_hash,policy_version DESC

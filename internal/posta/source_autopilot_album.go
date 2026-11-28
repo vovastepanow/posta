@@ -171,10 +171,20 @@ func (a *App) assessAutopilotAlbum(ctx context.Context, job *autopilotJob, sourc
 	}
 	key := repeatDigest(CandidatePostKey(post))
 	inputKey := autopilotAlbumInputKey(post, album)
+	exists, eligibleBefore, err := a.autopilotCachedPostEvidence(ctx, job, source, key, post)
+	if err != nil {
+		return err
+	}
+	if exists && !eligibleBefore {
+		entry["outcome"] = "already_assessed"
+		entry["cached_eligible"] = false
+		return nil
+	}
 	var savedPost, savedAnalysis []byte
-	err := a.DB.Pool.QueryRow(ctx, `SELECT post,analysis FROM source_autopilot_content_results
+	err = a.DB.Pool.QueryRow(ctx, `SELECT post,analysis FROM source_autopilot_content_results
 		WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
-		AND assessed_at >= `+autopilotFullRecheckEpochSQL, job.Scope, job.TopicKey, source, key, TopicProfileVersion).Scan(&savedPost, &savedAnalysis)
+		AND input_revision=posta_autopilot_input_revision($6::jsonb)
+		AND assessed_at >= `+autopilotFullRecheckEpochSQL, job.Scope, job.TopicKey, source, key, TopicProfileVersion, jx.Marshal(post)).Scan(&savedPost, &savedAnalysis)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -264,7 +274,7 @@ func (a *App) assessAutopilotAlbum(ctx context.Context, job *autopilotJob, sourc
 		}
 		hashes = append(hashes, autopilotMediaDigest(data))
 	}
-	e := autopilotPostEvidence{PostHash: key, ContentHash: "album:" + repeatDigest(strings.Join(hashes, ":")),
+	e := autopilotPostEvidence{InputSnapshot: post, PostHash: key, ContentHash: "album:" + repeatDigest(strings.Join(hashes, ":")),
 		PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
 	if !eligible || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind {
 		return recordAutopilotPostEvidence(ctx, a.DB, job, source, e)

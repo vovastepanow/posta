@@ -34,7 +34,8 @@ func autopilotYieldEvidenceWindow(ctx context.Context, q db.Querier, scope, key,
 		AND new_state='probation' AND at < $5 AND at >= `+autopilotFullRecheckEpochSQL+`
 	), latest AS (
 		SELECT DISTINCT ON (post_hash) post_hash,content_hash,published_at,observed_at,eligible
-		FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND policy_version=$6 AND observed_at < $5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`
+		FROM source_autopilot_post_evidence e WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND policy_version=$6 AND observed_at < $5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`
+		AND `+autopilotCurrentEvidenceRevisionSQL+`
 		ORDER BY post_hash,policy_version DESC
 	), recent AS (
 		SELECT * FROM latest WHERE published_at >= $4 AND published_at < $5
