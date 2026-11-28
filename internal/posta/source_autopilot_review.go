@@ -309,6 +309,9 @@ func (a *App) autopilotReviewShadowCandidatesWith(ctx context.Context, job *auto
 					return err
 				}
 				if job.Scope == autopilotAutoScope {
+					if err := a.autopilotObserveFeedRevisions(ctx, job, source, posts, at.Unix()); err != nil {
+						return err
+					}
 					a.rememberAutopilotListing(source, res, len(posts))
 				}
 			}

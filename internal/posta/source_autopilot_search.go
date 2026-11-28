@@ -689,9 +689,9 @@ func (a *App) autopilotVerifiedDirectSources(ctx context.Context, job *autopilot
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	rows, err := a.DB.Pool.Query(ctx, `SELECT DISTINCT source_id FROM source_autopilot_direct_results
+	rows, err := a.DB.Pool.Query(ctx, `SELECT DISTINCT source_id FROM source_autopilot_direct_results r
 		WHERE scope=$1 AND topic_key=$2 AND source_id=ANY($3::text[])
-		AND policy_version=$4 AND published_at >= $5 AND assessed_at >= $5`,
+		AND policy_version=$4 AND published_at >= $5 AND assessed_at >= $5 AND `+autopilotCurrentDirectRevisionSQL,
 		job.Scope, job.TopicKey, ids, TopicProfileVersion, time.Now().Add(-autopilotDirectMaxAge).Unix())
 	if err != nil {
 		return nil, err

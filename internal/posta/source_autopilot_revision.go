@@ -94,3 +94,43 @@ func autopilotDeliveryRevisionCurrent(ctx context.Context, tx pgx.Tx, job *autop
 	}
 	return nil
 }
+
+// A fresh public feed may supersede an earlier independently indexed post.
+// Only refresh existing index rows: a source trial cannot publish unreviewed
+// material into the shared search inventory.
+func (a *App) autopilotObserveFeedRevisions(ctx context.Context, job *autopilotJob, source string, posts []jx.M, at int64) error {
+	return withAutopilotLease(ctx, a.DB, job, func(tx pgx.Tx) error {
+		if err := ensureAutopilotShadowDemand(ctx, tx, job); err != nil {
+			return err
+		}
+		if err := lockAutopilotSource(ctx, tx, job.Scope, job.TopicKey, source); err != nil {
+			return err
+		}
+		for _, post := range posts {
+			key := CandidatePostKey(post)
+			if key == "" || !autopilotPostMatchesSource(source, post) || !autopilotPublicPostURL(jx.Str(post, "url"), false) {
+				continue
+			}
+			if jx.Bool(post, "attachment_recovered") || jx.Str(post, "fetched_via") == "telegram_mtproto" {
+				continue
+			}
+			raw := jx.Copy(post)
+			raw["source_key"] = source
+			if sourceReviewSensitive(raw) {
+				// Do not copy sensitive raw data into the shared index.
+				if _, err := tx.Exec(ctx, `UPDATE public_posts SET data=data||'{"source_sensitive":true}'::jsonb,last_seen=$3
+					WHERE source_key=$1 AND post_key=$2 AND last_seen<=$3`, source, key, at); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err := tx.Exec(ctx, `UPDATE public_posts SET data=$3::jsonb,last_seen=$4
+				WHERE source_key=$1 AND post_key=$2 AND last_seen<=$4
+				AND posta_autopilot_input_revision(data)<>posta_autopilot_input_revision($3::jsonb)`,
+				source, key, jx.Marshal(raw), at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -362,8 +362,8 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 		if d.Mode == "auto" {
 			var directSuccess int64
 			if err = u.DB.Pool.QueryRow(u.Ctx, `SELECT COALESCE(max(assessed_at),0),count(*)
-				FROM source_autopilot_direct_results WHERE scope='public' AND topic_key=$1
-				AND published_at >= $2 AND assessed_at >= $2 AND policy_version=$3`,
+				FROM source_autopilot_direct_results r WHERE scope='public' AND topic_key=$1
+				AND published_at >= $2 AND assessed_at >= $2 AND policy_version=$3 AND `+autopilotCurrentDirectRevisionSQL,
 				key, time.Now().Add(-autopilotDirectMaxAge).Unix(), TopicProfileVersion).Scan(&directSuccess, &directRecent); err != nil {
 				return nil, err
 			}
