@@ -75,9 +75,9 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 			allowed = append(allowed, id)
 		}
 	}
-	if len(allowed) == 0 {
-		return nil
-	}
+	// Directly verified posts can be searched without granting access to
+	// the rest of an unapproved publisher's feed.
+	blocked := u.directInventoryBlockedSources()
 	// Keep the exact original wording and a small set of existing search
 	// plan variants. No extra LLM call and no taxonomy required.
 	terms := publicInventoryTerms(query, variants)
@@ -88,14 +88,19 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 		if u.TopicIsRestricted(term) {
 			continue
 		}
-		lists = append(lists, u.searchPublicLexical(ctx, term, allowed))
-		lists = append(lists, u.searchPublicMedia(ctx, term, allowed))
+		if len(allowed) > 0 {
+			lists = append(lists, u.searchPublicLexical(ctx, term, allowed))
+			lists = append(lists, u.searchPublicMedia(ctx, term, allowed))
+		}
+		lists = append(lists, u.searchDirectPublicLexical(ctx, term, blocked, sourceAllowed))
 		if ctx.Err() != nil {
 			break
 		}
 	}
 	cancel()
-	lists = append(lists, u.searchPublicEmbeddings(query, allowed))
+	if len(allowed) > 0 {
+		lists = append(lists, u.searchPublicEmbeddings(query, allowed))
+	}
 	out := map[string][]jx.M{}
 	for i, candidate := range rankPublicInventory(lists...) {
 		out[candidate.platform] = append(out[candidate.platform], withInventoryRank(candidate.post, rankQuery, i+1))
@@ -158,3 +163,66 @@ WHERE p.source_key = ANY($2::text[])
 ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
 	p.last_seen DESC,p.source_key,p.post_key
 LIMIT $3`
+
+// A verified direct result is permission to discover this exact public post,
+// not permission to search the entire source. An edit, expiration, or a
+// public exclusion removes that proof immediately.
+const publicDirectInventorySearchSQL = `WITH q AS (
+	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
+)
+SELECT p.source_key,p.platform,p.data
+FROM public_posts p CROSS JOIN q
+WHERE posta_public_search_vector(p.data) @@ q.terms
+	AND NOT (p.source_key=ANY($5::text[]))
+	AND ` + publicEmbeddingSafeSQL + `
+	AND EXISTS (SELECT 1 FROM source_autopilot_direct_results r
+		WHERE r.scope='public' AND r.source_id=p.source_key
+		AND r.post_hash=encode(sha256(convert_to(p.post_key,'UTF8')),'hex')
+		AND r.policy_version=$2 AND r.published_at >= $3 AND r.assessed_at >= $3
+		AND posta_public_revision(p.data)=posta_public_revision(r.post || jsonb_build_object('source_key',r.source_id))
+		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
+			WHERE o.scope='public' AND o.owner_id='' AND o.topic_key=r.topic_key
+			AND o.source_id=r.source_id AND o.decision='excluded'))
+ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
+	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
+
+func (u *U) directInventoryBlockedSources() []string {
+	blocked := []string{}
+	catalog := u.Catalog()
+	for _, kind := range CatalogKinds {
+		for _, entry := range *catalog.List(kind.Kind) {
+			if IsSourceFrozen(entry, 0) || sourceReviewSensitive(entry) || jx.Str(entry, "query") != "" {
+				blocked = append(blocked, SourceIDFor(kind.Platform, strings.TrimLeft(strings.TrimSpace(jx.Str(entry, "id")), "@")))
+			}
+		}
+	}
+	return blocked
+}
+
+func (u *U) searchDirectPublicLexical(ctx context.Context, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+	rows, err := u.DB.Pool.Query(ctx, publicDirectInventorySearchSQL, query, TopicProfileVersion,
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, blocked)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []publicInventoryCandidate
+	for rows.Next() {
+		var source, platform string
+		var raw []byte
+		if err := rows.Scan(&source, &platform, &raw); err != nil {
+			return nil
+		}
+		if allowed(source) && u.UASourceBlocked(source, nil) == "" {
+			if post := jx.Unmarshal(raw); post != nil {
+				out = append(out, publicInventoryCandidate{platform, post})
+			}
+		}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return out
+}

@@ -185,6 +185,50 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	if raw := jx.Unmarshal(indexed); jx.Str(raw, "text") != jx.Str(post, "text") || raw["relevance"] != nil || raw["tags"] != nil {
 		t.Fatalf("inventory contains profile verdict instead of raw post: %s", indexed)
 	}
+	// Direct proof makes this particular result searchable independently of
+	// source approval, but does not expose its unassessed neighbours.
+	unassessed := jx.Merge(post, jx.M{"url": "https://t.me/marketing_digest/1338", "source_key": source})
+	a.storePublicPosts(ctx, PlatformTelegram, source, []jx.M{unassessed})
+	defer d.Pool.Exec(ctx, "DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2", source, CandidatePostKey(unassessed))
+	findDirect := func(blocked []string, version int, since int64) int {
+		t.Helper()
+		rows, err := d.Pool.Query(ctx, publicDirectInventorySearchSQL, "результаты эксперимента", version, since, 120, blocked)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var src, platform string
+			var raw []byte
+			if err := rows.Scan(&src, &platform, &raw); err != nil {
+				t.Fatal(err)
+			}
+			if src == source {
+				if jx.Str(jx.Unmarshal(raw), "url") != jx.Str(post, "url") {
+					t.Fatal("unassessed neighbour entered direct retrieval")
+				}
+				count++
+			}
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	since := time.Now().Add(-autopilotDirectMaxAge).Unix()
+	if got := findDirect([]string{}, TopicProfileVersion, since); got != 1 {
+		t.Fatalf("direct inventory found %d, want 1", got)
+	}
+	if got := findDirect([]string{source}, TopicProfileVersion, since); got != 0 {
+		t.Fatal("blocked source entered direct retrieval")
+	}
+	if got := findDirect([]string{}, TopicProfileVersion-1, since); got != 0 {
+		t.Fatal("old policy proof entered direct retrieval")
+	}
+	if got := findDirect([]string{}, TopicProfileVersion, time.Now().Unix()+1); got != 0 {
+		t.Fatal("expired proof entered direct retrieval")
+	}
 	// A repeated assessment cannot resurrect an older public observation.
 	if _, err := d.Pool.Exec(ctx, `UPDATE public_posts SET data=data || '{"text_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`, source, CandidatePostKey(post)); err != nil {
 		t.Fatal(err)
@@ -205,6 +249,9 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		t.Fatalf("newer observation overwritten: %v %v", incomplete, err)
 	}
 
+	if got := findDirect([]string{}, TopicProfileVersion, since); got != 0 {
+		t.Fatal("changed/incomplete observation retained direct proof")
+	}
 	if err := a.autopilotAssessDirectPostsWith(ctx, job, []DiscoveryCandidate{candidate}, assess); err != nil {
 		t.Fatal(err)
 	}
