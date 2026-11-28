@@ -56,6 +56,10 @@ func collectorSourceVerdict(a jx.M, reason, evidence string) (passed, known bool
 		return false, false
 	}
 	switch evidence {
+	case "full_video":
+		if !jx.Bool(a, "media_evidence_complete") {
+			return false, false
+		}
 	case "text", "image", "album", "storyboard":
 	default:
 		return false, false

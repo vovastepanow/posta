@@ -375,7 +375,7 @@ func literalPostSearchCandidates(intent string, profile *TopicProfile) []string 
 	var out []string
 	seen := map[string]bool{}
 	for _, raw := range append([]string{intent}, variants...) {
-		query := NormalizeOpenQuery(raw)
+		query := normalizeSearchIntent(raw)
 		key := literalIntentKey(query)
 		if key == "" || seen[key] || !letterAnyRe.MatchString(query) {
 			continue

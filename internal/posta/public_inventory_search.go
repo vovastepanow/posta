@@ -65,8 +65,8 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 		return nil
 	}
 	rankQuery := query
-	query = trimRunes(strings.TrimSpace(query), 300)
-	if query == "" {
+	query = normalizeSearchIntent(query)
+	if query == "" || u.TopicIsRestricted(query) {
 		return nil
 	}
 	var allowed []string
@@ -85,6 +85,9 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	defer cancel()
 	lists := make([][]publicInventoryCandidate, 0, len(terms)+1)
 	for _, term := range terms {
+		if u.TopicIsRestricted(term) {
+			continue
+		}
 		lists = append(lists, u.searchPublicLexical(ctx, term, allowed))
 		lists = append(lists, u.searchPublicMedia(ctx, term, allowed))
 		if ctx.Err() != nil {
@@ -104,7 +107,7 @@ func publicInventoryTerms(query string, variants []string) []string {
 	var terms []string
 	seen := map[string]bool{}
 	for _, term := range append([]string{query}, variants...) {
-		term = trimRunes(strings.TrimSpace(term), 300)
+		term = normalizeSearchIntent(term)
 		key := strings.ToLower(term)
 		if key != "" && !seen[key] {
 			seen[key] = true

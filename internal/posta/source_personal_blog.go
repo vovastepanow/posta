@@ -180,7 +180,7 @@ func collectorSourcePolicyReason(item jx.M, overrides jx.M, blogAllowed func(jx.
 func (u *U) collectorSourcePolicy(topic string) (func(jx.M) string, error) {
 	primary := collectorPolicyTopic(topic)
 	overrides := u.sourceOverridesForTopic(primary)
-	if TopicNorm(primary) != TopicNorm(topic) {
+	if literalIntentKey(primary) != literalIntentKey(topic) {
 		overrides = jx.Merge(overrides, u.sourceOverridesForTopic(topic))
 	}
 	blogs, err := u.poolPersonalBlogFilter(primary)

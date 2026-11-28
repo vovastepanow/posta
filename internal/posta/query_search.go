@@ -157,14 +157,18 @@ func (u *U) QuerySearchCollect(key string) map[string][]jx.M {
 	}
 	// Collect the actual topic sources, including imageboards and uncached
 	// catalog entries; previously a new topic could see an empty cache forever.
-	for p, posts := range u.collectPostsByPlatform(topic) {
+	catalogTopic := topic
+	if u.openProfilesEnabled() {
+		catalogTopic = key
+	}
+	for p, posts := range u.collectPostsByPlatform(catalogTopic) {
 		got[p] = append(got[p], posts...)
 		counts["каталог"] += len(posts)
 	}
 	ranked := rankQuerySearch(got, plan, u.TInt("content_max_age"), func(it jx.M) bool { return u.UAItemBlocked(it) != "" }, u.openProfilesEnabled())
 	// Semantic candidates must enter after the lexical gate. Otherwise a
 	// relevant synonym or a translation can be rejected before the judge.
-	if !u.TopicIsRestricted(topic) && !u.TopicIsRestricted(query) {
+	if !u.TopicIsRestricted(topic) && !u.TopicIsRestricted(query) && !u.TopicIsRestricted(retrievalQuery) {
 		if policy, err := u.collectorSourcePolicy(key); err == nil {
 			allowed := func(id string) bool { return policy(jx.M{"source_key": id}) == "" }
 			for platform, posts := range u.searchPublicInventory(retrievalQuery, allowed, append(append([]string(nil), plan.RU...), plan.EN...)...) {

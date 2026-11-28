@@ -188,7 +188,7 @@ func (a *App) backfillPublicEmbeddings(ctx context.Context) {
 }
 
 func (u *U) publicQueryEmbedding(query string) (string, []float32) {
-	if u.LLM == nil {
+	if u.LLM == nil || u.TopicIsRestricted(query) {
 		return "", nil
 	}
 	target := u.LLM.SourceEmbeddingTarget()

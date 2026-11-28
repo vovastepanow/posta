@@ -1,6 +1,7 @@
 package posta
 
 import (
+	"strings"
 	"slices"
 	"testing"
 
@@ -76,5 +77,17 @@ func TestLiteralPostSearchCandidatesWithoutProfile(t *testing.T) {
 	profile := &TopicProfile{Queries: []string{"C#", "c#", "C++"}}
 	if got := literalPostSearchCandidates("C#", profile); !slices.Equal(got, []string{"C#", "C++"}) {
 		t.Fatalf("distinct punctuation or deduplication lost: %v", got)
+	}
+}
+
+func TestLiteralSearchKeepsFullCompoundIntent(t *testing.T) {
+	intent := strings.Repeat("a", 160) + " + " + strings.Repeat("b", 150) + " ? C++"
+	queries := literalPostSearchCandidates(intent, nil)
+	if len(queries) != 1 || queries[0] != intent {
+		t.Fatalf("post search truncated compound intent: %v", queries)
+	}
+	terms := publicInventoryTerms(intent, nil)
+	if len(terms) != 1 || terms[0] != intent {
+		t.Fatalf("inventory truncated compound intent: %v", terms)
 	}
 }

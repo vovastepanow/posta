@@ -55,3 +55,14 @@ func TestCollectorSourceVerdictUsesActualAdmissionAndCompleteEvidence(t *testing
 		t.Fatal("invalid model result affected source rating")
 	}
 }
+
+func TestCollectorFullVideoVerdictRequiresCompleteEvidence(t *testing.T) {
+	a := jx.M{"relevance": 95, "advertising": false}
+	if _, known := collectorSourceVerdict(a, "", "full_video"); known {
+		t.Fatal("incomplete video was counted as a source verdict")
+	}
+	a["media_evidence_complete"] = true
+	if passed, known := collectorSourceVerdict(a, "", "full_video"); !passed || !known {
+		t.Fatal("completed full-video verdict did not count")
+	}
+}
