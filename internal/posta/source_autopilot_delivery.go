@@ -147,7 +147,7 @@ func (a *App) deliverAutopilotTopicContentMode(ctx context.Context, job *autopil
 	now := time.Now()
 	args := []any{job.Scope, job.TopicKey, now.Add(-autopilotDirectMaxAge).Unix(), TopicProfileVersion}
 	query := `SELECT source_id,true AS direct FROM source_autopilot_direct_results r
-		WHERE scope=$1 AND topic_key=$2 AND published_at >= $3 AND assessed_at >= $3 AND policy_version=$4 AND `+autopilotCurrentDirectRevisionSQL+`
+		WHERE scope=$1 AND topic_key=$2 AND published_at >= $3 AND assessed_at >= $3 AND policy_version=$4 AND ` + autopilotCurrentDirectRevisionSQL + `
 		GROUP BY source_id ORDER BY max(published_at) DESC,source_id`
 	if !directOnly {
 		args = append(args, now.Add(-time.Duration(config.ContentMaxAgeDays)*24*time.Hour).Unix())
@@ -158,11 +158,11 @@ func (a *App) deliverAutopilotTopicContentMode(ctx context.Context, job *autopil
 			WHERE r.scope=$1 AND r.topic_key=$2 AND s.state IN ('probation','active')
 			AND r.published_at >= $5 AND r.policy_version=$4
 			AND r.assessed_at >= COALESCE((s.evidence->>'full_recheck_at')::bigint,0)
-			AND `+autopilotCurrentContentRevisionSQL+`
+			AND ` + autopilotCurrentContentRevisionSQL + `
 			GROUP BY r.source_id,s.state
 			UNION ALL
 			SELECT source_id,true AS direct,0 AS priority,max(published_at) AS newest FROM source_autopilot_direct_results r
-			WHERE scope=$1 AND topic_key=$2 AND published_at >= $3 AND assessed_at >= $3 AND policy_version=$4 AND `+autopilotCurrentDirectRevisionSQL+`
+			WHERE scope=$1 AND topic_key=$2 AND published_at >= $3 AND assessed_at >= $3 AND policy_version=$4 AND ` + autopilotCurrentDirectRevisionSQL + `
 			GROUP BY source_id
 		) ready ORDER BY priority,newest DESC,source_id`
 	}

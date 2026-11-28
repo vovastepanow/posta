@@ -34,12 +34,12 @@ func autopilotPublicRevisionCurrent(ctx context.Context, tx pgx.Tx, source, key,
 // verdict. Direct discovery always requires a current indexed observation.
 const autopilotCurrentContentRevisionSQL = `NOT EXISTS (
 	SELECT 1 FROM public_posts p WHERE p.source_key=r.source_id
-	AND encode(sha256(convert_to(p.post_key,'UTF8')),'hex')=r.post_hash
+	AND posta_public_post_hash(p.post_key)=r.post_hash
 	AND NOT (posta_autopilot_input_revision(p.data)=r.input_revision AND ` + publicEmbeddingSafeSQL + `))`
 
 const autopilotCurrentEvidenceRevisionSQL = `NOT EXISTS (
 	SELECT 1 FROM public_posts p WHERE p.source_key=e.source_id
-	AND encode(sha256(convert_to(p.post_key,'UTF8')),'hex')=e.post_hash
+	AND posta_public_post_hash(p.post_key)=e.post_hash
 	AND NOT (posta_autopilot_input_revision(p.data)=e.input_revision AND ` + publicEmbeddingSafeSQL + `))`
 
 func (a *App) autopilotCachedPostEvidence(ctx context.Context, job *autopilotJob, source, hash string, post jx.M) (bool, bool, error) {
@@ -57,7 +57,7 @@ func (a *App) autopilotCachedPostEvidence(ctx context.Context, job *autopilotJob
 
 const autopilotCurrentDirectRevisionSQL = `EXISTS (
 	SELECT 1 FROM public_posts p WHERE p.source_key=r.source_id
-	AND encode(sha256(convert_to(p.post_key,'UTF8')),'hex')=r.post_hash
+	AND posta_public_post_hash(p.post_key)=r.post_hash
 	AND posta_autopilot_input_revision(p.data)=posta_autopilot_input_revision(r.post)
 	AND ` + publicEmbeddingSafeSQL + `)`
 
