@@ -238,10 +238,6 @@ func treeFormat(key string) *TopicFormat {
 
 // TopicFormatOf — формат темы: свой, иначе у родителя, иначе умолчание; поверх — правка пользователя.
 func (u *U) TopicFormatOf(topic string) TopicFormat {
-	parts := TopicParts(topic)
-	if len(parts) == 1 {
-		topic = parts[0]
-	}
 	base := TopicFormatDefault
 	if u.openProfilesEnabled() {
 		base.Media = "optional"
@@ -251,6 +247,10 @@ func (u *U) TopicFormatOf(topic string) TopicFormat {
 			}
 		}
 		return base
+	}
+	parts := TopicParts(topic)
+	if len(parts) == 1 {
+		topic = parts[0]
 	}
 	for e := u.TopicLookup(topic); e != nil; e = u.TopicParent(e) {
 		f := cleanFormat(e.Format)
@@ -270,8 +270,18 @@ func (u *U) TopicFormatOf(topic string) TopicFormat {
 	return base
 }
 
+// The old normalized keys discarded punctuation and merged independent
+// requests (for example C, C++ and C#). Never read that map in open mode.
+func (u *U) topicFormatStorage(topic string) (string, string) {
+	if u.openProfilesEnabled() {
+		return "topic_formats_v2", literalIntentKey(topic)
+	}
+	return "topic_formats", TopicNorm(topic)
+}
+
 func (u *U) topicFormatOverride(topic string) *TopicFormat {
-	m := jx.Map(jx.Map(u.settingsRaw(u.Ctx, u.ID), "topic_formats"), TopicNorm(topic))
+	field, key := u.topicFormatStorage(topic)
+	m := jx.Map(jx.Map(u.settingsRaw(u.Ctx, u.ID), field), key)
 	if m == nil {
 		return nil
 	}

@@ -60,4 +60,35 @@ func TestSettingsConcurrentIndependentChangesPostgres(t *testing.T) {
 	if jx.Str(s, "topic") != "Мемы" {
 		t.Fatal("unrelated topic setting was overwritten")
 	}
+	// Format preferences belong to exact requests, not legacy taxonomy keys.
+	u := a.User(ctx, uid, nil)
+	if err := u.SaveSettings(jx.M{"topic_formats": jx.M{"c": jx.M{"media": "required"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if u.TopicFormatOverridden("C++") || u.TopicFormatOverridden("C#") {
+		t.Fatal("ambiguous legacy format leaked into literal requests")
+	}
+	for _, tc := range []struct {
+		query, media string
+	}{
+		{"C++", "required"},
+		{"C#", "optional"},
+		{"C++ ? без рекламы", "optional"},
+	} {
+		if err := u.TopicFormatSave(tc.query, jx.M{"media": tc.media}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if u.TopicFormatOf("C++").Media != "required" ||
+		u.TopicFormatOf("C#").Media != "optional" ||
+		u.TopicFormatOf("C++ ? без рекламы").Media != "optional" ||
+		u.TopicFormatOverridden("C") {
+		t.Fatal("format preferences crossed literal request boundaries")
+	}
+	if err := u.TopicFormatSave("C#", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if u.TopicFormatOverridden("C#") || !u.TopicFormatOverridden("C++") {
+		t.Fatal("reset crossed literal request boundaries")
+	}
 }

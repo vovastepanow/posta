@@ -81,17 +81,37 @@ func (u *U) TopicFormatSave(topic string, in jx.M, reset bool) error {
 	var f TopicFormat
 	jsonRoundTrip(in, &f)
 	clean := cleanFormat(&f)
-	s := u.settingsRaw(u.Ctx, u.ID)
-	formats := jx.Map(s, "topic_formats")
-	if formats == nil {
-		formats = jx.M{}
+	field, key := u.topicFormatStorage(topic)
+	if key == "" {
+		return Bad("Пустой поисковый запрос.")
 	}
-	if reset || clean == nil {
-		delete(formats, TopicNorm(topic))
-	} else {
-		formats[TopicNorm(topic)] = clean
-	}
-	return u.SaveSettings(jx.M{"topic_formats": formats})
+	// Read and change the map while holding the user row lock so updates
+	// to two different query formats cannot overwrite each other.
+	return u.DB.Tx(u.Ctx, func(tx pgx.Tx) error {
+		if err := ensureUser(u.Ctx, tx, u.ID); err != nil {
+			return err
+		}
+		var raw []byte
+		if err := tx.QueryRow(u.Ctx, `SELECT settings FROM users WHERE id=$1 FOR UPDATE`, u.ID).Scan(&raw); err != nil {
+			return err
+		}
+		s := jx.Unmarshal(raw)
+		if s == nil {
+			s = jx.M{}
+		}
+		formats := jx.Map(s, field)
+		if formats == nil {
+			formats = jx.M{}
+		}
+		if reset || clean == nil {
+			delete(formats, key)
+		} else {
+			formats[key] = clean
+		}
+		s[field] = formats
+		_, err := tx.Exec(u.Ctx, `UPDATE users SET settings=$2 WHERE id=$1`, u.ID, db.JSON(s))
+		return err
+	})
 }
 
 // ArticleURLIsOwn — адрес из записей пользователя (пул или история): читалка не открывает чужие страницы.
