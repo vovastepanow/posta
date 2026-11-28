@@ -53,6 +53,7 @@ func TestAutopilotDirectSeenKeyIsScoped(t *testing.T) {
 		autopilotDirectSeenKey("marketing", "telegram:marketing_digest", "hash-1"),
 		autopilotDirectSeenKey("business", "telegram:other_digest", "hash-1"),
 		autopilotDirectSeenKey("business", "telegram:marketing_digest", "hash-2"),
+		autopilotDirectSeenKey("business", "telegram:marketing_digest", "hash-1", "edited"),
 	} {
 		if first == variant {
 			t.Fatal("independent assessments share a cache key")

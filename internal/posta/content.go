@@ -852,7 +852,9 @@ func (a *App) removeUnreferencedMedia(ctx context.Context, url string) bool {
 		return false
 	}
 	var used bool
-	err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pool_items WHERE strpos(data::text, $1) > 0) OR EXISTS (SELECT 1 FROM history_items WHERE strpos(data::text, $1) > 0) OR EXISTS (SELECT 1 FROM public_posts WHERE strpos(data::text, $1) > 0)`, url).Scan(&used)
+	err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pool_items WHERE strpos(data::text, $1) > 0) OR EXISTS (SELECT 1 FROM history_items WHERE strpos(data::text, $1) > 0) OR EXISTS (SELECT 1 FROM public_posts WHERE strpos(data::text, $1) > 0)
+		OR EXISTS (SELECT 1 FROM source_autopilot_content_results r WHERE r.policy_version=$2 AND r.published_at >= $3 AND strpos(r.post::text,$1)>0 AND `+autopilotCurrentContentRevisionSQL+`)`,
+		url, TopicProfileVersion, time.Now().Add(-time.Duration(config.ContentMaxAgeDays)*24*time.Hour).Unix()).Scan(&used)
 	if err != nil || used {
 		return false
 	}

@@ -3,6 +3,7 @@ package posta
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,8 +16,8 @@ import (
 const autopilotDirectMaxPerRun = 6
 const autopilotDirectMaxAge = 48 * time.Hour
 
-func autopilotDirectSeenKey(topicKey, source, postHash string) string {
-	return "autopilot:direct_seen:" + strconv.Itoa(TopicProfileVersion) + ":" + topicKey + ":" + repeatDigest(source+":"+postHash)
+func autopilotDirectSeenKey(topicKey, source, postHash string, revision ...string) string {
+	return "autopilot:direct_seen:" + strconv.Itoa(TopicProfileVersion) + ":" + topicKey + ":" + repeatDigest(source+":"+postHash+":"+strings.Join(revision, ":"))
 }
 
 func autopilotDirectPostEligible(u *U, source, topic string, post, analysis jx.M, at int64) bool {
@@ -65,7 +66,8 @@ func (a *App) saveAutopilotDirectResult(ctx context.Context, job *autopilotJob, 
 			post=EXCLUDED.post,analysis=EXCLUDED.analysis,published_at=EXCLUDED.published_at,
 			assessed_at=EXCLUDED.assessed_at,policy_version=EXCLUDED.policy_version
 			WHERE source_autopilot_direct_results.policy_version<>EXCLUDED.policy_version
-			   OR source_autopilot_direct_results.assessed_at < EXCLUDED.assessed_at - 172800`,
+			   OR source_autopilot_direct_results.assessed_at < EXCLUDED.assessed_at - 172800
+			   OR posta_autopilot_input_revision(source_autopilot_direct_results.post)<>posta_autopilot_input_revision(EXCLUDED.post)`,
 			job.Scope, job.TopicKey, source, repeatDigest(CandidatePostKey(post)), jx.Marshal(post),
 			jx.Marshal(analysis), jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion)
 		return err
@@ -152,7 +154,7 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		return nil
 	}
 	var posts []jx.M
-	var texts, sources []string
+	var texts, sources, revisions []string
 	// Inspect all bounded staged hints before giving up; cached rejections
 	// and prior successes do not consume any of the six model slots.
 	scanLimit := min(len(candidates), autopilotDirectMaxPerRun*autopilotPostHintLimit) * autopilotPostHintLimit
@@ -164,26 +166,33 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		}
 		post, source := candidate.post, candidate.source
 		postHash := repeatDigest(CandidatePostKey(post))
-		var saved bool
-		err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(
-			SELECT 1 FROM source_autopilot_direct_results
-			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4
-			AND policy_version=$5 AND assessed_at >= $6)`,
-			job.Scope, job.TopicKey, source, postHash, TopicProfileVersion,
-			time.Now().Add(-autopilotDirectMaxAge).Unix()).Scan(&saved)
+		revision, err := autopilotInputRevision(ctx, a.DB.Pool, post)
 		if err != nil {
 			return err
 		}
-		if saved {
+		var saved, outdated bool
+		err = a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(
+			SELECT 1 FROM source_autopilot_direct_results
+			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4
+			AND policy_version=$5 AND assessed_at >= $6 AND posta_autopilot_input_revision(post)=$7),
+			EXISTS(SELECT 1 FROM public_posts p WHERE source_key=$3 AND post_key=$8
+			AND NOT (posta_autopilot_input_revision(p.data)=$7 AND `+publicEmbeddingSafeSQL+`))`,
+			job.Scope, job.TopicKey, source, postHash, TopicProfileVersion,
+			time.Now().Add(-autopilotDirectMaxAge).Unix(), revision, CandidatePostKey(post)).Scan(&saved, &outdated)
+		if err != nil {
+			return err
+		}
+		if saved || outdated {
 			continue
 		}
 		var assessed bool
-		if a.KVGet(ctx, autopilotDirectSeenKey(job.TopicKey, source, postHash), &assessed) && assessed {
+		if a.KVGet(ctx, autopilotDirectSeenKey(job.TopicKey, source, postHash, revision), &assessed) && assessed {
 			continue
 		}
 		posts = append(posts, post)
 		texts = append(texts, AnalysisText(post))
 		sources = append(sources, source)
+		revisions = append(revisions, revision)
 	}
 	if len(posts) == 0 {
 		return nil
@@ -219,7 +228,7 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		}
 		// A fully classified rejection should not consume another model
 		// request on every discovery cycle. Keys are topic/policy scoped.
-		key := autopilotDirectSeenKey(job.TopicKey, sources[i], repeatDigest(CandidatePostKey(post)))
+		key := autopilotDirectSeenKey(job.TopicKey, sources[i], repeatDigest(CandidatePostKey(post)), revisions[i])
 		if err := a.KVSet(contextWithAutopilotLease(ctx, job), key, true, autopilotDirectMaxAge); err != nil {
 			return err
 		}

@@ -203,6 +203,10 @@ func TestAutopilotDeliversContentPerOwnerPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_content_results SET assessed_at=$4 WHERE scope=$1 AND topic_key=$2 AND post_hash=$3`, job.Scope, key, repeatDigest(CandidatePostKey(verifiedPost)), at.Add(-48*time.Hour).Unix()); err != nil {
 		t.Fatal(err)
 	}
+	// The fresh shared result owns its file even before any user has received it.
+	if a.removeUnreferencedMedia(ctx, verifiedLocal) || a.MediaExisting(verifiedLocal) == "" {
+		t.Fatal("cleanup removed verified shared media before delivery")
+	}
 	if handled, err := a.refreshAutopilotMedia(contextWithAutopilotLease(ctx, job), job, source, repeatDigest(CandidatePostKey(verifiedPost)), verifiedPost, false); err != nil || !handled {
 		t.Fatalf("existing immutable cache was not reused: %v %v", handled, err)
 	}
