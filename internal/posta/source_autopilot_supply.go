@@ -100,6 +100,9 @@ func (u *U) AutopilotAvailableSupply(topic string) (int, error) {
 		if video := jx.Str(item, "video"); video != "" && video == jx.Str(item, "video_local") && u.MediaExisting(video) == "" {
 			return false
 		}
+		if jx.Int(item, "album_members_assessed") > 1 && !autopilotSavedMediaReady(item, item, u.MediaExisting) {
+			return false
+		}
 		if _, queued := item["publish_at"]; queued {
 			return true
 		}

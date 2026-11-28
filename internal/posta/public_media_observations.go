@@ -26,7 +26,8 @@ func (u *U) completePublicMediaEvidence(item jx.M) string {
 		len(u.classificationMediaSafety) > 0 || len(u.publicMediaDescriptions) == 0 {
 		return ""
 	}
-	if len(u.publicMediaDescriptions) != max(1, len(ContentGallery(item))) {
+	album, complete := completePostAlbum(item)
+	if !complete || len(u.publicMediaDescriptions) != max(1, len(album)) {
 		return "" // no partial album descriptions in the shared index
 	}
 	evidence := strings.Join(u.publicMediaDescriptions, "\n")

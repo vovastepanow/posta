@@ -133,7 +133,7 @@ func (u *U) prescreenBatch(batch []jx.M, topic string, c *prescreenCtx, deadline
 			continue
 		}
 		hash := ImagePhash(poster)
-		if repeatFileIsVideo(item) {
+		if repeatFileIsVideo(item) || !collectorPrescreenComplete(item) {
 			hash = ""
 		}
 		if hash != "" {
@@ -338,7 +338,8 @@ func analysisRecord(a, item jx.M, topic, defFormat string) jx.M {
 	for k, v := range (jx.M{"description": desc, "why_relevant": why, "relevance": a["relevance"], "rating": nil, "format": format, "tags": orList(jx.List(a, "tags")),
 		"tags_classification_pending": jx.Bool(a, "tags_classification_pending"), "tags_classification_reason": jx.Str(a, "tags_classification_reason"),
 		"quote": jx.Bool(a, "quote"), "entity": jx.Str(a, "entity"), "evidence": jx.Str(a, "evidence"), "source_hashtags": PostSourceHashtags(item), "topic": topic, "analysis_model": jx.Str(a, "model"),
-		"interest": a["interest"], "practical_value": a["practical_value"], "specificity": a["specificity"]}) {
+		"interest": a["interest"], "practical_value": a["practical_value"], "specificity": a["specificity"],
+		"media_evidence_complete": jx.Bool(a, "media_evidence_complete"), "album_members_assessed": jx.Int(a, "album_members_assessed")}) {
 		rec[k] = v
 	}
 	// Метка — по содержанию поста (place от модели); нет места — поля geo в записи нет
@@ -411,9 +412,16 @@ func (u *U) analyzeTextCandidate(item jx.M, topic string) bool {
 
 // analyzeCandidate — полный анализ (видео — раскадровкой), порог, кэш медиа и запись в пул.
 func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) bool {
-	if u.openProfilesEnabled() && !postMediaInventoryComplete(item) {
-		u.Log("-> Неполные или неподдерживаемые вложения; запись отложена без оценки.")
-		return false
+	original := item
+	album, complete := completePostAlbum(item)
+	if u.openProfilesEnabled() {
+		if !complete {
+			u.Log("-> Неполные или неподдерживаемые вложения; запись отложена без оценки.")
+			return false
+		}
+		if len(album) > 1 {
+			item = jx.Merge(item, jx.M{"gallery": album})
+		}
 	}
 	if jx.Str(item, "image") == "" {
 		return u.analyzeTextCandidate(item, topic)
@@ -425,7 +433,7 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 	}
 	u.Log("Полный анализ %s %s %s", candidateLogLabel(item), kind, jx.Str(item, "image"))
 	var video *Storyboard
-	mixed := isVideo && len(ContentGallery(item)) > 1
+	mixed := len(ContentGallery(item)) > 1 && (isVideo || u.openProfilesEnabled())
 	frames := [][]byte{poster}
 	var galleryBytes map[string][]byte
 	cachedVideo := ""
@@ -470,7 +478,11 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 		if video != nil && video.File != "" {
 			localVideo = video.File
 		}
-		observation = u.completeVideoEditorialEvidence(item, localVideo, topic)
+		if mixed {
+			observation = u.completeAlbumVideoEditorialEvidence(item, topic)
+		} else {
+			observation = u.completeVideoEditorialEvidence(item, localVideo, topic)
+		}
 		if observation == "" {
 			u.Log("-> Полное содержание видео пока недоступно для оценки; отложено.")
 			return false
@@ -524,14 +536,18 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 		u.applyVideoClassification(a, item, localVideo, PostCaptionForAI(item), u.analysisPrivate(topic, item))
 	}
 	evidenceKind := visualEvidenceKind(item, len(frames), sb)
-	if jx.Bool(a, "media_evidence_complete") {
+	if mixed && u.openProfilesEnabled() {
+		a["media_evidence_complete"] = true
+		a["album_members_assessed"] = len(ContentGallery(item))
+		evidenceKind = "full_album"
+	} else if jx.Bool(a, "media_evidence_complete") {
 		evidenceKind = "full_video"
 	}
 	if u.run != nil {
 		incrementCollectorCount(&u.run.VisualEvidenceKinds, evidenceKind)
 	}
 	verdict := fmt.Sprintf("соответствие теме %d%%", jx.Int(a, "relevance"))
-	u.classifyPublicPost(item, a, topic, h)
+	u.classifyPublicPost(original, a, topic, h)
 	if !u.admit(a, item, topic, verdict, "analysis", caption, evidenceKind, h) {
 		return false
 	}
@@ -550,6 +566,43 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 	delete(rec, "_album_frame_counts")
 	rec["analysis_evidence"] = evidenceKind
 	u.GeoFill(rec)
+	if mixed && u.openProfilesEnabled() {
+		var stored []jx.M
+		var hashes []string
+		for _, file := range ContentGallery(item) {
+			imageKey := jx.Str(file, "image")
+			video := jx.Str(file, "video")
+			if video != "" {
+				imageKey = "video:" + video
+			}
+			data := galleryBytes[imageKey]
+			if len(data) == 0 {
+				return false
+			}
+			local := u.MediaStoreImage("collector:album:image:"+autopilotMediaDigest(data), data)
+			if local == "" {
+				return false
+			}
+			file["image_local"] = local
+			digest := autopilotMediaDigest(data)
+			if video != "" {
+				path := u.MediaPath(jx.Str(file, "video_local"))
+				raw, err := os.ReadFile(path)
+				if err != nil || len(raw) == 0 {
+					return false
+				}
+				digest = autopilotMediaDigest(raw)
+			}
+			hashes = append(hashes, digest)
+			stored = append(stored, file)
+		}
+		rec = autopilotLocalAlbumRecord(rec, stored)
+		rec["repeat_file_hashes"] = hashes
+		if !autopilotSavedMediaReady(rec, a, u.MediaExisting) {
+			return false
+		}
+		return u.AddItemToPoolSafely(rec)
+	}
 	rec["image_local"] = u.MediaStoreImage(jx.Str(item, "image"), poster)
 	rec["phash"] = ImagePhash(poster)
 	if isVideo && !mixed {

@@ -123,6 +123,9 @@ func (u *U) prepareMixedAlbumVision(item jx.M, poster []byte) (jx.M, [][]byte, m
 	loaded := map[string][]byte{}
 	frames, counts, ok := mixedAlbumVisionFrames(gallery, func(file jx.M) []byte {
 		image := jx.Str(file, "image")
+		if b := loaded[image]; len(b) > 0 {
+			return b
+		}
 		if image == ContentImageKey(item) {
 			loaded[image] = poster
 			return poster
@@ -161,6 +164,7 @@ func (u *U) prepareMixedAlbumVision(item jx.M, poster []byte) (jx.M, [][]byte, m
 			return nil
 		}
 		file["video_local"] = local
+		loaded["video:"+raw] = board.Frames[0]
 		mediaProtect.Store(filepath.Base(local), time.Now())
 		return board.Frames
 	})

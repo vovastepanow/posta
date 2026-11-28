@@ -49,7 +49,11 @@ func publicEmbeddingArray(vector []float64) []float32 {
 
 const publicEmbeddingSafeSQL = `NOT (p.data @> '{"text_incomplete":true}' OR p.data @> '{"media_incomplete":true}'
  OR p.data @> '{"video_unavailable":true}' OR p.data @> '{"source_sensitive":true}'
- OR p.data @> '{"nsfw":true}' OR p.data @> '{"attachment_recovered":true}')
+ OR p.data @> '{"nsfw":true}' OR p.data @> '{"attachment_recovered":true}'
+ OR p.data @> '{"attachment_inventory_incomplete":true}')
+ AND coalesce(p.data->>'audio','') = ''
+ AND coalesce(p.data->>'audio_local','') = ''
+ AND coalesce(p.data->>'audio_url','') = ''
  AND coalesce(p.data->>'fetched_via','') <> 'telegram_mtproto'
  AND coalesce(p.data->'safety','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb)
  AND NOT EXISTS (

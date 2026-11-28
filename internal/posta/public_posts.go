@@ -75,7 +75,7 @@ func publicClassificationInput(post jx.M) (caption, image string, ok bool) {
 		return "", "", false
 	}
 	caption = strings.TrimSpace(PostCaptionForAI(post))
-	image = strings.TrimSpace(jx.Str(post, "image"))
+	image = strings.TrimSpace(ContentImageKey(post))
 	return caption, image, PostItemHasVideo(post) || image != "" ||
 		jx.Str(post, "image_local") != "" || len(ContentGallery(post)) > 1
 }
@@ -133,7 +133,7 @@ func (u *U) classifyPublicItem(item jx.M, caption, imageURL string) ([]string, b
 		u.classificationReason = "incomplete_source_post"
 		return nil, false
 	}
-	if len(ContentGallery(item)) > 1 {
+	if album, _ := completePostAlbum(item); len(album) > 1 {
 		return u.classifyPublicMixedAlbum(item, caption)
 	}
 	if PostItemHasVideo(item) {
@@ -365,7 +365,11 @@ func (u *U) classifyPublicPost(item, analysis jx.M, topic string, h History) {
 // Never publish labels for an album after classifying only one attachment.
 // An unknown result for any member leaves the whole album unresolved.
 func (u *U) classifyPublicMixedAlbum(item jx.M, caption string) ([]string, bool) {
-	return classifyMixedAlbumMembers(ContentGallery(item), func(file jx.M) ([]string, bool) {
+	album, complete := completePostAlbum(item)
+	if !complete {
+		return nil, false
+	}
+	return classifyMixedAlbumMembers(album, func(file jx.M) ([]string, bool) {
 		if u.Ctx.Err() != nil {
 			return nil, false
 		}

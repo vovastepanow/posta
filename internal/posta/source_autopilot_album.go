@@ -97,7 +97,7 @@ func autopilotLocalAlbumRecord(rec jx.M, album []jx.M) jx.M {
 	return out
 }
 
-func (u *U) readAutopilotAlbumVideo(raw string) ([]byte, [][]byte, string, error) {
+func (u *U) readAutopilotAlbumVideo(raw, caption string) ([]byte, [][]byte, string, error) {
 	if !u.HasFFmpeg() {
 		return nil, nil, "", nil
 	}
@@ -150,7 +150,7 @@ func (u *U) readAutopilotAlbumVideo(raw string) ([]byte, [][]byte, string, error
 	}
 	u.publicMediaDescriptions = nil
 	u.classificationErr = nil
-	tags, unsafe := u.classifyPublicVideoFile(path, "")
+	tags, unsafe := u.classifyPublicVideoFile(path, caption)
 	if err := autopilotBudgetError(u.Ctx); err != nil {
 		return nil, nil, "", err
 	}
@@ -196,7 +196,7 @@ func (a *App) assessAutopilotAlbum(ctx context.Context, job *autopilotJob, sourc
 		var samples [][]byte
 		if jx.Str(member, "video") != "" {
 			var description string
-			file.video, samples, description, err = u.readAutopilotAlbumVideo(jx.Str(member, "video"))
+			file.video, samples, description, err = u.readAutopilotAlbumVideo(jx.Str(member, "video"), PostCaptionForAI(post))
 			if err != nil {
 				return err
 			}

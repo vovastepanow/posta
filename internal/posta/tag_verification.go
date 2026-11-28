@@ -1,6 +1,7 @@
 package posta
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -126,4 +127,36 @@ func (u *U) completeVideoEditorialEvidence(item jx.M, localVideo, topic string) 
 		return ""
 	}
 	return u.completePublicMediaEvidence(item)
+}
+
+// All video observations in an album refer to the exact local files from
+// which the editorial frames were extracted. Photo evidence is supplied
+// jointly in the final visual call rather than fetched a second time.
+func (u *U) completeAlbumVideoEditorialEvidence(item jx.M, topic string) string {
+	if u.analysisPrivate(topic, item) || sourceReviewSensitive(item) || u.publicContentExcluded(item) ||
+		!postMediaInventoryComplete(item) {
+		return ""
+	}
+	var observations []string
+	for i, file := range ContentGallery(item) {
+		if jx.Str(file, "video") == "" {
+			continue
+		}
+		local := u.MediaExisting(jx.Str(file, "video_local"))
+		if local == "" {
+			return ""
+		}
+		u.publicMediaDescriptions = nil
+		u.classificationErr = nil
+		tags, unsafe := u.classifyPublicVideoFile(u.MediaPath(local), PostCaptionForAI(item))
+		if unsafe || tags == nil || len(u.publicMediaDescriptions) != 1 {
+			return ""
+		}
+		observations = append(observations, fmt.Sprintf("Вложение %d (видео): %s", i+1, u.publicMediaDescriptions[0]))
+	}
+	evidence := strings.Join(observations, "\n")
+	if len(evidence) > 60000 {
+		return ""
+	}
+	return evidence
 }

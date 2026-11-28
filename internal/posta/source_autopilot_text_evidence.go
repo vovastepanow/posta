@@ -209,7 +209,7 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			entry["outcome"] = "unsafe_or_missing_post_url"
 			continue
 		}
-		if a.publicContentExcluded(post) {
+		if sourceReviewSensitive(post) || a.publicContentExcluded(post) {
 			entry["outcome"] = "public_content_excluded"
 			continue
 		}

@@ -5,6 +5,8 @@ const publicClassificationHasMediaSQL = `(coalesce(p.data->>'image','') <> ''
  OR coalesce(p.data->>'video','') <> ''
  OR coalesce(p.data->>'image_local','') <> ''
  OR coalesce(p.data->>'video_local','') <> ''
+ OR (CASE WHEN jsonb_typeof(p.data->'images')='array'
+ THEN jsonb_array_length(p.data->'images') ELSE 0 END) > 0
  OR (CASE WHEN jsonb_typeof(p.data->'gallery')='array'
  THEN jsonb_array_length(p.data->'gallery') ELSE 0 END) > 1)`
 // Only the validated observation of the exact current revision can block it.
