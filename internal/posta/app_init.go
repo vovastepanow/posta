@@ -105,8 +105,8 @@ func (a *App) StartBackground() {
 			a.superviseAutopilotWorker(ctx, "auto", a.runAutopilotAutoWorker)
 		})
 		a.Every("public-embedding-backfill", 10*time.Minute, a.backfillPublicEmbeddings)
-		a.Go("public-classification-backfill", func(ctx context.Context) {
-			a.backfillPublicClassifications(ctx)
+		a.Go("public-media-backfill", func(ctx context.Context) {
+			a.backfillPublicMedia(ctx)
 			ticker := time.NewTicker(5 * time.Minute)
 			defer ticker.Stop()
 			for {
@@ -114,7 +114,7 @@ func (a *App) StartBackground() {
 				case <-ctx.Done():
 					return
 				case <-ticker.C:
-					a.backfillPublicClassifications(ctx)
+					a.backfillPublicMedia(ctx)
 				}
 			}
 		})

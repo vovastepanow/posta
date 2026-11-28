@@ -35,7 +35,7 @@ func TestPublicClassificationQueuePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	rows, err := d.Pool.Query(ctx, publicClassificationBackfillSQL, now()-86400, now()-3600, []string{source})
+	rows, err := d.Pool.Query(ctx, publicMediaBackfillSQL, now()-86400, now()-3600, []string{source})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,18 +53,20 @@ func TestPublicClassificationQueuePostgres(t *testing.T) {
 	if err != nil || len(keys) != 1 || keys[0] != CandidatePostKey(image) {
 		t.Fatalf("unexpected media backfill: %v %v", keys, err)
 	}
-	var labels bool
-	if err := d.Pool.QueryRow(ctx, publicClassificationClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image)).Scan(&labels); err != nil || labels {
-		t.Fatalf("tagged image must only be described: %v %v", labels, err)
+	claim, err := d.Pool.Exec(ctx, publicMediaClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image))
+	if err != nil || claim.RowsAffected() != 1 {
+		t.Fatalf("tagged image must be described: %v %v", claim, err)
 	}
-	if err := d.Pool.QueryRow(ctx, publicClassificationClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image)).Scan(&labels); err == nil {
-		t.Fatal("duplicate claim")
+	claim, err = d.Pool.Exec(ctx, publicMediaClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image))
+	if err != nil || claim.RowsAffected() != 0 {
+		t.Fatalf("duplicate claim: %v %v", claim, err)
 	}
 	if _, err := d.Pool.Exec(ctx, publicMediaObservationSaveSQL, source, CandidatePostKey(image), "A cat on a keyboard", now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Pool.QueryRow(ctx, publicClassificationClaimSQL, source, CandidatePostKey(image), now()+7200, jx.Marshal(image)).Scan(&labels); err == nil {
-		t.Fatal("already described and tagged image was claimed again")
+	claim, err = d.Pool.Exec(ctx, publicMediaClaimSQL, source, CandidatePostKey(image), now()+7200, jx.Marshal(image))
+	if err != nil || claim.RowsAffected() != 0 {
+		t.Fatalf("already described image claimed again: %v %v", claim, err)
 	}
 }
 
@@ -169,11 +171,12 @@ func TestOpenMediaQueueDoesNotClassifyTextPostgres(t *testing.T) {
 	if err != nil || len(keys) != 1 || keys[0] != CandidatePostKey(image) {
 		t.Fatalf("unexpected open media queue: %v %v", keys, err)
 	}
-	var labels bool
-	if err := d.Pool.QueryRow(ctx, publicMediaClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image)).Scan(&labels); err != nil || labels {
-		t.Fatalf("untagged image must not require topic labels: %v %v", labels, err)
+	claim, err := d.Pool.Exec(ctx, publicMediaClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image))
+	if err != nil || claim.RowsAffected() != 1 {
+		t.Fatalf("untagged image not claimed: %v %v", claim, err)
 	}
-	if err := d.Pool.QueryRow(ctx, publicMediaClaimSQL, source, CandidatePostKey(body), now(), jx.Marshal(body)).Scan(&labels); err == nil {
-		t.Fatal("text was sent to media-only classifier")
+	claim, err = d.Pool.Exec(ctx, publicMediaClaimSQL, source, CandidatePostKey(body), now(), jx.Marshal(body))
+	if err != nil || claim.RowsAffected() != 0 {
+		t.Fatalf("text was sent to media-only worker: %v %v", claim, err)
 	}
 }

@@ -19,8 +19,8 @@ func TestPublicClassificationInput(t *testing.T) {
 	}{
 		{"image without caption", jx.M{"image": "https://example.com/post.jpg"}, true},
 		{"short caption without image", jx.M{"text": "кот"}, false},
-		{"meaningful short title", jx.M{"text": "Как оформить налоговый вычет"}, true},
-		{"long caption", jx.M{"text": "Подробное описание события, которого достаточно для определения темы записи."}, true},
+		{"meaningful short title", jx.M{"text": "Как оформить налоговый вычет"}, false},
+		{"long caption", jx.M{"text": "Подробное описание события, которого достаточно для определения темы записи."}, false},
 		{"sensitive image", jx.M{"image": "https://example.com/post.jpg", "source_sensitive": true}, false},
 		{"adult image", jx.M{"image": "https://example.com/post.jpg", "nsfw": true}, false},
 		{"account media", jx.M{"image": "https://example.com/post.jpg", "fetched_via": "telegram_mtproto"}, false},

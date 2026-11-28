@@ -58,7 +58,7 @@ func (a *App) storePublicPosts(ctx context.Context, platform, sourceKey string, 
 		default:
 			return // a later source poll can retry this batch
 		}
-		a.Go("темы публичных записей", func(ctx context.Context) {
+		a.Go("описания публичных медиа", func(ctx context.Context) {
 			defer func() { <-publicClassificationSlots }()
 			for _, post := range classifyPosts {
 				if ctx.Err() != nil {
@@ -76,28 +76,24 @@ func publicClassificationInput(post jx.M) (caption, image string, ok bool) {
 	}
 	caption = strings.TrimSpace(PostCaptionForAI(post))
 	image = strings.TrimSpace(jx.Str(post, "image"))
-	return caption, image, PostItemHasVideo(post) || image != "" || len(ContentGallery(post)) > 1 || len([]rune(caption)) >= 4
+	return caption, image, PostItemHasVideo(post) || image != "" ||
+		jx.Str(post, "image_local") != "" || len(ContentGallery(post)) > 1
 }
 
 func (a *App) classifyStoredPublicPost(ctx context.Context, source, key, description, imageURL string, item jx.M) {
 	if _, _, ok := publicClassificationInput(item); !ok {
 		return
 	}
-	claimSQL := publicClassificationClaimSQL
-	if a.openProfilesEnabled() {
-		claimSQL = publicMediaClaimSQL
-	}
-	var needsLabels bool
-	err := a.DB.Pool.QueryRow(ctx, claimSQL, source, key, now(), jx.Marshal(item)).Scan(&needsLabels)
-	if err != nil {
+	claim, err := a.DB.Pool.Exec(ctx, publicMediaClaimSQL, source, key, now(), jx.Marshal(item))
+	if err != nil || claim.RowsAffected() != 1 {
 		return
 	}
 	worker := a.User(ctx, "", nil)
-	worker.publicObservationOnly = !needsLabels
+	worker.publicObservationOnly = true
 	// Shared observations describe the actual publication, not an earlier
 	// user's profile-conditioned analysis or editorial judgment.
 	description = PostCaptionForAI(item)
-	tags, imageUnsafe := worker.classifyPublicItem(item, description, imageURL)
+	_, imageUnsafe := worker.classifyPublicItem(item, description, imageURL)
 	if imageUnsafe {
 		if len(worker.classificationMediaSafety) > 0 {
 			if _, err := a.DB.Pool.Exec(ctx, publicMediaSafetySaveSQL, source, key, jx.Marshal(item), jx.Marshal(worker.classificationMediaSafety)); err != nil && ctx.Err() == nil {
@@ -107,7 +103,7 @@ func (a *App) classifyStoredPublicPost(ctx context.Context, source, key, descrip
 		return
 	}
 	observation := worker.completePublicMediaObservation(item)
-	if len(tags) == 0 && observation == "" {
+	if observation == "" {
 		return
 	}
 	tx, err := a.DB.Pool.Begin(ctx)
@@ -120,19 +116,8 @@ func (a *App) classifyStoredPublicPost(ctx context.Context, source, key, descrip
 	if err = tx.QueryRow(ctx, `SELECT posta_public_revision(data)=posta_public_revision($3::jsonb) AND media_safety_review = '[]'::jsonb FROM public_posts WHERE source_key=$1 AND post_key=$2 FOR UPDATE`, source, key, jx.Marshal(item)).Scan(&unchanged); err != nil || !unchanged {
 		return
 	}
-	if observation != "" {
-		if _, err = tx.Exec(ctx, publicMediaObservationSaveSQL, source, key, observation, now()); err != nil {
-			return
-		}
-	}
-	if !needsLabels {
-		_ = tx.Commit(ctx)
+	if _, err = tx.Exec(ctx, publicMediaObservationSaveSQL, source, key, observation, now()); err != nil {
 		return
-	}
-	for _, tag := range tags {
-		if _, err = tx.Exec(ctx, `INSERT INTO public_post_topics(source_key,post_key,topic_key) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, source, key, tag); err != nil {
-			return
-		}
 	}
 	_ = tx.Commit(ctx)
 }
@@ -173,7 +158,7 @@ func (u *U) classifyPublicItem(item jx.M, caption, imageURL string) ([]string, b
 		// A caption alone cannot rule out subjects introduced by its image.
 		return u.classifyPublicImage(imageURL, caption)
 	}
-	if strings.TrimSpace(caption) != "" {
+	if !u.publicObservationOnly && strings.TrimSpace(caption) != "" {
 		return u.classifyShortlist(caption, ""), false
 	}
 	return nil, false
@@ -337,9 +322,8 @@ func mergePublicPosts(current, stored []jx.M) []jx.M {
 
 var publicClassificationSlots = make(chan struct{}, 2)
 
-// Revisit recent catalog entries that were stored before media classification
-// or whose previous classification attempt did not produce a usable topic.
-func (a *App) backfillPublicClassifications(ctx context.Context) {
+// Revisit recent public media without a complete neutral observation.
+func (a *App) backfillPublicMedia(ctx context.Context) {
 	select {
 	case publicClassificationSlots <- struct{}{}:
 		defer func() { <-publicClassificationSlots }()
@@ -350,11 +334,7 @@ func (a *App) backfillPublicClassifications(ctx context.Context) {
 	if len(allowed) == 0 {
 		return
 	}
-	backfillSQL := publicClassificationBackfillSQL
-	if a.openProfilesEnabled() {
-		backfillSQL = publicMediaBackfillSQL
-	}
-	rows, err := a.DB.Pool.Query(ctx, backfillSQL, now()-7*86400, now()-3600, allowed)
+	rows, err := a.DB.Pool.Query(ctx, publicMediaBackfillSQL, now()-7*86400, now()-3600, allowed)
 	if err != nil {
 		return
 	}
@@ -395,7 +375,7 @@ func (u *U) classifyPublicPost(item, analysis jx.M, topic string, h History) {
 	}
 	description := jx.Str(analysis, "description")
 	caption := PostCaptionForAI(item)
-	if source == "" || key == "" || description == "" || (u.openProfilesEnabled() && !PostItemHasMedia(item)) {
+	if source == "" || key == "" || description == "" || !PostItemHasMedia(item) {
 		return
 	}
 	select {
@@ -404,45 +384,10 @@ func (u *U) classifyPublicPost(item, analysis jx.M, topic string, h History) {
 		return
 	}
 	itemSnapshot := jx.Unmarshal(jx.Marshal(item))
-	u.App.Go("классификация общих постов", func(ctx context.Context) {
+	u.App.Go("описания общих медиа", func(ctx context.Context) {
 		defer func() { <-publicClassificationSlots }()
 		u.App.classifyStoredPublicPost(ctx, source, key, description+" "+caption, jx.Str(itemSnapshot, "image"), itemSnapshot)
 	})
-}
-
-// Classified posts are candidates only: the regular per-user analysis and filters still apply.
-func (u *U) classifiedPublicPosts(topic string) map[string][]jx.M {
-	out := map[string][]jx.M{}
-	t := u.TopicLookup(TopicBase(topic))
-	if t == nil || t.Key == "" {
-		return out
-	}
-	rows, err := u.DB.Pool.Query(u.Ctx, `SELECT p.platform,p.source_key,p.data FROM public_posts p JOIN public_post_topics t USING(source_key,post_key) WHERE t.topic_key=$1 AND p.last_seen >= $2
-		AND `+publicEmbeddingSafeSQL+`
-		ORDER BY p.last_seen DESC LIMIT 100`, t.Key, now()-7*86400)
-	if err != nil {
-		return out
-	}
-	defer rows.Close()
-	allowed := map[string]bool{}
-	for _, kind := range CatalogKinds {
-		for _, e := range *u.Catalog().List(kind.Kind) {
-			if sharedSourceEligible(kind.Platform, e) && !IsSourceFrozen(e, 0) {
-				allowed[SourceIDFor(kind.Platform, strings.TrimLeft(strings.TrimSpace(jx.Str(e, "id")), "@"))] = true
-			}
-		}
-	}
-	for rows.Next() {
-		var platform, source string
-		var raw []byte
-		if rows.Scan(&platform, &source, &raw) != nil || !allowed[source] || u.UASourceBlocked(source, nil) != "" {
-			continue
-		}
-		if p := jx.Unmarshal(raw); p != nil {
-			out[platform] = append(out[platform], p)
-		}
-	}
-	return out
 }
 
 // classifyShortlist uses the same classifier as saved content, without local embeddings.
