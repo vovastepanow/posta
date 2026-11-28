@@ -11,11 +11,16 @@ import (
 // topic selection. A mixed album must have observations for every member.
 func (u *U) recordPublicMediaDescription(description string) {
 	if description = strings.TrimSpace(description); description != "" {
-		u.publicMediaDescriptions = append(u.publicMediaDescriptions, trimRunes(description, 6000))
+		u.publicMediaDescriptions = append(u.publicMediaDescriptions, description)
 	}
 }
 
 func (u *U) completePublicMediaObservation(item jx.M) string {
+	return trimRunes(u.completePublicMediaEvidence(item), 12000)
+}
+
+// Full editorial evidence must not silently truncate the audio transcript.
+func (u *U) completePublicMediaEvidence(item jx.M) string {
 	if sourceReviewSensitive(item) || u.publicContentExcluded(item) ||
 		jx.Bool(item, "media_incomplete") || jx.Bool(item, "text_incomplete") || jx.Bool(item, "video_unavailable") ||
 		len(u.classificationMediaSafety) > 0 || len(u.publicMediaDescriptions) == 0 {
@@ -24,7 +29,11 @@ func (u *U) completePublicMediaObservation(item jx.M) string {
 	if len(u.publicMediaDescriptions) != max(1, len(ContentGallery(item))) {
 		return "" // no partial album descriptions in the shared index
 	}
-	return trimRunes(strings.Join(u.publicMediaDescriptions, "\n"), 12000)
+	evidence := strings.Join(u.publicMediaDescriptions, "\n")
+	if len(evidence) > 60000 {
+		return ""
+	}
+	return evidence
 }
 
 // Called under the same post revision lock as topic classification.

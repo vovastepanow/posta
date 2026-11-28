@@ -115,6 +115,9 @@ func (u *U) applyVideoClassification(result jx.M, item jx.M, localVideo, caption
 		return
 	}
 	u.classificationMediaSafety = nil
+	u.publicMediaDescriptions = nil
+	u.classificationErr = nil
+	u.classificationReason = ""
 	// The full-video/audio check is still mandatory. Only its extra
 	// taxonomy call is removed in open-search mode.
 	previous := u.publicObservationOnly
@@ -156,4 +159,25 @@ func finishOpenContentLabels(result jx.M, safety []string) {
 	result["tags"] = safety
 	result["tags_classification_pending"] = false
 	delete(result, "tags_classification_reason")
+}
+
+// completeVideoEditorialEvidence prepares a public, query-independent media
+// observation before the editorial judge. Unknown or sensitive media never
+// becomes a negative relevance verdict or a public model input on retry.
+func (u *U) completeVideoEditorialEvidence(item jx.M, localVideo, topic string) string {
+	u.classificationErr = nil
+	u.classificationReason = ""
+	u.publicMediaDescriptions = nil
+	u.classificationMediaSafety = nil
+	if u.analysisPrivate(topic, item) || sourceReviewSensitive(item) || u.publicContentExcluded(item) ||
+		jx.Bool(item, "media_incomplete") || jx.Bool(item, "text_incomplete") || jx.Bool(item, "video_unavailable") ||
+		(localVideo == "" && len(ContentGallery(item)) <= 1) {
+		return ""
+	}
+	result := jx.M{}
+	u.applyVideoClassification(result, item, localVideo, PostCaptionForAI(item), false)
+	if jx.Bool(result, "tags_classification_pending") || len(u.contentSafetyTags(result["tags"])) > 0 {
+		return ""
+	}
+	return u.completePublicMediaEvidence(item)
 }

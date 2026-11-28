@@ -217,6 +217,10 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			post = textArticle
 			entry["representation"] = "article_text_without_unverified_media"
 		}
+		if u.openProfilesEnabled() && (len(ContentGallery(post)) > 1 || jx.Bool(post, "media_incomplete") || jx.Bool(post, "text_incomplete")) {
+			entry["outcome"] = "complete_media_deferred"
+			continue
+		}
 		if PostItemHasVideo(post) {
 			entry["outcome"] = "video_unavailable_or_deferred"
 			_, _, tiktokPage := autopilotTikTokVideoParts(jx.Str(post, "video_page"))
@@ -434,7 +438,18 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 	}
 	entry["outcome"] = "vision_model_pending"
 	entry["media_frames_prepared"] = len(board.Frames)
-	analysis, caption, err := u.analyzeCandidateVision(board.Frames, post, EmptyHistory(), job.Topic, board)
+	observation := ""
+	if u.openProfilesEnabled() {
+		observation = u.completeVideoEditorialEvidence(post, path, job.Topic)
+		if budgetErr := autopilotBudgetError(ctx); budgetErr != nil {
+			return budgetErr
+		}
+		if observation == "" {
+			entry["outcome"] = "complete_media_deferred"
+			return u.classificationErr
+		}
+	}
+	analysis, caption, err := u.analyzeCandidateVision(board.Frames, post, EmptyHistory(), job.Topic, board, observation)
 	if err != nil {
 		if budgetErr := autopilotBudgetError(ctx); budgetErr != nil {
 			return budgetErr
@@ -444,7 +459,9 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 	if analysis == nil {
 		return nil
 	}
-	u.applyVideoClassification(analysis, post, path, caption, u.analysisPrivate(job.Topic, post))
+	if !u.openProfilesEnabled() {
+		u.applyVideoClassification(analysis, post, path, caption, u.analysisPrivate(job.Topic, post))
+	}
 	if budgetErr := autopilotBudgetError(ctx); budgetErr != nil {
 		return budgetErr
 	}
