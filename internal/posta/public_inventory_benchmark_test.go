@@ -42,8 +42,7 @@ func TestInventoryBenchmarkPostgres(t *testing.T) {
 	key:=CandidatePostKey(post)
 	defer d.Pool.Exec(ctx,`DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2`,source,key)
 	a.storePublicPosts(ctx,PlatformRSS,source,[]jx.M{post})
-	if _,err=d.Pool.Exec(ctx,`INSERT INTO public_post_topics(source_key,post_key,topic_key) VALUES($1,$2,$3)`,source,key,"benchmark-"+suffix);err!=nil{t.Fatal(err)}
-	r,blind,err:=a.BuildInventoryBenchmark(ctx,suffix,"benchmark-"+suffix,nil)
+	r,blind,err:=a.BuildInventoryBenchmark(ctx,suffix,nil)
 	if err!=nil{t.Fatal(err)}
 	want:=repeatDigest(key)
 	has:=func(ids []string)bool{for _,id:=range ids{if id==want{return true}};return false}

@@ -30,11 +30,6 @@ func TestPublicClassificationQueuePostgres(t *testing.T) {
 	body := jx.M{"url": "https://example.org/queue/text", "text": "Text with existing labels"}
 	private := jx.M{"url": "https://example.org/queue/private", "image": "https://example.org/private.jpg", "fetched_via": "telegram_mtproto"}
 	a.storePublicPosts(ctx, PlatformRSS, source, []jx.M{image, body, private})
-	for _, p := range []jx.M{image, body, private} {
-		if _, err := d.Pool.Exec(ctx, "INSERT INTO public_post_topics(source_key,post_key,topic_key) VALUES($1,$2,'test')", source, CandidatePostKey(p)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	rows, err := d.Pool.Query(ctx, publicMediaBackfillSQL, now()-86400, now()-3600, []string{source})
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +50,7 @@ func TestPublicClassificationQueuePostgres(t *testing.T) {
 	}
 	claim, err := d.Pool.Exec(ctx, publicMediaClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image))
 	if err != nil || claim.RowsAffected() != 1 {
-		t.Fatalf("tagged image must be described: %v %v", claim, err)
+		t.Fatalf("image must be described: %v %v", claim, err)
 	}
 	claim, err = d.Pool.Exec(ctx, publicMediaClaimSQL, source, CandidatePostKey(image), now(), jx.Marshal(image))
 	if err != nil || claim.RowsAffected() != 0 {

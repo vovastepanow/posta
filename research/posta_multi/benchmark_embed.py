@@ -144,14 +144,17 @@ def export_public_posts(dsn: str, limit: int) -> list[dict]:
             cursor.execute(
                 """
                 SELECT p.source_key, p.post_key, p.platform, p.data,
-                       COALESCE((
-                           SELECT jsonb_agg(t.topic_key ORDER BY t.topic_key)
-                           FROM public_post_topics t
-                           WHERE t.source_key = p.source_key AND t.post_key = p.post_key
-                       ), '[]'::jsonb)
+                       '[]'::jsonb
                 FROM public_posts AS p
                 WHERE COALESCE(p.data->>'nsfw', 'false') <> 'true'
                   AND COALESCE(p.data->>'source_sensitive', 'false') <> 'true'
+                  AND p.media_safety_review = '[]'::jsonb
+                  AND COALESCE(p.data->>'fetched_via', '') <> 'telegram_mtproto'
+                  AND NOT (p.data @> '{"attachment_recovered":true}' OR
+                           p.data @> '{"text_incomplete":true}' OR
+                           p.data @> '{"media_incomplete":true}' OR
+                           p.data @> '{"video_unavailable":true}')
+                  AND COALESCE(p.data->'safety','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb)
                 ORDER BY p.last_seen DESC, p.source_key, p.post_key
                 LIMIT %s
                 """,

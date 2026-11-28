@@ -29,7 +29,8 @@ type InventoryBenchmarkSample struct {
 
 type InventoryBenchmarkRanks struct {
 	Query string `json:"query"`
-	LegacyKey string `json:"legacy_key"`
+	LegacyKey string `json:"legacy_key,omitempty"` // historical saved benchmark only
+	BaselineKind string `json:"baseline_kind,omitempty"`
 	VectorModel string `json:"vector_model,omitempty"`
 	AsOf int64 `json:"as_of"`
 	Baseline []string `json:"baseline"`
@@ -41,10 +42,10 @@ type InventoryBenchmarkRanks struct {
 // It uses a single repeatable-read public catalog snapshot and no model calls.
 // A supplied query vector must match the indexed model exactly; without one
 // the open variant measures lexical + observed-media retrieval only.
-func (a *App) BuildInventoryBenchmark(ctx context.Context, query, legacyKey string, vector *InventoryBenchmarkVector) (InventoryBenchmarkRanks, []InventoryBenchmarkSample, error) {
-	out := InventoryBenchmarkRanks{Query: strings.TrimSpace(query), LegacyKey: strings.TrimSpace(legacyKey), AsOf: now(), Baseline: []string{}, Open: []string{}, Control: []string{}}
-	if out.Query == "" || out.LegacyKey == "" {
-		return out, nil, fmt.Errorf("query and legacy taxonomy key are required")
+func (a *App) BuildInventoryBenchmark(ctx context.Context, query string, vector *InventoryBenchmarkVector) (InventoryBenchmarkRanks, []InventoryBenchmarkSample, error) {
+	out := InventoryBenchmarkRanks{Query: strings.TrimSpace(query), BaselineKind: "recent", AsOf: now(), Baseline: []string{}, Open: []string{}, Control: []string{}}
+	if out.Query == "" {
+		return out, nil, fmt.Errorf("query is required")
 	}
 	if vector != nil {
 		if !strings.HasSuffix(vector.Model, publicEmbeddingVersion) || publicEmbeddingArray(vector.Vector) == nil {
@@ -63,17 +64,16 @@ func (a *App) BuildInventoryBenchmark(ctx context.Context, query, legacyKey stri
 	}
 	allowed := fresh.publicEmbeddingSources()
 	baseline, err := inventoryBenchmarkRead(ctx, tx, `SELECT p.platform,p.data FROM public_posts p
-		JOIN public_post_topics t USING(source_key,post_key)
-		WHERE t.topic_key=$1 AND p.source_key=ANY($2::text[]) AND p.last_seen >= $3
-		AND `+publicEmbeddingSafeSQL+` ORDER BY p.last_seen DESC,p.source_key,p.post_key LIMIT 100`, out.LegacyKey, allowed, out.AsOf-7*86400)
+		WHERE p.source_key=ANY($1::text[]) AND p.last_seen >= $2
+		AND `+publicEmbeddingSafeSQL+` ORDER BY p.last_seen DESC,p.source_key,p.post_key LIMIT 100`, allowed, out.AsOf-7*86400)
 	if err != nil {
 		return out, nil, err
 	}
-	lexical, err := inventoryBenchmarkRead(ctx, tx, publicInventorySearchSQL, trimRunes(out.Query,300), allowed, 240)
+	lexical, err := inventoryBenchmarkRead(ctx, tx, publicInventorySearchSQL, normalizeSearchIntent(out.Query), allowed, 240)
 	if err != nil {
 		return out, nil, err
 	}
-	media, err := inventoryBenchmarkRead(ctx, tx, publicMediaSearchSQL, trimRunes(out.Query,300), allowed, 120)
+	media, err := inventoryBenchmarkRead(ctx, tx, publicMediaSearchSQL, normalizeSearchIntent(out.Query), allowed, 120)
 	if err != nil {
 		return out, nil, err
 	}
