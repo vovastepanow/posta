@@ -558,7 +558,7 @@ func (u *U) collectPostsByPlatform(topic string) map[string][]jx.M {
 		for _, p := range []string{PlatformRSS, PlatformTelegram, PlatformVK} {
 			by[p] = append(by[p], search.By[p]...)
 		}
-		u.Log("Поиск постов: YouTube %d (запросов %d), Telegram %d (запросов %d), VK %d (запросов %d) — после фильтра по словам.",
+		u.Log("Поиск постов: YouTube %d (запросов %d), Telegram %d (запросов %d), VK %d (запросов %d) — кандидаты для проверки.",
 			len(search.By[PlatformRSS]), search.Done["youtube"], len(search.By[PlatformTelegram]), search.Done["telegram"], len(search.By[PlatformVK]), search.Done["vk"])
 	}
 	// Search across legacy topic boundaries; candidates still need admission.
@@ -591,7 +591,7 @@ func (u *U) collectPostsByPlatform(topic string) map[string][]jx.M {
 	if u.TBool("post_search") && u.CurrentQuery() == "" && u.Alive() {
 		// These search platforms were previously used only with an explicit query.
 		plan := u.QuerySearchPlan(topic, topic)
-		off := u.querySearchOffset("topic:" + TopicNorm(topic))
+		off := u.querySearchOffset("topic:" + literalIntentKey(topic))
 		extra, _ := u.searchEngineRun(plan, off, time.Duration(min(45, u.TInt("query_search_seconds")))*time.Second,
 			map[string]bool{"Rutube": true, "9GAG": true, "Lemmy": true, "Mastodon": true, "Joyreactor": true})
 		for platform, posts := range extra {

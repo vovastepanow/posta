@@ -278,3 +278,19 @@ func TestMergePublicPostsPreservesRankOnlyForSameEvidence(t *testing.T) {
 		t.Fatal("rank of previous evidence reused")
 	}
 }
+
+func TestOpenNativeSearchKeepsBoundedUnmatchedCandidates(t *testing.T) {
+	var posts []jx.M
+	for i := 0; i < 30; i++ {
+		posts = append(posts, jx.M{"source_key": "src:" + string(rune('A'+i)),
+			"url": "https://example.org/" + string(rune('A'+i)), "text": "synonym", "posted_at": now()})
+	}
+	plan := QueryPlan{Must: []string{"keyword"}}
+	got := rankQuerySearch(map[string][]jx.M{PlatformRSS: posts}, plan, 30, noSkip, true)[PlatformRSS]
+	if len(got) != 20 {
+		t.Fatalf("unmatched native candidates must reach review within a bounded budget: %d", len(got))
+	}
+	if got := queryPlanIncludeOriginal("C#", QueryPlan{RU: []string{"C++", "C"}}); len(got.RU) != 3 || got.RU[0] != "C#" {
+		t.Fatalf("query plan collapsed different punctuation: %v", got.RU)
+	}
+}

@@ -7,12 +7,10 @@ import (
 	"math"
 	"net/url"
 	"regexp"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"posta/internal/config"
 	"posta/internal/jx"
@@ -362,82 +360,40 @@ func (u *U) postSearchCached(platform, query string, fetch func() ([]jx.M, bool,
 
 var spacesAllRe = regexp.MustCompile(`\s+`)
 
-// PostSearchCandidates — уточнение, хэштеги слов и имён персонажей, запросы профиля.
+// Search the literal request first. Model-generated alternatives are taken
+// only from a profile built for this exact intent, not historical entities.
 func (u *U) PostSearchCandidates(topic string) []string {
-	var qs []string
-	if q := u.CurrentQuery(); q != "" {
-		qs = append(qs, q)
-	}
-	e := u.TopicLookup(topic)
-	var p *TopicProfile
-	var entities []string
-	if e != nil {
-		p, entities = e.Profile, e.Entities
-	}
-	if p != nil && len(p.Keywords) > 0 && strings.TrimSpace(p.Keywords[0]) != "" {
-		qs = append(qs, "#"+spacesAllRe.ReplaceAllString(strings.TrimSpace(p.Keywords[0]), ""))
-	}
-	for _, w := range TopicEntityWords(entities) {
-		qs = append(qs, "#"+w)
-	}
-	if p != nil {
-		for _, q := range append(append([]string{}, p.Keywords...), p.Queries...) {
-			if q = DiscoveryCleanQuery(q); q != "" {
-				qs = append(qs, q)
-			}
-		}
-	}
-	var out []string
-	for _, q := range qs {
-		if q = strings.TrimSpace(q); q != "" && postSearchUseful(q) {
-			out = append(out, q)
-		}
-	}
-	return uniqueStrings(out)
+	intent := collectorRetrievalQuery(topic, u.CurrentQuery(), true)
+	return literalPostSearchCandidates(intent, u.TopicProfileForPrompts(intent))
 }
 
-// postSearchUseful — запрос годится для поиска по площадкам: не короче 3 букв и не общее слово вроде «image» (хэштег без # не в счёт).
-func postSearchUseful(q string) bool {
-	w := strings.ToLower(strings.TrimLeft(q, "#"))
-	return utf8.RuneCountInString(w) >= 3 && !slices.Contains(config.PostSearchGenericWords, w)
+func literalPostSearchCandidates(intent string, profile *TopicProfile) []string {
+	var variants []string
+	if profile != nil {
+		variants = profile.Queries
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, raw := range append([]string{intent}, variants...) {
+		query := NormalizeOpenQuery(raw)
+		key := literalIntentKey(query)
+		if key == "" || seen[key] || !letterAnyRe.MatchString(query) {
+			continue
+		}
+		seen[key] = true
+		out = append(out, query)
+		if len(out) >= 8 {
+			break
+		}
+	}
+	return out
 }
 
 func (u *U) postSearchQueries(topic string) []string {
 	qs := u.PostSearchCandidates(topic)
-	pass, _ := KVUpdate(u.App, u.Ctx, "post_search:pass", 0, func(n int, _ bool) *int { n++; return &n })
+	pass, _ := KVUpdate(u.App, u.Ctx, "post_search:pass:"+repeatDigest(literalIntentKey(collectorRetrievalQuery(topic, u.CurrentQuery(), true))), 0, func(n int, _ bool) *int { n++; return &n })
 	r := DiscoveryRotate(qs, pass-1)
 	return r[:min(len(r), u.TInt("post_search_queries"))]
-}
-
-var hashtagWordRe = regexp.MustCompile(`#(\p{L}[\p{L}\p{N}_]*)`)
-var hashtagAnyRe = regexp.MustCompile(`#\S+`)
-
-// PostSearchMatches — в тексте поста есть основа слова темы или уточнения.
-func (u *U) PostSearchMatches(topic string, post jx.M) bool {
-	words := u.DiscoveryTopicKeywords(topic)
-	if q := u.CurrentQuery(); q != "" {
-		words = append(words, q)
-	}
-	raw := strings.ToLower(jx.Str(post, "text"))
-	var entities []string
-	if e := u.TopicLookup(topic); e != nil {
-		entities = e.Entities
-	}
-	ew := TopicEntityWords(entities)
-	for _, m := range hashtagWordRe.FindAllStringSubmatch(raw, -1) {
-		if contains(ew, m[1]) {
-			return true
-		}
-	}
-	text := hashtagAnyRe.ReplaceAllString(raw, " ")
-	for _, w := range words {
-		w = strings.ToLower(strings.TrimSpace(w))
-		stem := trimRunes(w, max(3, runeLen(w)-2))
-		if stem != "" && strings.Contains(text, stem) {
-			return true
-		}
-	}
-	return false
 }
 
 // PostSearchYouTube — посты YouTube по запросу или #тегу; без даты пост не берём.
@@ -837,14 +793,9 @@ func (u *U) PostSearchCollect(topic string) PostSearchResult {
 		res.Done["vk"]++
 		res.By[PlatformVK] = append(res.By[PlatformVK], u.PostSearchVK(q, PostSearchLimit)...)
 	}
-	for p, posts := range res.By {
-		var keep []jx.M
-		for _, x := range posts {
-			if !PostSearchIsAd(x) && u.PostSearchMatches(topic, x) && u.UAItemBlocked(x) == "" {
-				keep = append(keep, x)
-			}
-		}
-		res.By[p] = orEmptyList(keep)
-	}
+	// Native search candidates still undergo the full collector judgment.
+	// Keep a bounded fallback even if their text uses different wording.
+	res.By = rankQuerySearch(res.By, QueryPlan{RU: res.Queries}, u.TInt("content_max_age"),
+		func(item jx.M) bool { return u.UAItemBlocked(item) != "" }, true)
 	return res
 }

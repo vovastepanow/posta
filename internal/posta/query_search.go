@@ -88,7 +88,7 @@ func queryPlanIncludeOriginal(query string, plan QueryPlan) QueryPlan {
 	var ru []string
 	ru = append(ru, query)
 	for _, term := range plan.RU {
-		if TopicNorm(term) != TopicNorm(query) {
+		if literalIntentKey(term) != literalIntentKey(query) {
 			ru = append(ru, term)
 		}
 	}
@@ -142,7 +142,8 @@ func (u *U) querySearchOffset(key string) int {
 // QuerySearchCollect — посты площадок по запросу в пределах query_search_seconds, отобранные по словам.
 func (u *U) QuerySearchCollect(key string) map[string][]jx.M {
 	query, topic := u.CurrentQuery(), u.CurrentTopic()
-	plan := u.QuerySearchPlan(query, topic)
+	retrievalQuery := collectorRetrievalQuery(key, query, u.openProfilesEnabled())
+	plan := u.QuerySearchPlan(retrievalQuery, topic)
 	u.Log("Поиск: «%s» — ищу посты по площадкам (тема «%s» — только для оценки).", query, topic)
 	off := u.querySearchOffset(key)
 	ru := DiscoveryRotate(plan.RU, off)
@@ -160,8 +161,7 @@ func (u *U) QuerySearchCollect(key string) map[string][]jx.M {
 		got[p] = append(got[p], posts...)
 		counts["каталог"] += len(posts)
 	}
-	ranked := rankQuerySearch(got, plan, u.TInt("content_max_age"), func(it jx.M) bool { return u.UAItemBlocked(it) != "" })
-	retrievalQuery := collectorRetrievalQuery(key, query, u.openProfilesEnabled())
+	ranked := rankQuerySearch(got, plan, u.TInt("content_max_age"), func(it jx.M) bool { return u.UAItemBlocked(it) != "" }, u.openProfilesEnabled())
 	// Semantic candidates must enter after the lexical gate. Otherwise a
 	// relevant synonym or a translation can be rejected before the judge.
 	if !u.TopicIsRestricted(topic) && !u.TopicIsRestricted(query) {
@@ -182,34 +182,15 @@ func (u *U) QuerySearchCollect(key string) map[string][]jx.M {
 }
 
 // querySearchTelegramChannels — каналы Telegram по запросу через аккаунт владельца; читаем их посты, в каталог каналы не добавляем.
-// Seed cold-start post search with curated topic vocabulary even when the
-// query-planning model is unavailable or returns only the broad title.
-func topicFastQueryPlan(plan QueryPlan, topic *Topic) QueryPlan {
-	if topic == nil || len(plan.RU) == 0 {
+// Preserve the original search expression, including punctuation. Only the
+// exact profile's generated queries can supplement the model's search plan.
+func topicFastQueryPlan(plan QueryPlan, profile *TopicProfile) QueryPlan {
+	if profile == nil || len(plan.RU) == 0 {
 		return plan
 	}
-	terms := []string{plan.RU[0]}
-	terms = append(terms, topic.Queries...)
-	if topic.Profile != nil {
-		terms = append(terms, topic.Profile.Queries...)
-	}
-	terms = append(terms, topic.Aliases...)
+	terms := append([]string{plan.RU[0]}, profile.Queries...)
 	terms = append(terms, plan.RU[1:]...)
-	var cleaned []string
-	for _, term := range terms {
-		if phrase := DiscoveryCleanQuery(term); phrase != "" {
-			cleaned = append(cleaned, phrase)
-		}
-	}
-	if len(cleaned) > 0 {
-		plan.RU = cleanPhrases(cleaned, 8)
-	}
-	for _, alias := range topic.Aliases {
-		if alias = DiscoveryCleanQuery(alias); alias != "" && !cyrRe.MatchString(alias) {
-			plan.EN = append(plan.EN, alias)
-		}
-	}
-	plan.EN = cleanPhrases(plan.EN, 3)
+	plan.RU = cleanPhrases(terms, 8)
 	return plan
 }
 
@@ -220,16 +201,17 @@ func (u *U) TopicFastSearchCollect(topic string) map[string][]jx.M {
 	if !u.TBool("discovery") || u.TopicIsRestricted(topic) || strings.TrimSpace(topic) == "" {
 		return nil
 	}
-	plan := topicFastQueryPlan(u.QuerySearchPlan(TopicBase(topic), topic), u.discoveryIntentProfile(TopicBase(topic)))
+	intent := collectorRetrievalQuery(topic, "", true)
+	plan := topicFastQueryPlan(u.QuerySearchPlan(intent, topic), u.TopicProfileForPrompts(intent))
 	if len(plan.RU) == 0 {
 		return nil
 	}
 	// Broad topics have no single mandatory keyword.
 	plan.Must = nil
-	off := u.querySearchOffset("topic-fast:" + TopicNorm(topic))
+	off := u.querySearchOffset("topic-fast:" + literalIntentKey(intent))
 	seconds := max(15, min(90, u.TInt("query_search_seconds")))
 	got, _ := u.SearchEngineRun(plan, off, time.Duration(seconds)*time.Second)
-	ranked := rankQuerySearch(got, plan, u.TInt("content_max_age"), func(it jx.M) bool { return u.UAItemBlocked(it) != "" })
+	ranked := rankQuerySearch(got, plan, u.TInt("content_max_age"), func(it jx.M) bool { return u.UAItemBlocked(it) != "" }, u.openProfilesEnabled())
 	tagFastTopicResults(ranked, topic)
 	count := 0
 	for _, posts := range ranked {
@@ -542,7 +524,8 @@ func queryDedupKey(it jx.M) string {
 
 // rankQuerySearch — отбор до моделей: без рекламы, украинского и старого; по словам запроса; дубли — оставляем раньше опубликованный;
 // посты ранжируются по словам и горячести; доля площадки не больше querySearchPlatformCap; очередь до querySearchQueueMax.
-func rankQuerySearch(by map[string][]jx.M, plan QueryPlan, maxAge int, skip func(jx.M) bool) map[string][]jx.M {
+func rankQuerySearch(by map[string][]jx.M, plan QueryPlan, maxAge int, skip func(jx.M) bool, open ...bool) map[string][]jx.M {
+	allowUnmatched := len(open) > 0 && open[0]
 	type cand struct {
 		plat string
 		item jx.M
@@ -565,6 +548,11 @@ func rankQuerySearch(by map[string][]jx.M, plan QueryPlan, maxAge int, skip func
 			// low-priority sample for the vision model; never infer a match.
 			if lex == 0 && jx.Str(it, "image") != "" && (ImageboardItem(it) || strings.TrimSpace(jx.Str(it, "title")+PostCaptionForAI(it)) == "") {
 				lex = 0.2
+			}
+			// A native result may express the request with synonyms, images or
+			// sound. Lack of a keyword is uncertainty, not a relevance verdict.
+			if lex == 0 && allowUnmatched {
+				lex = 0.1
 			}
 			if lex > 0 {
 				all = append(all, cand{p, it, lex})
@@ -618,7 +606,7 @@ func rankQuerySearch(by map[string][]jx.M, plan QueryPlan, maxAge int, skip func
 	n, unverified := 0, 0
 	for _, i := range one {
 		c := kept[i]
-		if c.lex == 0.2 && unverified >= 20 {
+		if c.lex <= 0.2 && unverified >= 20 {
 			continue
 		}
 		if n >= querySearchQueueMax {
@@ -628,7 +616,7 @@ func rankQuerySearch(by map[string][]jx.M, plan QueryPlan, maxAge int, skip func
 			continue
 		}
 		per[c.plat]++
-		if c.lex == 0.2 {
+		if c.lex <= 0.2 {
 			unverified++
 		}
 		n++

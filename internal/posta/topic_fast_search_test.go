@@ -53,19 +53,28 @@ func TestTagFastTopicResults(t *testing.T) {
 	}
 }
 
-func TestTopicFastQueryPlanUsesCuratedVocabulary(t *testing.T) {
-	entry := &Topic{Title: "SMM", Queries: []string{"контент стратегия", "рост аудитории"}, Aliases: []string{"смм", "smm"}}
-	plan := topicFastQueryPlan(QueryPlan{RU: []string{"SMM", "публикации в соцсетях"}}, entry)
-	if !slices.Contains(plan.RU, "контент стратегия") || !slices.Contains(plan.RU, "рост аудитории") {
-		t.Fatalf("curated topic terms missing: %v", plan.RU)
+func TestTopicFastQueryPlanPreservesExactVocabulary(t *testing.T) {
+	profile := &TopicProfile{Queries: []string{"C++ templates", "C++ concepts"}}
+	plan := topicFastQueryPlan(QueryPlan{RU: []string{"C++ без рекламы", "C++ programming"}}, profile)
+	if !slices.Contains(plan.RU, "C++ templates") || !slices.Contains(plan.RU, "C++ concepts") {
+		t.Fatalf("generated profile terms missing: %v", plan.RU)
 	}
-	if !slices.Contains(plan.EN, "smm") {
-		t.Fatalf("latin alias missing from English search: %v", plan.EN)
-	}
-	if plan.RU[0] != "smm" {
+	if plan.RU[0] != "C++ без рекламы" {
 		t.Fatalf("original query no longer searched first: %v", plan.RU)
 	}
 	if got := topicFastQueryPlan(QueryPlan{RU: []string{"cats"}}, nil); len(got.RU) != 1 {
-		t.Fatalf("unknown topic should keep existing plan: %v", got.RU)
+		t.Fatalf("unknown request should keep existing plan: %v", got.RU)
+	}
+}
+
+func TestLiteralPostSearchCandidatesWithoutProfile(t *testing.T) {
+	for _, query := range []string{"C", "C#", "C++", "мемы про котов без текста"} {
+		if got := literalPostSearchCandidates(query, nil); !slices.Equal(got, []string{query}) {
+			t.Fatalf("literal cold start lost %q: %v", query, got)
+		}
+	}
+	profile := &TopicProfile{Queries: []string{"C#", "c#", "C++"}}
+	if got := literalPostSearchCandidates("C#", profile); !slices.Equal(got, []string{"C#", "C++"}) {
+		t.Fatalf("distinct punctuation or deduplication lost: %v", got)
 	}
 }
