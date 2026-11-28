@@ -41,3 +41,10 @@ func TestSMMDiscoveryGuidanceDoesNotMergeProfiles(t *testing.T) {
 		}
 	}
 }
+
+func TestAutopilotIntentKeySurvivesEditorialPolicyUpgrade(t *testing.T) {
+	want := "v7:" + repeatDigest("c++")
+	if got := autopilotTopicKey("C++"); got != want {
+		t.Fatalf("policy upgrade changed persisted identity: %q, want %q", got, want)
+	}
+}

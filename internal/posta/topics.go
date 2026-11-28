@@ -18,7 +18,7 @@ import (
 const (
 	topicParentFallbackMin    = 3
 	topicTitleMax             = config.TopicMaxLength
-	TopicProfileVersion       = 7    // уточнённые границы и расширенное дерево тем
+	TopicProfileVersion       = 8    // independent editorial verdicts without taxonomy
 	topicProfileFallbackRetry = 3600
 	TopicComplaintExamples    = 8
 )

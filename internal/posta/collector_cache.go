@@ -148,7 +148,7 @@ func AnalysisCacheKey(item jx.M, topic string) string {
 func (u *U) analysisCacheKey(item jx.M, topic string, h History) string {
 	base := AnalysisCacheKey(item, topic)
 	if u.openProfilesEnabled() {
-		sum := sha256.Sum256([]byte("open-editorial-v1|" + base))
+		sum := sha256.Sum256([]byte("open-editorial-v2|" + base))
 		base = hex.EncodeToString(sum[:])
 	}
 	if h == nil {

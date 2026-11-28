@@ -90,7 +90,7 @@ const (
 	PrescreenJunkP                = 0.8 // быстрая оценка отбрасывает только «мусор» с такой уверенностью
 	TopicQueryMaxLen              = 80
 	TopicQueryMinSources          = 3
-	ScreenedCacheVersion          = 6
+	ScreenedCacheVersion          = 7
 	PrescreenBatch                = 10
 	AnalyzeBlock                  = 8 // прошедшие быструю оценку уходят на полный анализ блоком: меньше смен модели
 	PrescreenSourceMissLimit      = 6

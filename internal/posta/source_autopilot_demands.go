@@ -24,8 +24,12 @@ func autopilotCanonicalTopic(topic string) string {
 	return collapseSpaces(strings.TrimSpace(topic))
 }
 
+// Intent identity and editorial policy evolve independently. Never orphan
+// jobs, subscriptions, overrides or preferences when assessment changes.
+const autopilotIntentKeyVersion = 7
+
 func autopilotTopicKey(topic string) string {
-	return fmt.Sprintf("v%d:%s", TopicProfileVersion, repeatDigest(strings.ToLower(autopilotCanonicalTopic(topic))))
+	return fmt.Sprintf("v%d:%s", autopilotIntentKeyVersion, repeatDigest(strings.ToLower(autopilotCanonicalTopic(topic))))
 }
 
 func saveAutopilotDemand(ctx context.Context, q db.Querier, userID string, demand autopilotDemandSettings, updatedAt int64) error {
