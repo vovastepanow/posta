@@ -267,10 +267,8 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 	target := u.TInt("pool_target")
 	after, err := u.poolUpdate(func(tx pgx.Tx, pool []jx.M) ([]jx.M, error) {
 		if guard, ok := u.Ctx.Value(autopilotDeliveryContextKey{}).(autopilotDeliveryGuard); ok {
-			if PostItemHasVideo(item) && u.MediaExisting(jx.Str(item, "video_local")) == "" {
-				return nil, nil
-			}
-			if !PostItemHasVideo(item) && ContentImageKey(item) != "" && u.MediaExisting(jx.Str(item, "image_local")) == "" {
+			if PostItemHasMedia(item) && !autopilotSavedMediaReady(item, guard.analysis, u.MediaExisting) {
+				autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_media_missing", 1)
 				return nil, nil
 			}
 			filters := u.ContentFilterValues()
@@ -295,7 +293,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 			autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_known_content", 1)
 			return nil, nil
 		}
-		topic := TopicNorm(topicKey)
+		topic := literalIntentKey(topicKey)
 		var fresh []jx.M
 		if visible != nil {
 			fresh = u.visibleFreshPool(pool, topicKey, visible)
@@ -308,7 +306,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 		}
 		sourceCount, freshCount := 0, 0
 		for _, record := range fresh {
-			if visible == nil && TopicNorm(jx.Str(record, "topic")) != topic {
+			if visible == nil && literalIntentKey(jx.Str(record, "topic")) != topic {
 				continue
 			}
 			freshCount++
@@ -358,7 +356,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 		} else {
 			count, oldest := 0, -1
 			for i, it := range pool {
-				if TopicNorm(jx.Str(it, "topic")) != topic {
+				if literalIntentKey(jx.Str(it, "topic")) != topic {
 					continue
 				}
 				count++
