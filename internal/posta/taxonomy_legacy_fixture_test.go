@@ -1,21 +1,8 @@
 package posta
 
-// Карта тем Posta (редакция 2026-11-09). Правила:
-//   - лист — ниша, по которой реально ведут каналы; ветка сама служит общей темой — листьев «Прочее» нет;
-//   - ключ = «ветка.лист» и всегда совпадает с местом в дереве; старые ключи переводит LegacyTagKeys;
-//   - форма поста (мем, видео, переписка) — отдельная ось (config.ContentFormats), а не тема;
-//   - у листа одна рубрика-хэштег и до шести настоящих синонимов; персонажи и бренды — Entities.
-// 18+ — признак чувствительности, а не запрет темы. Смежные листья могут пересекаться.
-// Hint уточняет границы; About описывает подтверждённые признаки подходящего поста.
+import "strings"
 
-type TopicFormat struct {
-	Media   string   `json:"media,omitempty"`    // required | optional — нужна ли картинка или видео
-	Text    string   `json:"text,omitempty"`     // required | optional — нужен ли текст
-	Judge   string   `json:"judge,omitempty"`    // image | text | both — по чему судить «по теме»
-	MinText int      `json:"min_text,omitempty"` // минимум символов текста при text=required
-	Kinds   []string `json:"kinds,omitempty"`
-}
-
+// Frozen historical taxonomy for regression comparisons only.
 type TreeLeaf struct {
 	Key, Title, About, Hint string
 	Aliases                 []string
@@ -618,18 +605,95 @@ var LegacyTagKeys = map[string]string{
 	"money": "business", "expert": "self", "cars": "transport", "other": "",
 }
 
-// FormatHashtags — хэштеги формы поста: подходят к любой теме.
-var FormatHashtags = []struct {
-	Tag      string
-	Synonyms []string
-}{
-	{"видео", []string{"ролик", "видос"}},
-	{"комикс", []string{"комиксы", "comic"}},
-	{"переписка", []string{"скрин", "скриншот", "чат"}},
-	{"подборка", []string{"сборник", "топ"}},
-	{"статья", []string{"лонгрид"}},
-	{"гайд", []string{"инструкция", "туториал", "лайфхак"}},
-	{"обзор", []string{"распаковка", "review"}},
-	{"инфографика", []string{}},
-	{"цитата", []string{"цитаты", "афоризм", "афоризмы"}},
+func historicalTagCatalog (keys []string, m map[string]TagInfo) {
+	m = map[string]TagInfo{}
+	for _, b := range TopicTree {
+		branchPath := b.Title
+		if b.Parent != "" {
+			for _, parent := range TopicTree {
+				if parent.Key == b.Parent {
+					branchPath = parent.Title + " › " + b.Title
+					break
+				}
+			}
+		}
+		keys = append(keys, b.Key)
+		m[b.Key] = TagInfo{Title: b.Title, Path: branchPath, NSFW: b.NSFW}
+		for _, c := range b.Children {
+			ns := b.NSFW
+			if c.NSFW != nil {
+				ns = *c.NSFW
+			}
+			keys = append(keys, c.Key)
+			m[c.Key] = TagInfo{Title: c.Title, Path: branchPath + " › " + c.Title, NSFW: ns}
+		}
+	}
+	return
+}
+
+func historicalTagsPromptList() string {
+	var lines []string
+	for _, b := range TopicTree {
+		var leaves []string
+		for _, c := range b.Children {
+			leaves = append(leaves, strings.TrimPrefix(c.Key, b.Key+".")+" "+c.Title)
+		}
+		branch := b.Title
+		if b.Parent != "" {
+			for _, p := range TopicTree {
+				if p.Key == b.Parent {
+					branch = p.Title + " › " + b.Title
+					break
+				}
+			}
+		}
+		lines = append(lines, b.Key+" ("+branch+"): "+strings.Join(leaves, "; "))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func historicalTreeFormat(key string) *TopicFormat {
+	if key == "" {
+		return nil
+	}
+	for _, b := range TopicTree {
+		if b.Key == key {
+			f := b.Format
+			return &f
+		}
+		for _, c := range b.Children {
+			if c.Key == key {
+				return c.Format
+			}
+		}
+	}
+	return nil
+}
+
+
+func init() {
+	tagKeys, tagInfo = historicalTagCatalog()
+	legacyTagAliases = LegacyTagKeys
+	legacyTagPromptList = historicalTagsPromptList()
+	legacyTreeFormat = historicalTreeFormat
+	legacyHashtagSeed = func(add func(string, string, []string, []string)) {
+	for _, b := range TopicTree {
+		add(b.Rubric, "rubric", []string{b.Key}, nil)
+		for _, c := range b.Children {
+			add(c.Rubric, "rubric", []string{c.Key}, c.Synonyms)
+		}
+	}
+	for _, b := range TopicTree {
+		for _, c := range b.Children {
+			for _, ent := range c.Entities {
+				tag := strings.ReplaceAll(HashtagNorm(ent), "_", "")
+				if HashtagValid(tag) {
+					if _, ok := d.tags[tag]; !ok {
+						add(tag, "entity", []string{c.Key}, nil)
+					}
+				}
+			}
+		}
+	}
+	}
 }

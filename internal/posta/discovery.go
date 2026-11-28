@@ -19,7 +19,9 @@ import (
 var discoveryQueryStopwords = []string{"канал", "каналы", "телеграм", "телеграмм", "telegram", "tg", "тг", "тгк", "паблик", "паблики",
 	"группа", "группы", "сообщество", "вк", "vk", "channel", "channels", "скачать", "смотреть", "онлайн", "бесплатно"}
 
-var topicAdultWords = []string{"18+", "nsfw", "порно", "порн", "эрот", "хентай", "секс", "фап", "голые", "обнажен", "nude", "porn", "hentai", "фетиш"}
+var adultAgeMarker = regexp.MustCompile(`(^|[^0-9])18\s*\+`)
+
+var topicAdultWords = []string{ "nsfw", "порно", "порн", "эрот", "хентай", "секс", "фап", "голые", "обнажен", "nude", "porn", "hentai", "фетиш"}
 
 // DiscoveryCandidate — кандидат на проверку.
 type DiscoveryCandidate struct {
@@ -529,6 +531,9 @@ func DvachTagMatches(tag string, topicWords []string) bool {
 func TopicIsAdult(topic string) bool { return topicIsAdultIn(nil, topic) }
 
 func topicIsAdultIn(a *App, topic string) bool {
+	if adultAgeMarker.MatchString(topic) || restrictedIntentName(topic) {
+		return true
+	}
 	parts := []string{topic}
 	if a != nil {
 		if e := a.TopicLookup(topic); e != nil {

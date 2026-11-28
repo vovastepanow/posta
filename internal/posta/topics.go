@@ -218,20 +218,12 @@ func mergeFormat(base TopicFormat, f *TopicFormat) TopicFormat {
 }
 
 // treeFormat — формат ветки или листа дерева по ключу.
+// Only historical comparison tests install this callback.
+var legacyTreeFormat func(string) *TopicFormat
+
 func treeFormat(key string) *TopicFormat {
-	if key == "" {
-		return nil
-	}
-	for _, b := range TopicTree {
-		if b.Key == key {
-			f := b.Format
-			return &f
-		}
-		for _, c := range b.Children {
-			if c.Key == key {
-				return c.Format
-			}
-		}
+	if legacyTreeFormat != nil {
+		return legacyTreeFormat(key)
 	}
 	return nil
 }
@@ -448,6 +440,9 @@ func (a *App) TopicByID(id string) *Topic { return a.topicIdx().byID[id] }
 
 // TopicLookup — тема по названию или синониму, иначе nil.
 func (a *App) TopicLookup(text string) *Topic {
+	if a == nil || a.catalog == nil {
+		return nil
+	}
 	if exact := a.exactSearchProfile(text); exact != nil || a.openProfilesEnabled() {
 		return exact
 	}
@@ -737,6 +732,12 @@ func (u *U) TopicPublic(e *Topic, d *SourceDB) jx.M {
 // TopicIsNSFW — тема 18+ или «Жесть»: её флаг или флаг её общей темы.
 func (a *App) TopicIsNSFW(text string) bool {
 	for _, part := range TopicParts(text) {
+		if restrictedIntentName(part) {
+			return true
+		}
+		if a == nil || a.catalog == nil {
+			continue
+		}
 		e := a.TopicLookup(part)
 		if e == nil && a.catalog != nil {
 			e = a.topicIdx().byNorm[TopicNorm(part)]
@@ -1211,33 +1212,11 @@ type TagInfo struct {
 	NSFW  bool   `json:"nsfw"`
 }
 
-var tagCatalog = func() (keys []string, m map[string]TagInfo) {
-	m = map[string]TagInfo{}
-	for _, b := range TopicTree {
-		branchPath := b.Title
-		if b.Parent != "" {
-			for _, parent := range TopicTree {
-				if parent.Key == b.Parent {
-					branchPath = parent.Title + " › " + b.Title
-					break
-				}
-			}
-		}
-		keys = append(keys, b.Key)
-		m[b.Key] = TagInfo{Title: b.Title, Path: branchPath, NSFW: b.NSFW}
-		for _, c := range b.Children {
-			ns := b.NSFW
-			if c.NSFW != nil {
-				ns = *c.NSFW
-			}
-			keys = append(keys, c.Key)
-			m[c.Key] = TagInfo{Title: c.Title, Path: branchPath + " › " + c.Title, NSFW: ns}
-		}
-	}
-	return
-}
-
-var tagKeys, tagInfo = tagCatalog()
+// Empty in production. Historical comparison tests initialize these fixtures.
+var tagKeys []string
+var tagInfo = map[string]TagInfo{}
+var legacyTagAliases map[string]string
+var legacyTagPromptList string
 
 // ContentTagCatalog — [ключ темы → название, путь, 18+] в порядке дерева. Ключи веток — «общая тема ветки».
 func (a *App) ContentTagCatalog() map[string]TagInfo {
@@ -1252,33 +1231,14 @@ func (a *App) ContentTagCatalog() map[string]TagInfo {
 }
 
 // ContentTagsPromptList — список меток для промпта: строка на ветку. Неизменен — начало промпта остаётся в кэше.
-func ContentTagsPromptList() string {
-	var lines []string
-	for _, b := range TopicTree {
-		var leaves []string
-		for _, c := range b.Children {
-			leaves = append(leaves, strings.TrimPrefix(c.Key, b.Key+".")+" "+c.Title)
-		}
-		branch := b.Title
-		if b.Parent != "" {
-			for _, p := range TopicTree {
-				if p.Key == b.Parent {
-					branch = p.Title + " › " + b.Title
-					break
-				}
-			}
-		}
-		lines = append(lines, b.Key+" ("+branch+"): "+strings.Join(leaves, "; "))
-	}
-	return strings.Join(lines, "\n")
-}
+func ContentTagsPromptList() string { return legacyTagPromptList }
 
 // MigrateTagKey — старый ключ метки → новый ("" — метки больше нет).
 func MigrateTagKey(k string) string {
 	if _, ok := tagInfo[k]; ok {
 		return k
 	}
-	if nk, ok := LegacyTagKeys[k]; ok {
+	if nk, ok := legacyTagAliases[k]; ok {
 		return nk
 	}
 	return ""

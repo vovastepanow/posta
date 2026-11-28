@@ -13,7 +13,7 @@ import (
 	"posta/internal/llm"
 )
 
-// Хэштеги поста: рубрика (тема записи) → имя (entity) → формат. Словарь строится из TopicTree.
+// Хэштеги поста: имя (entity) и формат; ручные рубрики канала отдельно.
 
 const HashtagMaxLen = 16
 const hashtagCandidatesMax = 500
@@ -35,6 +35,9 @@ var (
 	dictOnce sync.Once
 	dict     *hashtagDict
 )
+
+// Only historical comparison tests populate the retired rubric dictionary.
+var legacyHashtagSeed func(func(string, string, []string, []string))
 
 var hashtagSpaceRe = regexp.MustCompile(`[\s\-]+`)
 
@@ -67,23 +70,8 @@ func hashtagDictionary() *hashtagDict {
 				}
 			}
 		}
-		for _, b := range TopicTree {
-			add(b.Rubric, "rubric", []string{b.Key}, nil)
-			for _, c := range b.Children {
-				add(c.Rubric, "rubric", []string{c.Key}, c.Synonyms)
-			}
-		}
-		for _, b := range TopicTree {
-			for _, c := range b.Children {
-				for _, ent := range c.Entities {
-					tag := strings.ReplaceAll(HashtagNorm(ent), "_", "")
-					if HashtagValid(tag) {
-						if _, ok := d.tags[tag]; !ok {
-							add(tag, "entity", []string{c.Key}, nil)
-						}
-					}
-				}
-			}
+		if legacyHashtagSeed != nil {
+			legacyHashtagSeed(add)
 		}
 		for _, f := range FormatHashtags {
 			add(f.Tag, "format", []string{"*"}, f.Synonyms)
