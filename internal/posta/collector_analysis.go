@@ -352,7 +352,7 @@ func analysisRecord(a, item jx.M, topic, defFormat string) jx.M {
 
 // analyzeTextCandidate — пост без картинки: оценка текста, те же проверки, запись без картинки.
 func (u *U) analyzeTextCandidate(item jx.M, topic string) bool {
-	if u.openProfilesEnabled() && PostItemHasMedia(item) {
+	if u.openProfilesEnabled() && (PostItemHasMedia(item) || !postMediaInventoryComplete(item)) {
 		u.Log("-> Медиа без полного представления отложено, оценка одной подписи недостаточна.")
 		return false
 	}
@@ -411,6 +411,10 @@ func (u *U) analyzeTextCandidate(item jx.M, topic string) bool {
 
 // analyzeCandidate — полный анализ (видео — раскадровкой), порог, кэш медиа и запись в пул.
 func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) bool {
+	if u.openProfilesEnabled() && !postMediaInventoryComplete(item) {
+		u.Log("-> Неполные или неподдерживаемые вложения; запись отложена без оценки.")
+		return false
+	}
 	if jx.Str(item, "image") == "" {
 		return u.analyzeTextCandidate(item, topic)
 	}

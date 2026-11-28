@@ -437,10 +437,12 @@ func galleryHasMedia(item jx.M, videoOnly bool) bool {
 }
 
 func PostItemHasMedia(item jx.M) bool {
-	if len(jx.Maps(item, "source_attachments")) > 0 {
+	if len(jx.Maps(item, "source_attachments")) > 0 || jx.Bool(item, "attachment_inventory_incomplete") ||
+		jx.Int(item, "expected_video_count") > 0 || postHasStandaloneAudio(item) {
 		return true
 	}
-	if strings.TrimSpace(jx.Str(item, "image")) != "" || strings.TrimSpace(jx.Str(item, "video")) != "" || jx.Str(item, "video_via") != "" {
+	if strings.TrimSpace(jx.Str(item, "image")) != "" || strings.TrimSpace(jx.Str(item, "video")) != "" || jx.Str(item, "video_via") != "" ||
+		jx.Str(item, "image_local") != "" || jx.Str(item, "video_local") != "" {
 		return true
 	}
 	for _, s := range jx.Strs(item, "images") {

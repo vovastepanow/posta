@@ -217,8 +217,12 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			post = textArticle
 			entry["representation"] = "article_text_without_unverified_media"
 		}
-		if u.openProfilesEnabled() && (len(ContentGallery(post)) > 1 || jx.Bool(post, "media_incomplete") || jx.Bool(post, "text_incomplete")) {
+		if u.openProfilesEnabled() && !postMediaInventoryComplete(post) {
 			entry["outcome"] = "complete_media_deferred"
+			continue
+		}
+		if album, _ := completePostAlbum(post); len(album) > 1 {
+			entry["outcome"] = "complete_album_deferred"
 			continue
 		}
 		if PostItemHasVideo(post) {
@@ -251,6 +255,10 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			if err := a.assessAutopilotImagePost(ctx, job, source, post); err != nil {
 				return err
 			}
+			continue
+		}
+		if PostItemHasMedia(post) {
+			entry["outcome"] = "unsupported_or_unavailable_media"
 			continue
 		}
 		text := AnalysisText(post)

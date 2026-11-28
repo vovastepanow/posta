@@ -71,7 +71,7 @@ func (a *App) storePublicPosts(ctx context.Context, platform, sourceKey string, 
 }
 
 func publicClassificationInput(post jx.M) (caption, image string, ok bool) {
-	if sourceReviewSensitive(post) || jx.Bool(post, "text_incomplete") || jx.Bool(post, "media_incomplete") || jx.Bool(post, "video_unavailable") {
+	if sourceReviewSensitive(post) || !postMediaInventoryComplete(post) {
 		return "", "", false
 	}
 	caption = strings.TrimSpace(PostCaptionForAI(post))
@@ -129,7 +129,7 @@ func (u *U) classifyPublicItem(item jx.M, caption, imageURL string) ([]string, b
 	if sourceReviewSensitive(item) || u.publicContentExcluded(item) {
 		return nil, true
 	}
-	if jx.Bool(item, "media_incomplete") || jx.Bool(item, "text_incomplete") || jx.Bool(item, "video_unavailable") {
+	if !postMediaInventoryComplete(item) {
 		u.classificationReason = "incomplete_source_post"
 		return nil, false
 	}

@@ -193,7 +193,7 @@ func publicEvidenceComplete(item jx.M) bool {
 	return !jx.Bool(item, "source_sensitive") && !jx.Bool(item, "nsfw") &&
 		len(jx.ToStrs(item["safety"])) == 0 &&
 		!jx.Bool(item, "attachment_recovered") && jx.Str(item, "fetched_via") != "telegram_mtproto" &&
-		!jx.Bool(item, "text_incomplete") && !jx.Bool(item, "media_incomplete") && !jx.Bool(item, "video_unavailable")
+		postMediaInventoryComplete(item)
 }
 
 func publicEvidenceMatches(item, stored jx.M) bool {

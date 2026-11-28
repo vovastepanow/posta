@@ -81,7 +81,7 @@ func (a *App) saveAutopilotContentResult(ctx context.Context, job *autopilotJob,
 		return nil
 	}
 	posted := jx.Int(post, "posted_at")
-	if !autopilotPublicPostURL(jx.Str(post, "url"), false) || posted <= 0 || posted > time.Now().Unix()+300 || IsPostOutdated(posted, 0, config.ContentMaxAgeDays) || sourceReviewSensitive(post) || jx.Bool(post, "media_incomplete") || jx.Bool(post, "text_incomplete") || jx.Bool(post, "video_unavailable") || jx.Bool(analysis, "tags_classification_pending") {
+	if !autopilotPublicPostURL(jx.Str(post, "url"), false) || posted <= 0 || posted > time.Now().Unix()+300 || IsPostOutdated(posted, 0, config.ContentMaxAgeDays) || sourceReviewSensitive(post) || !postMediaInventoryComplete(post) || jx.Bool(analysis, "tags_classification_pending") {
 		return nil
 	}
 	if ad, ok := analysis["advertising"].(bool); !ok || ad || PostIsAdvertisement(post) {
