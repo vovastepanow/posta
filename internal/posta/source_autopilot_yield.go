@@ -34,7 +34,7 @@ func autopilotYieldEvidenceWindow(ctx context.Context, q db.Querier, scope, key,
 		AND new_state='probation' AND at < $5 AND at >= `+autopilotFullRecheckEpochSQL+`
 	), latest AS (
 		SELECT DISTINCT ON (post_hash) post_hash,content_hash,published_at,observed_at,eligible
-		FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND observed_at < $5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`
+		FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND policy_version=$6 AND observed_at < $5 AND observed_at >= `+autopilotFullRecheckEpochSQL+`
 		ORDER BY post_hash,policy_version DESC
 	), recent AS (
 		SELECT * FROM latest WHERE published_at >= $4 AND published_at < $5
@@ -46,7 +46,7 @@ func autopilotYieldEvidenceWindow(ctx context.Context, q db.Querier, scope, key,
 				AND (prior.published_at<=trial.started OR prior.observed_at<trial.started))),
 		(SELECT count(*) FROM source_autopilot_collection_passes WHERE scope=$1 AND topic_key=$2 AND source_id=$3
 			AND trial.started>0 AND fetched_at>=GREATEST(trial.started,$4) AND fetched_at<$5),trial.started
-	FROM trial`, scope, key, source, since.Unix(), until.Unix()).Scan(&e.UsefulUnique, &e.LiveUnique, &e.TrialPasses, &e.TrialStartedAt)
+	FROM trial`, scope, key, source, since.Unix(), until.Unix(), TopicProfileVersion).Scan(&e.UsefulUnique, &e.LiveUnique, &e.TrialPasses, &e.TrialStartedAt)
 	return e, err
 }
 

@@ -125,10 +125,10 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_query_sources(scope,topic_key,query,source_id,discovered_at) VALUES($1,$2,'вариант альфа','rss:test',1)`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,policy_version,first_seen_at) VALUES($1,$2,'rss:test','active',1,1)`, scope, key); err != nil {
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,policy_version,first_seen_at) VALUES($1,$2,'rss:test','active',$3,1)`, scope, key, TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:test','post','content',1,$3,$3,true,true,false)`, scope, key, time.Now().Unix()); err != nil {
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:test','post','content',$4,$3,$3,true,true,false)`, scope, key, time.Now().Unix(), TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
 	observed, err := a.autopilotObservedContent(ctx, job)
@@ -157,7 +157,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_sources SET state='active' WHERE scope=$1 AND topic_key=$2 AND source_id='rss:test'`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:clone','clone','content',1,$3,$3,true,true,false)`, scope, key, time.Now().Unix()); err != nil {
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:clone','clone','content',$4,$3,$3,true,true,false)`, scope, key, time.Now().Unix(), TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
 	query, err = a.autopilotChooseQuery(ctx, job)
@@ -181,13 +181,13 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	}
 	// A legacy preliminary rejection without explicit off-topic evidence
 	// is unknown, not a negative training example.
-	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,reason,policy_version,first_seen_at) VALUES($1,$2,'rss:beta','active','observed_useful',1,1),($1,$2,'rss:negative','rejected','preliminary_topic_mismatch',1,1)`, scope, key); err != nil {
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,reason,policy_version,first_seen_at) VALUES($1,$2,'rss:beta','active','observed_useful',$3,1),($1,$2,'rss:negative','rejected','preliminary_topic_mismatch',$3,1)`, scope, key, TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_query_sources(scope,topic_key,query,source_id,discovered_at) VALUES($1,$2,'вариант бета','rss:beta',1),($1,$2,'вариант альфа','rss:negative',1)`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:beta','beta-post','beta-content',1,$3,$3,true,true,false)`, scope, key, stamp); err != nil {
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:beta','beta-post','beta-content',$4,$3,$3,true,true,false)`, scope, key, stamp, TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
 	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
@@ -205,7 +205,10 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	}
 	// A superseded positive assessment cannot reward the old query or
 	// claim that the source is still capable of supplying useful posts.
-	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:test','post','content',2,$3,$3,false,false,false)`, scope, key, stamp); err != nil {
+	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_post_evidence SET policy_version=$3 WHERE scope=$1 AND topic_key=$2 AND source_id='rss:test'`, scope, key, TopicProfileVersion-1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:test','post','content',$4,$3,$3,false,false,false)`, scope, key, stamp, TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
 	observed, err = a.autopilotObservedContent(ctx, job)

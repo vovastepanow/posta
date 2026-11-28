@@ -70,6 +70,9 @@ func TestAutopilotEvidenceDedupPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES('test-evidence','topic','source-a','old-only','legacy',$1,$2,$2,true,true,false)`, TopicProfileVersion-1, at.Unix()); err != nil {
+		t.Fatal(err)
+	}
 	s, err := autopilotEvidenceWindow(ctx, d.Pool, "test-evidence", "topic", "source-a", at.Add(-24*time.Hour), at.Add(time.Second))
 	if err != nil || s.Evaluated != 3 || s.Relevant != 2 || s.Eligible != 2 || s.Advertising != 1 || s.Duplicates != 1 || s.FreshUnique != 1 || s.CuratedUnique != 1 || s.SuccessfulPasses != 2 {
 		t.Fatalf("stats=%+v err=%v", s, err)

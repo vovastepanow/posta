@@ -93,7 +93,7 @@ func (a *App) autopilotChooseQuery(ctx context.Context, job *autopilotJob) (stri
 	if a.DB != nil {
 		rows, err := a.DB.Pool.Query(ctx, `WITH latest AS (
 			SELECT DISTINCT ON (source_id,post_hash) source_id,post_hash,content_hash,published_at,eligible
-			FROM source_autopilot_post_evidence e WHERE scope=$1 AND topic_key=$2
+			FROM source_autopilot_post_evidence e WHERE scope=$1 AND topic_key=$2 AND policy_version=$4
 			AND e.observed_at >= COALESCE((SELECT (s.evidence->>'full_recheck_at')::bigint
 				FROM source_autopilot_sources s WHERE s.scope=e.scope AND s.topic_key=e.topic_key AND s.source_id=e.source_id),0)
 			ORDER BY source_id,post_hash,policy_version DESC
@@ -103,14 +103,14 @@ func (a *App) autopilotChooseQuery(ctx context.Context, job *autopilotJob) (stri
 				(SELECT 1 FROM recent other WHERE other.content_hash=e.content_hash AND other.source_id<>e.source_id)) AS useful,
 			count(DISTINCT s.source_id) FILTER (WHERE s.state IN ('probation','active') AND e.eligible AND e.content_hash<>'' AND NOT EXISTS
 				(SELECT 1 FROM recent other WHERE other.content_hash=e.content_hash AND other.source_id<>e.source_id)) AS useful_sources,
-			count(DISTINCT s.source_id) FILTER (WHERE s.state='rejected' AND
+			count(DISTINCT s.source_id) FILTER (WHERE s.state='rejected' AND s.policy_version=$4 AND
 				(s.reason IN ('observed_ad_or_duplicates','yield_ad_or_self_repeats','yield_no_useful_posts','observed_irrelevant','observed_low_yield') OR
 				(s.reason='preliminary_topic_mismatch' AND s.evidence @> '{"preliminary_off_topic_confirmed":true}'::jsonb))) AS observed_bad
 			FROM source_autopilot_query_sources q
 			JOIN source_autopilot_sources s ON s.scope=q.scope AND s.topic_key=q.topic_key AND s.source_id=q.source_id
 			LEFT JOIN recent e ON e.source_id=q.source_id
 			WHERE q.scope=$1 AND q.topic_key=$2 GROUP BY q.query`,
-			job.Scope, job.TopicKey, time.Now().Add(-30*24*time.Hour).Unix())
+			job.Scope, job.TopicKey, time.Now().Add(-30*24*time.Hour).Unix(), TopicProfileVersion)
 		if err != nil {
 			return "", err
 		}

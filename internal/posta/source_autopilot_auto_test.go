@@ -274,7 +274,7 @@ func TestAutopilotIntervalUsesPersonalObservedYieldPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,policy_version,first_seen_at) VALUES('public',$1,$2,'active',1,$3)`, key, source, at); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) SELECT 'public',$1,$2,i::text,'content-'||i::text,1,$3,$3,true,true,false FROM generate_series(1,14) i`, key, source, at); err != nil {
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) SELECT 'public',$1,$2,i::text,'content-'||i::text,$4,$3,$3,true,true,false FROM generate_series(1,14) i`, key, source, at, TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_collection_passes(scope,topic_key,source_id,slot,fetched_at,fetched_count) VALUES('public',$1,$2,1,$3,1),('public',$1,$2,2,$4,1)`, key, source, at, at-86400); err != nil {

@@ -28,8 +28,7 @@ func recordAutopilotPostEvidence(ctx context.Context, database *db.DB, job *auto
 		_, err := tx.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising)
 			VALUES($1,$2,$3,$4,$5,$6,
 			COALESCE((SELECT min(published_at) FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4),$7),
-			CASE WHEN `+autopilotFullRecheckEpochSQL+`>0 THEN $8 ELSE
-			COALESCE((SELECT min(observed_at) FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4),$8) END,$9,$10,$11)
+			$8,$9,$10,$11)
 			ON CONFLICT(scope,topic_key,source_id,post_hash,policy_version) DO UPDATE SET
 			content_hash=EXCLUDED.content_hash,observed_at=EXCLUDED.observed_at,relevant=EXCLUDED.relevant,
 			eligible=EXCLUDED.eligible,advertising=EXCLUDED.advertising
@@ -53,7 +52,7 @@ func autopilotEvidenceWindow(ctx context.Context, q db.Querier, scope, topicKey,
 	}
 	err := q.QueryRow(ctx, `WITH latest AS (
 		SELECT DISTINCT ON (source_id,post_hash) source_id,post_hash,content_hash,published_at,relevant,eligible,advertising
-		FROM source_autopilot_post_evidence e WHERE scope=$1 AND topic_key=$2
+		FROM source_autopilot_post_evidence e WHERE scope=$1 AND topic_key=$2 AND policy_version=$6
 		AND e.observed_at >= COALESCE((SELECT (s.evidence->>'full_recheck_at')::bigint
 			FROM source_autopilot_sources s WHERE s.scope=e.scope AND s.topic_key=e.topic_key AND s.source_id=e.source_id),0)
 		ORDER BY source_id,post_hash,policy_version DESC
@@ -70,7 +69,7 @@ func autopilotEvidenceWindow(ctx context.Context, q db.Querier, scope, topicKey,
 	-- Preserve its value as curation, not falsely as original authorship.
 	count(DISTINCT content_hash) FILTER(WHERE eligible AND relevant AND NOT advertising AND content_hash<>'' AND content_hash IN (SELECT content_hash FROM shared)),
 	(SELECT count(*) FROM source_autopilot_collection_passes WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND fetched_at >= GREATEST($4,`+autopilotFullRecheckEpochSQL+`) AND fetched_at < $5)
-	FROM windowed WHERE source_id=$3`, scope, topicKey, source, since.Unix(), until.Unix()).
+	FROM windowed WHERE source_id=$3`, scope, topicKey, source, since.Unix(), until.Unix(), TopicProfileVersion).
 		Scan(&s.Evaluated, &s.Relevant, &s.Eligible, &s.Advertising, &s.Duplicates, &s.SameSourceDuplicates, &s.FreshUnique, &s.CuratedUnique, &s.SuccessfulPasses)
 	return s, err
 }

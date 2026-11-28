@@ -94,13 +94,14 @@ func TestAutopilotYieldEvidencePostgres(t *testing.T) {
 		VALUES ('public',$1,$2,'candidate','probation','trial',1,$3),
 		('public',$1,$2,'probation','cooldown','fetch',1,$4),('public',$1,$2,'cooldown','probation','resume',1,$5)`, key, source, trial, live, live+1)
 	exec(`INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising)
-		VALUES ('public',$1,$2,'a','archive',1,$3,$4,true,true,false),
-		('public',$1,$2,'b','live',1,$5,$5,true,true,false),
-		('public',$1,$2,'c','live',1,$5,$5,true,true,false),
-		('public',$1,$2,'recycled','archive',1,$5,$5,true,true,false),
-		('public',$1,$2,'d','obsolete',1,$5,$5,true,true,false),
-		('public',$1,$2,'d','obsolete',2,$5,$5,false,false,false),
-		('public:shadow',$1,$2,'e','shadow',2,$5,$5,true,true,false)`, key, source, old, trial, live)
+		VALUES ('public',$1,$2,'a','archive',$6,$3,$4,true,true,false),
+		('public',$1,$2,'b','live',$6,$5,$5,true,true,false),
+		('public',$1,$2,'c','live',$6,$5,$5,true,true,false),
+		('public',$1,$2,'recycled','archive',$6,$5,$5,true,true,false),
+		('public',$1,$2,'d','obsolete',$6-1,$5,$5,true,true,false),
+		('public',$1,$2,'d','obsolete',$6,$5,$5,false,false,false),
+		('public:shadow',$1,$2,'e','shadow',$6,$5,$5,true,true,false),
+		('public',$1,$2,'old-only','legacy',$6-1,$5,$5,true,true,false)`, key, source, old, trial, live, TopicProfileVersion)
 	exec(`INSERT INTO source_autopilot_collection_passes(scope,topic_key,source_id,slot,fetched_at,fetched_count)
 		VALUES ('public',$1,$2,1,$3,4),('public',$1,$2,2,$4,4),('public',$1,$2,3,$5,4)`, key, source, old, trial, live)
 	y, err := autopilotYieldEvidenceWindow(ctx, tx, "public", key, source, at.Add(-30*24*time.Hour), at.Add(time.Second))
