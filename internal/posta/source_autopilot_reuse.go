@@ -2,6 +2,7 @@ package posta
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
@@ -68,11 +69,10 @@ func (a *App) rememberAutopilotListing(source string, res FetchResultURL, count 
 	a.autopilotListings.Set(source, res, autopilotListingTTL)
 }
 
-// Public classifications are discovery hints, not proof of quality or
-// permission to deliver a post. Only independently collected public records
-// may nominate a source; personal histories and pools are never consulted.
+// Search the shared content index for any literal profile. Search matches
+// are discovery hints, not permission to deliver or approve a source.
 func (a *App) autopilotNominateIndexedSources(ctx context.Context, job *autopilotJob, limit int) error {
-	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || limit <= 0 {
+	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || limit <= 0 || a.TopicIsRestricted(job.Topic) {
 		return nil
 	}
 	var pending int
@@ -84,48 +84,17 @@ func (a *App) autopilotNominateIndexedSources(ctx context.Context, job *autopilo
 	if limit <= 0 {
 		return nil
 	}
-	topic := a.TopicLookup(job.Topic)
-	if topic == nil || topic.Key == "" {
-		return nil
+	known, err := a.autopilotKnownSearchSources(ctx, job)
+	if err != nil {
+		return err
+	}
+	u := a.User(ctx, "", nil)
+	by := u.searchPublicInventory(job.Topic, func(source string) bool { return !known[source] })
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	at := time.Now()
-	// Limit both the index scan and new candidates per cycle. The demand
-	// queue retains prior topic decisions and does not reopen a rejection.
-	rows, err := a.DB.Pool.Query(ctx, `WITH recent AS (
-		SELECT p.source_key,p.post_key,p.last_seen
-		FROM public_post_topics t JOIN public_posts p USING(source_key,post_key)
-		WHERE t.topic_key=$1 AND p.last_seen >= $4
-			AND NOT (p.data @> '{"text_incomplete":true}' OR p.data @> '{"media_incomplete":true}' OR p.data @> '{"source_sensitive":true}' OR p.data @> '{"nsfw":true}' OR p.data @> '{"video_unavailable":true}')
-			AND COALESCE(p.data->'safety', '[]'::jsonb) IN ('[]'::jsonb, 'null'::jsonb)
-			AND NOT (p.data @> '{"attachment_recovered":true}' OR p.data @> '{"fetched_via":"telegram_mtproto"}')
-			AND NOT EXISTS (SELECT 1 FROM source_autopilot_sources s WHERE s.scope=$2 AND s.topic_key=$3 AND s.source_id=p.source_key)
-			AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope=$2 AND o.topic_key=$3 AND o.owner_id='' AND o.source_id=p.source_key AND o.decision='excluded')
-		ORDER BY p.last_seen DESC LIMIT 500
-	) SELECT source_key,count(*) FROM recent GROUP BY source_key HAVING count(*)>=2
-		ORDER BY count(*) DESC,max(last_seen) DESC,source_key LIMIT $5`,
-		topic.Key, job.Scope, job.TopicKey, at.Add(-7*24*time.Hour).Unix(), min(32, limit*4))
-	if err != nil {
-		return err
-	}
-	type nomination struct {
-		source string
-		posts  int
-	}
-	var candidates []nomination
-	for rows.Next() {
-		var n nomination
-		if err := rows.Scan(&n.source, &n.posts); err != nil {
-			rows.Close()
-			return err
-		}
-		candidates = append(candidates, n)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	for _, n := range candidates {
+	for _, n := range indexedSourceNominations(by, job.Topic, known, at.Unix()) {
 		platform, _, _, ok := autopilotSourceParts(n.source)
 		if !ok {
 			continue
@@ -153,6 +122,65 @@ func (a *App) autopilotNominateIndexedSources(ctx context.Context, job *autopilo
 		}
 	}
 	return nil
+}
+
+type indexedSourceNomination struct {
+	source string
+	posts int
+	bestRank int
+}
+
+func indexedSourceNominations(by map[string][]jx.M, query string, known map[string]bool, at int64) []indexedSourceNomination {
+	counts := map[string]indexedSourceNomination{}
+	seen := map[string]bool{}
+	for _, platform := range sortedKeys(by) {
+		for _, post := range by[platform] {
+			date := jx.Int(post, "posted_at")
+			rank := inventoryRank(post, query)
+			if rank == 0 || date <= 0 || date > at+300 || IsPostOutdated(date, at, 7) ||
+				sourceReviewSensitive(post) || jx.Bool(post, "text_incomplete") || jx.Bool(post, "media_incomplete") ||
+				jx.Bool(post, "video_unavailable") || jx.Bool(post, "advertising") || PostIsAdvertisement(post) || PostSearchIsAd(post) ||
+				!autopilotPublicPostURL(jx.Str(post, "url"), false) {
+				continue
+			}
+			author := PostSearchAuthor(post)
+			if author == nil {
+				continue
+			}
+			source, ok := autopilotCandidateID(*author)
+			if !ok || known[source] || !autopilotPostMatchesSource(source, post) {
+				continue
+			}
+			key := CandidatePostKey(post)
+			if key == "" || seen[source+"\x00"+key] {
+				continue
+			}
+			seen[source+"\x00"+key] = true
+			n := counts[source]
+			n.source = source
+			n.posts++
+			if n.bestRank == 0 || rank < n.bestRank {
+				n.bestRank = rank
+			}
+			counts[source] = n
+		}
+	}
+	out := make([]indexedSourceNomination, 0, len(counts))
+	for _, n := range counts {
+		if n.posts >= 2 {
+			out = append(out, n)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].bestRank != out[j].bestRank {
+			return out[i].bestRank < out[j].bestRank
+		}
+		if out[i].posts != out[j].posts {
+			return out[i].posts > out[j].posts
+		}
+		return out[i].source < out[j].source
+	})
+	return out
 }
 
 // Repair identities that predate the unified registry in bounded batches.

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"posta/internal/db"
+	"posta/internal/jx"
 )
 
 func TestAutopilotSharedListingReusesOnlySuccessfulBoundedPublicRead(t *testing.T) {
@@ -81,5 +82,29 @@ func TestAutopilotRegistryIdentityPreservesVerdictsPostgres(t *testing.T) {
 	}
 	if status != "owner_no" || name != "Manual" || !verdictPreserved {
 		t.Fatal("rediscovery overwrote a saved verdict")
+	}
+}
+
+func TestIndexedSourceNominationUsesLiteralQueryAndDistinctPublicPosts(t *testing.T) {
+	at := time.Now().Unix()
+	query := "необычный свободный запрос"
+	post := func(channel, id string, rank int) jx.M {
+		return withInventoryRank(jx.M{"url":"https://t.me/"+channel+"/"+id, "posted_at":at, "text":"Публичный пост "+id}, query, rank)
+	}
+	first := post("first_channel", "1", 1)
+	second := post("first_channel", "2", 7)
+	private := post("private_channel", "2", 3)
+	private["source_sensitive"] = true
+	by := map[string][]jx.M{PlatformTelegram:{
+		first, first, second, post("second_channel","1",2), post("second_channel","2",4),
+		post("known_channel","1",5), post("known_channel","2",6),
+		post("private_channel","1",8), private,
+	}}
+	got := indexedSourceNominations(by,query,map[string]bool{"telegram:known_channel":true},at)
+	if len(got)!=2 || got[0].source!="telegram:first_channel" || got[0].posts!=2 || got[1].source!="telegram:second_channel" {
+		t.Fatalf("unexpected nominations: %#v",got)
+	}
+	if got:=indexedSourceNominations(by,"другой запрос",nil,at);len(got)!=0 {
+		t.Fatal("retrieval rank leaked across profiles")
 	}
 }
