@@ -80,12 +80,14 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		WHERE r.scope='public' AND r.topic_key=$1 AND r.policy_version=$2
 		AND r.published_at >= $3 AND s.state IN ('probation','active')
 		AND r.assessed_at >= COALESCE((s.evidence->>'full_recheck_at')::bigint,0)
+		AND `+autopilotCurrentContentRevisionSQL+`
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope='public'
 			AND o.owner_id='' AND o.topic_key=r.topic_key AND o.source_id=r.source_id AND o.decision='excluded')
 		UNION ALL
 		SELECT r.source_id,r.post,r.analysis,true,r.published_at
 		FROM source_autopilot_direct_results r WHERE r.scope='public' AND r.topic_key=$1
 		AND r.policy_version=$2 AND r.published_at >= $4 AND r.assessed_at >= $4
+		AND `+autopilotCurrentDirectRevisionSQL+`
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope='public'
 			AND o.owner_id='' AND o.topic_key=r.topic_key AND o.source_id=r.source_id AND o.decision='excluded')
 		ORDER BY published_at DESC LIMIT 3000`,job.TopicKey,TopicProfileVersion,at.Add(-time.Duration(config.ContentMaxAgeDays)*24*time.Hour).Unix(),at.Add(-autopilotDirectMaxAge).Unix())

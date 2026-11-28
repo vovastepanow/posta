@@ -181,7 +181,7 @@ WHERE posta_public_search_vector(p.data) @@ q.terms
 		WHERE r.scope='public' AND r.source_id=p.source_key
 		AND r.post_hash=encode(sha256(convert_to(p.post_key,'UTF8')),'hex')
 		AND r.policy_version=$2 AND r.published_at >= $3 AND r.assessed_at >= $3
-		AND posta_public_revision(p.data)=posta_public_revision(r.post || jsonb_build_object('source_key',r.source_id))
+		AND posta_autopilot_input_revision(p.data)=posta_autopilot_input_revision(r.post)
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
 			WHERE o.scope='public' AND o.owner_id='' AND o.topic_key=r.topic_key
 			AND o.source_id=r.source_id AND o.decision='excluded'))

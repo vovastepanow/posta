@@ -300,7 +300,7 @@ func (a *App) assessAutopilotAlbum(ctx context.Context, job *autopilotJob, sourc
 	if !autopilotSavedMediaReady(verified, analysis, a.MediaExisting) {
 		return nil
 	}
-	if err := a.saveAutopilotContentResult(ctx, job, source, verified, analysis); err != nil {
+	if err := a.saveAutopilotContentResult(ctx, job, source, verified, analysis, post); err != nil {
 		return err
 	}
 	return recordAutopilotPostEvidence(ctx, a.DB, job, source, e)

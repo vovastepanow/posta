@@ -189,7 +189,7 @@ func autopilotRotateMediaReview(posts []jx.M, pass int) []jx.M {
 // remains unknown unless both its storyboard and full classification succeed.
 func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob, source string, posts []jx.M) error {
 	u := a.User(ctx, "", nil)
-	var items []jx.M
+	var items, originals []jx.M
 	var texts []string
 	var deferredStreamError error
 	imageAttempts := 0
@@ -205,6 +205,7 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 	}
 	for _, post := range autopilotRotateMediaReview(posts, max(0, passes-1)) {
 		entry := autopilotPostAuditEntry(ctx, post)
+		original := post
 		if !autopilotPublicPostURL(jx.Str(post, "url"), false) {
 			entry["outcome"] = "unsafe_or_missing_post_url"
 			continue
@@ -322,6 +323,7 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 		entry["outcome"] = "text_model_pending"
 		entry["sent_text_runes"] = len([]rune(textAnalysisRecord(text)))
 		items = append(items, post)
+		originals = append(originals, original)
 		texts = append(texts, text)
 	}
 	if len(items) == 0 {
@@ -357,7 +359,7 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 		}
 		e := autopilotPostEvidence{PostHash: repeatDigest(CandidatePostKey(post)), ContentHash: fingerprint, PublishedAt: jx.Int(post, "posted_at"), ObservedAt: time.Now().Unix(), Relevant: relevant, Eligible: eligible, Advertising: ad || PostIsAdvertisement(post)}
 		if eligible {
-			if err := a.saveAutopilotContentResult(ctx, job, source, post, analysis); err != nil {
+			if err := a.saveAutopilotContentResult(ctx, job, source, post, analysis, originals[i]); err != nil {
 				return err
 			}
 		}
@@ -543,7 +545,7 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 		}
 		verifiedPost["image"], verifiedPost["image_local"] = poster, poster
 	}
-	if err := a.saveAutopilotContentResult(ctx, job, source, verifiedPost, analysis); err != nil {
+	if err := a.saveAutopilotContentResult(ctx, job, source, verifiedPost, analysis, post); err != nil {
 		return err
 	}
 	return recordAutopilotPostEvidence(ctx, a.DB, job, source, e)
@@ -627,7 +629,7 @@ func (a *App) assessAutopilotImagePost(ctx context.Context, job *autopilotJob, s
 		}
 		verifiedPost["image_local"] = local
 	}
-	if err := a.saveAutopilotContentResult(ctx, job, source, verifiedPost, analysis); err != nil {
+	if err := a.saveAutopilotContentResult(ctx, job, source, verifiedPost, analysis, post); err != nil {
 		return err
 	}
 	return recordAutopilotPostEvidence(ctx, a.DB, job, source, e)

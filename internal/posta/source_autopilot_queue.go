@@ -119,7 +119,7 @@ func autopilotEffectTx(ctx context.Context, database *db.DB, fn func(pgx.Tx) err
 				}
 				if guard.direct {
 					if !autopilotPostMatchesSource(guard.source, guard.post) ||
-						PostItemHasVideo(guard.post) || ContentImageKey(guard.post) != "" {
+						PostItemHasMedia(guard.post) {
 						return errAutopilotSourceOverride
 					}
 					var verified bool
@@ -150,6 +150,9 @@ func autopilotEffectTx(ctx context.Context, database *db.DB, fn func(pgx.Tx) err
 					if state != "probation" && state != "active" {
 						return errAutopilotSourceChanged
 					}
+				}
+				if err := autopilotDeliveryRevisionCurrent(ctx, tx, job, guard); err != nil {
+					return err
 				}
 				var globallyExcluded bool
 				if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_overrides WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND owner_id='' AND decision='excluded')`, job.Scope, job.TopicKey, guard.source).Scan(&globallyExcluded); err != nil {

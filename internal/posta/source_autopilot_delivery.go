@@ -73,7 +73,7 @@ func (a *App) cacheAutopilotMedia(ctx context.Context, job *autopilotJob, source
 	return local, err
 }
 
-func (a *App) saveAutopilotContentResult(ctx context.Context, job *autopilotJob, source string, post, analysis jx.M) error {
+func (a *App) saveAutopilotContentResult(ctx context.Context, job *autopilotJob, source string, post, analysis jx.M, original ...jx.M) error {
 	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind {
 		return nil
 	}
@@ -90,6 +90,13 @@ func (a *App) saveAutopilotContentResult(ctx context.Context, job *autopilotJob,
 	if a.ContentIsAdult(jx.Merge(post, jx.M{"tags": analysis["tags"]})) {
 		return nil
 	}
+	input := post
+	if len(original) > 0 {
+		input = original[0]
+	}
+	if sourceReviewSensitive(input) || !postMediaInventoryComplete(input) {
+		return nil
+	}
 	postJSON, analysisJSON := jx.Marshal(post), jx.Marshal(analysis)
 	if len(postJSON) > 100000 || len(analysisJSON) > 50000 {
 		return nil
@@ -101,14 +108,22 @@ func (a *App) saveAutopilotContentResult(ctx context.Context, job *autopilotJob,
 		if err := lockAutopilotSource(ctx, tx, job.Scope, job.TopicKey, source); err != nil {
 			return err
 		}
-		result, err := tx.Exec(ctx, `INSERT INTO source_autopilot_content_results(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version)
-			SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9 WHERE EXISTS(SELECT 1 FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND state IN ('probation','active'))
-			ON CONFLICT(scope,topic_key,source_id,post_hash) DO UPDATE SET post=EXCLUDED.post,analysis=EXCLUDED.analysis,assessed_at=EXCLUDED.assessed_at,policy_version=EXCLUDED.policy_version`,
-			job.Scope, job.TopicKey, source, repeatDigest(CandidatePostKey(post)), postJSON, analysisJSON, jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion)
-		if err != nil || result.RowsAffected() == 0 {
+		if err := storeAssessedPublicPost(ctx, tx, source, input); err != nil {
 			return err
 		}
-		return storeAssessedPublicPost(ctx, tx, source, post)
+		revision, err := autopilotInputRevision(ctx, tx, input)
+		if err != nil {
+			return err
+		}
+		current, err := autopilotPublicRevisionCurrent(ctx, tx, source, CandidatePostKey(input), revision, false)
+		if err != nil || !current {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO source_autopilot_content_results(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version,input_revision)
+			SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10 WHERE EXISTS(SELECT 1 FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND state IN ('probation','active'))
+			ON CONFLICT(scope,topic_key,source_id,post_hash) DO UPDATE SET post=EXCLUDED.post,analysis=EXCLUDED.analysis,assessed_at=EXCLUDED.assessed_at,policy_version=EXCLUDED.policy_version,input_revision=EXCLUDED.input_revision`,
+			job.Scope, job.TopicKey, source, repeatDigest(CandidatePostKey(post)), postJSON, analysisJSON, jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion, revision)
+		return err
 	})
 }
 
@@ -410,7 +425,7 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 				continue
 			}
 			count("pool_attempted", 1)
-			deliveryCtx := withAutopilotDelivery(u.Ctx, s.owner, source, s.topic, post, analysis)
+			deliveryCtx := withAutopilotDelivery(u.Ctx, s.owner, source, s.topic, verifiedPost, analysis)
 			if direct {
 				deliveryCtx = withAutopilotDirectDelivery(u.Ctx, s.owner, source, s.topic, verifiedPost, analysis)
 			}
