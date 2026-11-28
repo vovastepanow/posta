@@ -258,6 +258,20 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	if modelCalls != 1 {
 		t.Fatalf("already analyzed public post used model %d times", modelCalls)
 	}
+	// An accepted assessment must not deliver after a newer incomplete edit.
+	if err := a.deliverAutopilotDirectTopicContent(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range owners {
+		var stale int
+		if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM pool_items WHERE user_id=$1`, owner).Scan(&stale); err != nil || stale != 0 {
+			t.Fatalf("stale direct delivery: owner=%s count=%d err=%v", owner, stale, err)
+		}
+	}
+	// Restore the exact assessed public snapshot to exercise normal delivery.
+	if _, err := d.Pool.Exec(ctx, `UPDATE public_posts SET data=$3::jsonb WHERE source_key=$1 AND post_key=$2`, source, CandidatePostKey(post), indexed); err != nil {
+		t.Fatal(err)
+	}
 	var count int
 	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_direct_results WHERE topic_key=$1`, key).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("direct assessment missing: count=%d err=%v", count, err)
