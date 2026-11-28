@@ -144,3 +144,13 @@ func TestOpenEditorialVerdictRequiresExplicitMatchAndSafety(t *testing.T) {
 		t.Fatal("explicit negative/safety verdict discarded")
 	}
 }
+
+func TestVisibleSearchProfilesDoNotExposeOtherUserIntents(t *testing.T) {
+	keys := visibleSearchProfileKeys([]string{"C++", "C++ ? без рекламы"}, []autopilotDemandSettings{{Topic:"Linux"}})
+	for _, topic := range []string{"C++", "C++ ? без рекламы", "Linux", "Мемы"} {
+		if !keys[literalIntentKey(topic)] { t.Fatalf("missing allowed profile %q", topic) }
+	}
+	for _, topic := range []string{"C#", "C", "личный запрос другого пользователя"} {
+		if keys[literalIntentKey(topic)] { t.Fatalf("exposed unrelated profile %q", topic) }
+	}
+}

@@ -90,3 +90,50 @@ func (a *App) discoveryIntentProfile(query string) *Topic {
 func cleanOpenProfileQuery(query string) string {
 	return trimRunes(collapseSpaces(query), 60)
 }
+
+// Search profiles may be reused internally, but an arbitrary user's query
+// is not a public directory entry. Expose only starter queries, the current
+// user's settings and that user's explicit autopilot subscriptions.
+func visibleSearchProfileKeys(current []string, demands []autopilotDemandSettings) map[string]bool {
+	keys := map[string]bool{}
+	for _, topic := range publicWarmSeedQueries {
+		keys[literalIntentKey(topic)] = true
+	}
+	for _, topic := range current {
+		if key := literalIntentKey(topic); key != "" {
+			keys[key] = true
+		}
+	}
+	for _, demand := range demands {
+		if key := literalIntentKey(demand.Topic); key != "" {
+			keys[key] = true
+		}
+	}
+	return keys
+}
+
+func (u *U) VisibleSearchProfiles() []*Topic {
+	var demands []autopilotDemandSettings
+	if u.DB != nil && u.ID != "" {
+		// If the subscription store is unavailable, fail closed for those
+		// entries rather than returning every profile in the global registry.
+		demands, _ = listAutopilotDemands(u.Ctx, u.DB.Pool, u.ID)
+	}
+	keys := visibleSearchProfileKeys([]string{u.CurrentTopic(), u.CurrentTopic2(), u.SearchTopicKey()}, demands)
+	var out []*Topic
+	for _, profile := range u.TopicRegistry() {
+		if keys[literalIntentKey(profile.Title)] && (u.AdultAllowed() || !u.TopicIsRestricted(profile.Title)) {
+			out = append(out, profile)
+		}
+	}
+	return out
+}
+
+func (u *U) VisibleSearchProfileByID(id string) *Topic {
+	for _, profile := range u.VisibleSearchProfiles() {
+		if profile.ID == id {
+			return profile
+		}
+	}
+	return nil
+}

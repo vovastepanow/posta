@@ -23,7 +23,7 @@ func init() {
 	post("save_filters", saveFilters)
 	post("adult_allow", adultAllow)
 	post("topic_reprofile", func(c *Ctx) (any, error) {
-		e := c.U.TopicByID(c.Str("id"))
+		e := c.U.VisibleSearchProfileByID(c.Str("id"))
 		if e == nil {
 			return nil, fail(400, "Такой темы нет.")
 		}
@@ -49,7 +49,7 @@ func settings(c *Ctx) (any, error) {
 }
 
 func topicRecord(c *Ctx) (any, error) {
-	e := c.U.TopicByID(c.Q("id"))
+	e := c.U.VisibleSearchProfileByID(c.Q("id"))
 	if e == nil {
 		return nil, fail(404, "Такой темы нет.")
 	}
@@ -59,12 +59,9 @@ func topicRecord(c *Ctx) (any, error) {
 
 func topicsPublicList(u *posta.U) []jx.M {
 	d := u.Catalog()
-	adult := u.AdultAllowed()
 	var out []jx.M
-	for _, e := range u.TopicRegistry() {
-		if adult || !u.TopicIsRestricted(e.Title) {
-			out = append(out, u.TopicPublic(e, d))
-		}
+	for _, e := range u.VisibleSearchProfiles() {
+		out = append(out, u.TopicPublic(e, d))
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return jx.Str(out[i], "title") < jx.Str(out[j], "title")

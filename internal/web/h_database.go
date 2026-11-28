@@ -54,7 +54,7 @@ var dbOrder = []string{"topic_sources", "content_pool", "content_history", "sour
 
 func ownerDatabase(database string) bool {
 	switch database {
-	case "analysis_cache", "screened_cache", "kv", "source_verdicts", "sources_db":
+	case "analysis_cache", "screened_cache", "kv", "source_verdicts", "sources_db", "topics":
 		return true
 	}
 	return false
@@ -117,7 +117,7 @@ func databaseOpen(c *Ctx, database, coll string) (dbDef, []jx.M, error) {
 	if database == "topic_sources" {
 		topic := u.CurrentTopic()
 		if id := c.Q("topic"); id != "" {
-			e := u.TopicByID(id)
+			e := u.VisibleSearchProfileByID(id)
 			if e == nil || (!u.AdultAllowed() && u.TopicIsRestricted(e.Title)) {
 				return d, nil, fail(404, "Такой темы нет.")
 			}
@@ -206,7 +206,7 @@ func databaseRead(c *Ctx) (any, error) {
 		topic = c.U.SearchTopicKey()
 	} else if db == "topic_sources" {
 		topic = c.U.CurrentTopic()
-		if e := c.U.TopicByID(c.Q("topic")); e != nil {
+		if e := c.U.VisibleSearchProfileByID(c.Q("topic")); e != nil {
 			topic = e.Title
 		}
 	}

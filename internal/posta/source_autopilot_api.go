@@ -820,7 +820,7 @@ func (u *U) SourceAutopilotHistory(topic, mode string, before int64, limit int) 
 
 func (u *U) SourceAutopilotDemandSave(topic, mode string, rate, horizon float64) error {
 	topic = strings.TrimSpace(topic)
-	if len([]rune(topic)) > config.TopicMaxLength {
+	if len([]rune(topic)) > 2*config.TopicMaxLength+config.TopicQueryMaxLen+6 {
 		return Bad("Название темы слишком длинное.")
 	}
 	if mode != "off" && mode != "shadow" && mode != "auto" {
