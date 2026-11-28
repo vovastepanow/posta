@@ -189,9 +189,16 @@ func (u *U) writeAnalysisCache(entries map[string]jx.M) {
 // The global catalog is the only positive evidence that a post was collected
 // publicly. Private integrations and unverified search hits remain owner scoped.
 // Compare the normalized model inputs, ignoring poll counters and timestamps.
+func publicEvidenceComplete(item jx.M) bool {
+	return !jx.Bool(item, "source_sensitive") && !jx.Bool(item, "nsfw") &&
+		len(jx.ToStrs(item["safety"])) == 0 &&
+		!jx.Bool(item, "attachment_recovered") && jx.Str(item, "fetched_via") != "telegram_mtproto" &&
+		!jx.Bool(item, "text_incomplete") && !jx.Bool(item, "media_incomplete") && !jx.Bool(item, "video_unavailable")
+}
+
 func publicEvidenceMatches(item, stored jx.M) bool {
 	if item == nil || stored == nil || ContentSourceKey(item) != ContentSourceKey(stored) ||
-		jx.Bool(stored, "source_sensitive") || jx.Bool(stored, "nsfw") || len(jx.ToStrs(stored["safety"])) != 0 {
+		!publicEvidenceComplete(item) || !publicEvidenceComplete(stored) {
 		return false
 	}
 	key := CandidatePostKey(item)
@@ -203,7 +210,9 @@ func publicEvidenceMatches(item, stored jx.M) bool {
 		return false
 	}
 	if ContentImageKey(item) != ContentImageKey(stored) || jx.Str(item, "video") != jx.Str(stored, "video") ||
-		jx.Str(item, "video_page") != jx.Str(stored, "video_page") || jx.Str(item, "video_via") != jx.Str(stored, "video_via") {
+		jx.Str(item, "video_page") != jx.Str(stored, "video_page") || jx.Str(item, "video_via") != jx.Str(stored, "video_via") ||
+		jx.Str(item, "audio") != jx.Str(stored, "audio") ||
+		string(jx.Marshal(item["source_attachments"])) != string(jx.Marshal(stored["source_attachments"])) {
 		return false
 	}
 	return string(jx.Marshal(ContentGallery(item))) == string(jx.Marshal(ContentGallery(stored)))

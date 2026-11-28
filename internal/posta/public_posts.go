@@ -305,11 +305,7 @@ func mergePublicPosts(current, stored []jx.M) []jx.M {
 		if pos, exists := seen[key]; exists {
 			fresh := current[pos]
 			if jx.Str(post, "_inventory_rank_for") != "" &&
-				jx.Str(fresh, "text") == jx.Str(post, "text") &&
-				jx.Str(fresh, "title") == jx.Str(post, "title") &&
-				jx.Str(fresh, "image") == jx.Str(post, "image") &&
-				jx.Str(fresh, "video") == jx.Str(post, "video") &&
-				jx.Str(fresh, "audio") == jx.Str(post, "audio") {
+				publicEvidenceMatches(fresh, post) {
 				current[pos] = withInventoryRank(fresh, jx.Str(post, "_inventory_rank_for"), int(jx.Int(post, "_inventory_rank")))
 			}
 			continue

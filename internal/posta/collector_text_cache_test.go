@@ -129,9 +129,21 @@ func TestPublicEvidenceRequiresSamePostAndContent(t *testing.T) {
 		jx.Merge(item, jx.M{"source_key": "own:private"}),
 		jx.Merge(item, jx.M{"source_sensitive": true}),
 		jx.Merge(item, jx.M{"video": "https://example.org/1.mp4"}),
+		jx.Merge(item, jx.M{"audio": "https://example.org/1.mp3"}),
+		jx.Merge(item, jx.M{"video_page": "https://example.org/video/2"}),
+		jx.Merge(item, jx.M{"media_incomplete": true}),
+		jx.Merge(item, jx.M{"attachment_recovered": true}),
+		jx.Merge(item, jx.M{"source_attachments": []jx.M{{"kind":"photo","url":"https://example.org/2.jpg"}}}),
 	} {
 		if publicEvidenceMatches(item, stored) {
 			t.Fatal("non-identical or sensitive catalog entry authorized shared cache")
 		}
+	}
+}
+
+func TestIncompleteCurrentRevisionCannotAuthorizePublicEvidence(t *testing.T) {
+	item := jx.M{"source_key":"rss:https://example.org/feed","url":"https://example.org/1","text":"Public article","text_post":true}
+	if publicEvidenceMatches(jx.Merge(item,jx.M{"text_incomplete":true}),item) {
+		t.Fatal("partial current revision reused public evidence")
 	}
 }
