@@ -78,3 +78,9 @@ func (a *App) discoveryIntentProfile(query string) *Topic {
 	}
 	return &Topic{ID:e.ID, Title:e.Title, Profile:openProfileCriteria(e)}
 }
+
+// Model-generated alternatives are optional recall hints, not mandatory keywords.
+// Preserve technical punctuation, years and qualifications exactly as returned.
+func cleanOpenProfileQuery(query string) string {
+	return trimRunes(collapseSpaces(query), 60)
+}

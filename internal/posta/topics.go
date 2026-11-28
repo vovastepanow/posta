@@ -937,7 +937,7 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 	if u.TopicIsHumor(e.Title) {
 		humor = "Подходит законченная самостоятельная шутка с панчлайном, но не пустой шаблон или реакционная картинка."
 	}
-	if TopicNorm(e.Title) == TopicNorm(config.DefaultTopic) {
+	if !u.openProfilesEnabled() && TopicNorm(e.Title) == TopicNorm(config.DefaultTopic) {
 		humor += " Для видео нужна одна шутка, не компиляция."
 	}
 	profilePrompt := u.prompt("topic_profile", map[string]string{"topic": u.TopicPromptContext(e.Title), "format": formatHint, "humor": humor, "neighbors": neighbors})
@@ -969,8 +969,16 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 	queries := []string{}
 	seen := map[string]bool{}
 	addQ := func(q string) {
-		if q = DiscoveryCleanQuery(q); q != "" && !seen[TopicNorm(q)] {
-			seen[TopicNorm(q)] = true
+		key := ""
+		if u.openProfilesEnabled() {
+			q = cleanOpenProfileQuery(q)
+			key = literalIntentKey(q)
+		} else {
+			q = DiscoveryCleanQuery(q)
+			key = TopicNorm(q)
+		}
+		if q != "" && !seen[key] {
+			seen[key] = true
 			queries = append(queries, q)
 		}
 	}
@@ -978,10 +986,10 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 		addQ(q)
 	}
 	for _, q := range append(jx.Strs(a, "queries"), jx.Strs(a, "queries_en")...) {
-		if yearRe.MatchString(q) {
+		if !u.openProfilesEnabled() && yearRe.MatchString(q) {
 			continue
 		}
-		if len(kw) > 0 {
+		if !u.openProfilesEnabled() && len(kw) > 0 {
 			ok := false
 			for _, k := range kw {
 				if strings.Contains(strings.ToLower(q), k) {
@@ -996,7 +1004,7 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 		addQ(q)
 	}
 	if !strings.Contains(question, "?") {
-		question = "Подходит ли эта картинка под тему «" + e.Title + "»?"
+		question = "Соответствует ли эта публикация всем условиям запроса «" + e.Title + "»?"
 	}
 	var tg []string
 	for _, h := range jx.Strs(a, "telegram") {
@@ -1030,7 +1038,11 @@ func (u *U) TopicProfileEnsure(topic string) *TopicProfile {
 	}
 	if p != nil && p.Question != built.Question {
 		// вопрос сменился — прежние быстрые оценки темы не годятся
-		u.DB.Pool.Exec(u.Ctx, `DELETE FROM screened_cache WHERE lower(topic) = ANY($1)`, TopicNames(e))
+		if u.openProfilesEnabled() {
+			u.DB.Pool.Exec(u.Ctx, `DELETE FROM screened_cache WHERE lower(topic) = $1`, literalIntentKey(e.Title))
+		} else {
+			u.DB.Pool.Exec(u.Ctx, `DELETE FROM screened_cache WHERE lower(topic) = ANY($1)`, TopicNames(e))
+		}
 	}
 	c := *e
 	c.Profile = built

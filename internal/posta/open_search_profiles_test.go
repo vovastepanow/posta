@@ -90,3 +90,11 @@ func TestOpenPromptPreservesFullIntentAndExactCriteria(t *testing.T) {
 		t.Fatalf("prompt inherited or lost criteria: %q", got)
 	}
 }
+
+func TestOpenProfileQueryPreservesSpecificity(t *testing.T) {
+	for _, q := range []string{"C++23", "C# .NET", "Новости 2026 года без политики", `"The Sims" моды`, "SMM для стоматологических клиник без рекламы"} {
+		if got := cleanOpenProfileQuery("  "+q+"  "); got != q {
+			t.Fatalf("query %q lost specificity: %q", q, got)
+		}
+	}
+}
