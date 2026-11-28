@@ -660,7 +660,7 @@ func QueryTextHit(text, query string) bool {
 // TopicPromptContext — тема для промптов: название, что в неё входит, общая тема, другие названия, примеры.
 func (a *App) TopicPromptContext(topic string) string {
 	if a.openProfilesEnabled() {
-		return "«" + TopicBase(topic) + "»"
+		return "«" + NormalizeOpenQuery(topic) + "»"
 	}
 	if parts := TopicParts(topic); len(parts) > 1 {
 		var out []string
@@ -1061,7 +1061,7 @@ func (a *App) TopicProfileForPrompts(topic string) *TopicProfile {
 }
 
 func (a *App) TopicProfileHint(topic string) string {
-	if parts := TopicParts(topic); len(parts) > 1 {
+	if parts := TopicParts(topic); !a.openProfilesEnabled() && len(parts) > 1 {
 		var out string
 		for _, p := range parts {
 			out += a.TopicProfileHint(p)

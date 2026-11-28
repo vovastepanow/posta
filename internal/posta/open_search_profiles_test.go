@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"posta/internal/db"
 	"posta/internal/jx"
 )
 
@@ -71,4 +72,21 @@ func TestOpenCriteriaMustMatchExactIntent(t *testing.T) {
 	if openProfileCriteria(e)!=e.Profile {t.Fatal("fresh independent criteria ignored for historical title")}
 	e.Title="C#"
 	if openProfileCriteria(e)!=nil {t.Fatal("criteria reused after query changed")}
+}
+
+func TestOpenPromptPreservesFullIntentAndExactCriteria(t *testing.T) {
+	const intent = "C++ + Linux ? без рекламы"
+	first := &Topic{ID: openSearchProfileID("C++"), Title: "C++", Profile: &TopicProfile{
+		V: TopicProfileVersion, OpenIntent: openSearchProfileKey("C++"), Criteria: "unrelated first profile",
+	}}
+	full := &Topic{ID: openSearchProfileID(intent), Title: intent, Profile: &TopicProfile{
+		V: TopicProfileVersion, OpenIntent: openSearchProfileKey(intent), Criteria: "разборы Linux", Exclude: "реклама",
+	}}
+	a := &App{DB: &db.DB{}, catalog: &Catalog{idx: buildTopicIndex([]*Topic{first, full})}}
+	if got := a.TopicPromptContext(intent); got != "«"+intent+"»" {
+		t.Fatalf("prompt lost explicit constraints: %q", got)
+	}
+	if got := a.TopicProfileHint(intent); !strings.Contains(got, "разборы Linux") || !strings.Contains(got, "реклама") || strings.Contains(got, "unrelated first profile") {
+		t.Fatalf("prompt inherited or lost criteria: %q", got)
+	}
 }
