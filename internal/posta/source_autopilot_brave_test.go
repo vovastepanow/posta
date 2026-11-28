@@ -271,3 +271,32 @@ func TestSearchProviderPauseNeverShortens(t *testing.T) {
 		t.Fatalf("independent provider paused: %v", got)
 	}
 }
+
+// A third provider is consulted only if the existing providers are
+// unavailable, never on a valid result or confirmed empty search.
+func TestAutopilotDuckDuckGoOrganicFallback(t *testing.T) {
+	primary := FetchResultURL{URL: "https://www.bing.com/search", FetchResult: FetchResult{OK: true, Bytes: []byte("<html>Unavailable</html>")}}
+	calls := 0
+	fallback := func(string) FetchResultURL {
+		calls++
+		return FetchResultURL{URL: "https://html.duckduckgo.com/html/", FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte(`<html><body>
+<a href="https://t.me/navigation_noise">Navigation</a>
+<div class="result"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ft.me%2Fs%2Fgarden_digest%2F123">Real result</a></div>
+<div class="result result--ad"><a class="result__a" href="https://t.me/ad_noise">Ad</a></div>
+<a class="result__a" href="https://t.me.evil.org/fake_channel">Fake host</a>
+</body></html>`)}}
+	}
+	got := autopilotPublisherSearchLastResort(primary, "site:t.me garden", PlatformTelegram, fallback)
+	candidates := autopilotSearchLinkedCandidates(got, PlatformTelegram)
+	if calls != 1 || len(candidates) != 1 || candidates[0].ID != "garden_digest" {
+		t.Fatalf("fallback calls=%d candidates=%+v", calls, candidates)
+	}
+	autopilotPublisherSearchLastResort(got, "garden", PlatformTelegram, fallback)
+	if calls != 1 {
+		t.Fatal("healthy provider caused extra fallback")
+	}
+	got.Bytes = []byte(`<form action="//duckduckgo.com/anomaly.js"><a class="result__a" href="https://t.me/garden_digest">Noise</a></form>`)
+	if autopilotPublisherSearchStatus(got, PlatformTelegram) != "unavailable" {
+		t.Fatal("challenge treated as search results")
+	}
+}

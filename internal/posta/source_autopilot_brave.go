@@ -41,11 +41,30 @@ func (u *U) autopilotSearchFetch(pause *searchProviderPause, raw string, maxByte
 	return r
 }
 
-// Both engines are public, anonymous endpoints. Their rate limits remain
-// independent; a Brave 429 does not make all publisher discovery unavailable.
-// Bing's site: filter is not trusted: the shared extractor verifies hosts.
+// The anonymous engines have independent cooldowns. No provider's site:
+// filter is trusted: the shared extractor verifies actual destinations.
+var autopilotDuckDuckGoPause = searchProviderPause{key: "autopilot_ddg_search_pause_until"}
+
 func (u *U) autopilotPublisherSearch(query, platform string) FetchResultURL {
-	return autopilotPublisherSearchWith(query, platform, u.autopilotBraveSearch, u.autopilotTikTokBingFetch)
+	result := autopilotPublisherSearchWith(query, platform, u.autopilotBraveSearch, u.autopilotTikTokBingFetch)
+	return autopilotPublisherSearchLastResort(result, query, platform, u.autopilotDuckDuckGoSearch)
+}
+
+func (u *U) autopilotDuckDuckGoSearch(query string) FetchResultURL {
+	return u.autopilotSearchFetch(&autopilotDuckDuckGoPause,
+		"https://html.duckduckgo.com/html/?q="+url.QueryEscape(query),
+		3<<20, 15*time.Second, BrowserUA, u.RSSGet)
+}
+
+func autopilotPublisherSearchLastResort(result FetchResultURL, query, platform string, fallback func(string) FetchResultURL) FetchResultURL {
+	if autopilotPublisherSearchStatus(result, platform) != "unavailable" {
+		return result
+	}
+	third := fallback(query)
+	if autopilotPublisherSearchStatus(third, platform) != "unavailable" {
+		return third
+	}
+	return result
 }
 
 func autopilotPublisherSearchWith(query, platform string, brave func(string) FetchResultURL, bing func(string, int64, time.Duration, string) FetchResultURL) FetchResultURL {
@@ -112,7 +131,13 @@ func autopilotPublisherSearchStatus(r FetchResultURL, platform string) string {
 
 func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSearchDocument {
 	final, err := url.Parse(r.URL)
-	if !r.OK || r.Status == 206 || err != nil || final.Scheme != "https" || final.User != nil || final.Port() != "" || final.Path != "/search" {
+	if !r.OK || r.Status == 206 || err != nil || final.Scheme != "https" || final.User != nil || final.Port() != "" {
+		return autopilotSearchDocument{}
+	}
+	if final.Host == "html.duckduckgo.com" && (final.Path == "/html/" || final.Path == "/html") {
+		return autopilotDuckDuckGoDocument(r.Bytes, final)
+	}
+	if final.Path != "/search" {
 		return autopilotSearchDocument{}
 	}
 	switch final.Host {
@@ -163,6 +188,67 @@ func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSea
 		}
 	}
 	return autopilotSearchDocument{}
+}
+
+// Only organic result-title anchors are considered. Decode the documented
+// result redirect locally; never follow tracking links or challenge forms.
+func autopilotDuckDuckGoDocument(body []byte, base *url.URL) autopilotSearchDocument {
+	doc, err := html.Parse(strings.NewReader(string(body)))
+	if err != nil {
+		return autopilotSearchDocument{}
+	}
+	var links []string
+	blocked, empty := false, false
+	var walk func(*html.Node, bool)
+	walk = func(n *html.Node, ad bool) {
+		if n.Type == html.ElementNode {
+			if n.Data == "script" || n.Data == "style" || n.Data == "template" {
+				return
+			}
+			var class, href, id string
+			for _, attr := range n.Attr {
+				switch attr.Key {
+				case "class":
+					class = attr.Val
+				case "href":
+					href = attr.Val
+				case "id":
+					id = attr.Val
+				case "action":
+					if strings.Contains(attr.Val, "anomaly.js") {
+						blocked = true
+					}
+				}
+			}
+			if strings.Contains(id, "anomaly") || strings.Contains(class, "anomaly-modal") {
+				blocked = true
+			}
+			classes := strings.Fields(class)
+			ad = ad || contains(classes, "result--ad") || contains(classes, "result__a--ad")
+			if contains(classes, "no-results") {
+				empty = true
+			}
+			if !ad && n.Data == "a" && contains(classes, "result__a") && len(links) < 100 {
+				if h, e := url.Parse(href); e == nil {
+					h = base.ResolveReference(h)
+					if (h.Host == "duckduckgo.com" || h.Host == "html.duckduckgo.com") && h.Path == "/l/" {
+						h, e = url.Parse(h.Query().Get("uddg"))
+					}
+					if e == nil && h != nil && (h.Scheme == "https" || h.Scheme == "http") && h.Host != "" && h.User == nil && h.Port() == "" {
+						links = append(links, h.String())
+					}
+				}
+			}
+		}
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			walk(child, ad)
+		}
+	}
+	walk(doc, false)
+	if blocked {
+		return autopilotSearchDocument{}
+	}
+	return autopilotSearchDocument{links: links, valid: len(links) > 0 || empty, empty: empty}
 }
 
 // Only result-title anchors within Bing's actual organic result rows count.

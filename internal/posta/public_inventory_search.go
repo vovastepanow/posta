@@ -77,7 +77,7 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	}
 	// Directly verified posts can be searched without granting access to
 	// the rest of an unapproved publisher's feed.
-	blocked := u.directInventoryBlockedSources()
+	blocked := append(u.directInventoryBlockedSources(), allowed...) // avoid counting the same lexical evidence twice
 	// Keep the exact original wording and a small set of existing search
 	// plan variants. No extra LLM call and no taxonomy required.
 	terms := publicInventoryTerms(query, variants)
