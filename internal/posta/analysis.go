@@ -110,10 +110,40 @@ func ContentAnalysisSchema(query string, humor bool) jx.M {
 // Require the three professional quality dimensions only for applicable
 // topics. Global schemas and previously cached analyses remain compatible.
 func (u *U) contentAnalysisSchemaForTopic(query, topic string) jx.M {
+	if u.openProfilesEnabled() {
+		return openAnalysisSchema(ContentAnalysisSchema(query, false))
+	}
 	schema := ContentAnalysisSchema(query, u.TopicIsHumor(topic))
 	if u.professionalValueTopic(topic) {
 		return requireProfessionalValueScores(schema)
 	}
+	return schema
+}
+
+// The live editorial judge evaluates the request, never selects global topic labels.
+func openAnalysisSchema(schema jx.M) jx.M {
+	props := jx.Map(schema, "properties")
+	delete(props, "tags")
+	required := []string{}
+	for _, key := range jx.Strs(schema, "required") {
+		if key != "tags" {
+			required = append(required, key)
+		}
+	}
+	schema["required"] = required
+	for _, key := range []string{"interest", "practical_value", "specificity"} {
+		props[key] = jx.M{"type": "integer", "minimum": 0, "maximum": 100}
+	}
+	return schema
+}
+
+func (u *U) textBatchSchemaForTopic(query, topic string) jx.M {
+	if !u.openProfilesEnabled() {
+		return professionalTextBatchSchema(query, u.TopicIsHumor(topic), u.professionalValueTopic(topic))
+	}
+	schema := TextBatchSchema(query, false)
+	array := jx.Map(jx.Map(schema, "properties"), "items")
+	openAnalysisSchema(jx.Map(array, "items"))
 	return schema
 }
 
@@ -210,6 +240,9 @@ const humorVerdictRule = "meme_kind: finished_meme — самостоятель�
 const professionalValuePrompt = "Для темы бизнеса, маркетинга или SMM добавь поля interest, practical_value, specificity (каждое 0–100). interest — есть ли необычный факт, вывод, развитие событий или полезный разбор, а не банальная общая фраза; practical_value — можно ли применить совет или извлечь предметный вывод; specificity — подтверждённые цифры, шаги, примеры, факты, названия или измеримый результат. Не выдумывай цифры и доказательства. Релевантность теме оцени отдельно. Новость или сильный разбор могут быть интересны без практического совета.\n"
 
 func (u *U) professionalValueTopic(topic string) bool {
+	if u.openProfilesEnabled() {
+		return false
+	}
 	entry := u.TopicLookup(TopicBase(topic))
 	return entry != nil && (entry.Key == "business" || strings.HasPrefix(entry.Key, "business."))
 }
@@ -237,7 +270,7 @@ func (u *U) ContentAnalysisPrompt(topic, caption string, h History, video *Story
 	if u.TopicIsHumor(topic) {
 		b.WriteString(humorVerdictRule)
 	}
-	if TopicNorm(topic) == TopicNorm(config.DefaultTopic) && video != nil {
+	if !u.openProfilesEnabled() && TopicNorm(topic) == TopicNorm(config.DefaultTopic) && video != nil {
 		b.WriteString("Подборка, нарезка или компиляция нескольких отдельных мемов не подходит: relevance не выше 30. Нужен один самостоятельный мем.\n")
 	}
 	b.WriteString(contentSafetyPrompt)
@@ -795,8 +828,7 @@ func (u *U) AnalyzeTextBatch(texts []string, topic string, h History) ([]Analysi
 // Private batches never contain another owner's public or private records.
 func (u *U) analyzeTextBatch(texts []string, topic string, h History, private, classify bool) ([]Analysis, error) {
 	query := TopicQueryOf(topic)
-	humor := u.TopicIsHumor(topic)
-	r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleText, Prompt: u.editableTextPrompt(topic, texts, h), Schema: professionalTextBatchSchema(query, humor, u.professionalValueTopic(topic)),
+	r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleText, Prompt: u.editableTextPrompt(topic, texts, h), Schema: u.textBatchSchemaForTopic(query, topic),
 		MaxTokens: config.AnalysisMaxTokens * max(1, min(len(texts), 6)), Temperature: 0.1, UserID: u.ID, Topic: topic, Private: private})
 	if err != nil {
 		return nil, err
@@ -930,7 +962,7 @@ func (u *U) editableVisionPrompt(topic, caption string, h History, video *Storyb
 	if u.TopicIsHumor(topic) {
 		humor = humorVerdictRule
 	}
-	if TopicNorm(topic) == TopicNorm(config.DefaultTopic) && video != nil {
+	if !u.openProfilesEnabled() && TopicNorm(topic) == TopicNorm(config.DefaultTopic) && video != nil {
 		humor += " Компиляция нескольких мемов не подходит: relevance не выше 30."
 	}
 	query := ""
@@ -945,7 +977,12 @@ func (u *U) editableVisionPrompt(topic, caption string, h History, video *Storyb
 	if u.professionalValueTopic(topic) {
 		valueRule = professionalValuePrompt
 	}
-	return valueRule + "tags: пустой массив; тематические метки определяет отдельный классификатор.\n" + "quote (boolean): true, если запись в основном цитата или афоризм; её смысл укажи в tags.\n" + u.prompt("vision_analysis", map[string]string{"relevance_rule": rule, "humor_rule": humor, "formats": contentFormatsLine(), "entity_rule": u.prompt("entity_rule", nil), "place_rule": u.prompt("place_rule", nil), "topic": u.TopicPromptContext(topic) + "." + u.TopicProfileHint(topic), "complaints": u.complaintPrompt(topic, h), "query_rule": query, "context": context, "record": record}) + advertisingPrompt + "\nexplanation (string): одно связное законченное предложение ПО-РУССКИ, почему запись подходит заявленной теме или почему не подходит. Это вывод из содержания, НЕ цитата и НЕ обрывок текста. evidence оставь отдельной короткой точной цитатой.\n"
+	labelRule := "tags: пустой массив; тематические метки определяет отдельный классификатор.\n" + "quote (boolean): true, если запись в основном цитата или афоризм; её смысл укажи в tags.\n"
+	if u.openProfilesEnabled() {
+		valueRule = openEditorialValuePrompt
+		labelRule = "quote (boolean): true, если запись в основном цитата или афоризм.\n"
+	}
+	return valueRule + labelRule + u.prompt("vision_analysis", map[string]string{"relevance_rule": rule, "humor_rule": humor, "formats": contentFormatsLine(), "entity_rule": u.prompt("entity_rule", nil), "place_rule": u.prompt("place_rule", nil), "topic": u.TopicPromptContext(topic) + "." + u.TopicProfileHint(topic), "complaints": u.complaintPrompt(topic, h), "query_rule": query, "context": context, "record": record}) + advertisingPrompt + "\nexplanation (string): одно связное законченное предложение ПО-РУССКИ, почему запись подходит заявленной теме или почему не подходит. Это вывод из содержания, НЕ цитата и НЕ обрывок текста. evidence оставь отдельной короткой точной цитатой.\n"
 }
 
 func textAnalysisRecord(text string) string {
@@ -968,5 +1005,10 @@ func (u *U) editableTextPrompt(topic string, texts []string, h History) string {
 	if u.professionalValueTopic(topic) {
 		valueRule = professionalValuePrompt
 	}
-	return textOnlyEvidenceRule + valueRule + "tags: пустой массив; тематические метки определяет отдельный классификатор.\n" + "quote (boolean): true для цитаты или афоризма; смысл — в tags.\n" + u.relevanceRule(topic) + "\n" + u.prompt("text_analysis", map[string]string{"topic": u.TopicPromptContext(topic) + "." + u.TopicProfileHint(topic), "query_rule": query, "humor_rule": humor, "formats": "text — текстовая запись", "entity_rule": u.prompt("entity_rule", nil), "place_rule": u.prompt("place_rule", nil), "complaints": u.complaintPrompt(topic, h), "records": strings.Join(lines, "\n")}) + "\nДля каждой записи сохрани исходный index из квадратных скобок. Не перенумеровывай записи при сортировке. evidence — цитата именно из записи с этим index, а не из соседней записи.\n" + advertisingPrompt + "\nexplanation (string) для каждой записи: законченное русское предложение о соответствии теме, а не фрагмент исходного текста. evidence — отдельная точная цитата, не обрывай её посередине слова.\n"
+	labelRule := "tags: пустой массив; тематические метки определяет отдельный классификатор.\n" + "quote (boolean): true для цитаты или афоризма; смысл — в tags.\n"
+	if u.openProfilesEnabled() {
+		valueRule = openEditorialValuePrompt
+		labelRule = "quote (boolean): true, если запись в основном цитата или афоризм.\n"
+	}
+	return textOnlyEvidenceRule + valueRule + labelRule + u.relevanceRule(topic) + "\n" + u.prompt("text_analysis", map[string]string{"topic": u.TopicPromptContext(topic) + "." + u.TopicProfileHint(topic), "query_rule": query, "humor_rule": humor, "formats": "text — текстовая запись", "entity_rule": u.prompt("entity_rule", nil), "place_rule": u.prompt("place_rule", nil), "complaints": u.complaintPrompt(topic, h), "records": strings.Join(lines, "\n")}) + "\nДля каждой записи сохрани исходный index из квадратных скобок. Не перенумеровывай записи при сортировке. evidence — цитата именно из записи с этим index, а не из соседней записи.\n" + advertisingPrompt + "\nexplanation (string) для каждой записи: законченное русское предложение о соответствии теме, а не фрагмент исходного текста. evidence — отдельная точная цитата, не обрывай её посередине слова.\n"
 }

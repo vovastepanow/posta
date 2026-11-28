@@ -190,7 +190,7 @@ func (u *U) selectPersonalPoolItems(pool []jx.M, topic, key string, matches func
 		return shown
 	}
 	affinity := u.loadPersonalPoolAffinity(topic, key)
-	professional := u.professionalValueTopic(topic) && !u.TopicIsHumor(topic)
+	professional := u.openProfilesEnabled() || (u.professionalValueTopic(topic) && !u.TopicIsHumor(topic))
 	return poolOrderWithPreference(shown, func(item jx.M) int64 {
 		return poolEditorialBonus(item, professional) + affinity.bonus(item)
 	})

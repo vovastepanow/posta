@@ -12,6 +12,9 @@ import (
 
 // TopicIsHumor — «Мемы», «Юмор» и их подтемы, а также пошлый юмор; работает и в составных темах.
 func (a *App) TopicIsHumor(topic string) bool {
+	if a.openProfilesEnabled() {
+		return false
+	}
 	for _, part := range TopicParts(topic) {
 		for e := a.TopicLookup(part); e != nil; e = a.TopicParent(e) {
 			k := e.Key

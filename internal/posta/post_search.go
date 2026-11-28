@@ -781,7 +781,7 @@ func (u *U) PostSearchCollect(topic string) PostSearchResult {
 			break
 		}
 		res.Done["youtube"]++
-		res.By[PlatformRSS] = append(res.By[PlatformRSS], u.postSearchYouTube(q, PostSearchLimit, TopicNorm(topic) == TopicNorm(config.DefaultTopic))...)
+		res.By[PlatformRSS] = append(res.By[PlatformRSS], u.postSearchYouTube(q, PostSearchLimit, !u.openProfilesEnabled() && TopicNorm(topic) == TopicNorm(config.DefaultTopic))...)
 		if time.Now().After(deadline) {
 			break
 		}
