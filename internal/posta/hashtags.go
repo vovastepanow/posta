@@ -37,7 +37,7 @@ var (
 )
 
 // Only historical comparison tests populate the retired rubric dictionary.
-var legacyHashtagSeed func(func(string, string, []string, []string))
+var legacyHashtagSeed func(*hashtagDict, func(string, string, []string, []string))
 
 var hashtagSpaceRe = regexp.MustCompile(`[\s\-]+`)
 
@@ -71,7 +71,7 @@ func hashtagDictionary() *hashtagDict {
 			}
 		}
 		if legacyHashtagSeed != nil {
-			legacyHashtagSeed(add)
+			legacyHashtagSeed(d, add)
 		}
 		for _, f := range FormatHashtags {
 			add(f.Tag, "format", []string{"*"}, f.Synonyms)

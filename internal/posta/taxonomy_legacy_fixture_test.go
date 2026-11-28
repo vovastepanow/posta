@@ -605,7 +605,7 @@ var LegacyTagKeys = map[string]string{
 	"money": "business", "expert": "self", "cars": "transport", "other": "",
 }
 
-func historicalTagCatalog (keys []string, m map[string]TagInfo) {
+func historicalTagCatalog() (keys []string, m map[string]TagInfo) {
 	m = map[string]TagInfo{}
 	for _, b := range TopicTree {
 		branchPath := b.Title
@@ -670,30 +670,29 @@ func historicalTreeFormat(key string) *TopicFormat {
 	return nil
 }
 
-
 func init() {
 	tagKeys, tagInfo = historicalTagCatalog()
 	legacyTagAliases = LegacyTagKeys
 	legacyTagPromptList = historicalTagsPromptList()
 	legacyTreeFormat = historicalTreeFormat
-	legacyHashtagSeed = func(add func(string, string, []string, []string)) {
-	for _, b := range TopicTree {
-		add(b.Rubric, "rubric", []string{b.Key}, nil)
-		for _, c := range b.Children {
-			add(c.Rubric, "rubric", []string{c.Key}, c.Synonyms)
+	legacyHashtagSeed = func(d *hashtagDict, add func(string, string, []string, []string)) {
+		for _, b := range TopicTree {
+			add(b.Rubric, "rubric", []string{b.Key}, nil)
+			for _, c := range b.Children {
+				add(c.Rubric, "rubric", []string{c.Key}, c.Synonyms)
+			}
 		}
-	}
-	for _, b := range TopicTree {
-		for _, c := range b.Children {
-			for _, ent := range c.Entities {
-				tag := strings.ReplaceAll(HashtagNorm(ent), "_", "")
-				if HashtagValid(tag) {
-					if _, ok := d.tags[tag]; !ok {
-						add(tag, "entity", []string{c.Key}, nil)
+		for _, b := range TopicTree {
+			for _, c := range b.Children {
+				for _, ent := range c.Entities {
+					tag := strings.ReplaceAll(HashtagNorm(ent), "_", "")
+					if HashtagValid(tag) {
+						if _, ok := d.tags[tag]; !ok {
+							add(tag, "entity", []string{c.Key}, nil)
+						}
 					}
 				}
 			}
 		}
-	}
 	}
 }
