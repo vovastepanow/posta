@@ -93,6 +93,9 @@ func (u *U) discoveryScopedTopic(topic string) string {
 	if job, ok := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob); ok && job != nil {
 		return autopilotTopicKey(topic)
 	}
+	if u.openProfilesEnabled() {
+		return literalIntentKey(topic)
+	}
 	return TopicNorm(topic)
 }
 
@@ -180,6 +183,12 @@ func DiscoveryCleanQuery(q string) string {
 
 // DiscoveryTopicKeywords — слова темы из профиля.
 func (a *App) DiscoveryTopicKeywords(topic string) []string {
+	if a.openProfilesEnabled() {
+		if p := a.TopicProfileForPrompts(topic); p != nil {
+			return p.Keywords
+		}
+		return nil
+	}
 	if e := a.TopicLookup(topic); e != nil && e.Profile != nil {
 		return e.Profile.Keywords
 	}
