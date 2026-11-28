@@ -177,7 +177,7 @@ func (u *U) buildCandidateQueue(byPlatform map[string][]jx.M, seen *knownKeys, r
 	for _, k := range order {
 		all = append(all, unique[k])
 	}
-	collectorSortCandidates(all, rates, u.CurrentQuery())
+	collectorSortCandidates(all, rates, collectorRetrievalQuery(topic, u.CurrentQuery(), u.openProfilesEnabled()))
 	short := u.hotShortlist(all, rates, topic)
 	return short[:min(len(short), 500)], skipped
 }
@@ -453,7 +453,7 @@ func (u *U) hotShortlist(all []jx.M, rates map[string][2]int, topic string) []jx
 	if topic == "" && u.ID != "" {
 		topic = u.SearchTopicKey()
 	}
-	query := u.CurrentQuery()
+	query := collectorRetrievalQuery(topic, u.CurrentQuery(), u.openProfilesEnabled())
 	var keywords []string
 	exclude := []string{}
 	if p := u.TopicProfileForPrompts(topic); p != nil {

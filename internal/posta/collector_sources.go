@@ -561,8 +561,12 @@ func (u *U) collectPostsByPlatform(topic string) map[string][]jx.M {
 		u.Log("Поиск постов: YouTube %d (запросов %d), Telegram %d (запросов %d), VK %d (запросов %d) — после фильтра по словам.",
 			len(search.By[PlatformRSS]), search.Done["youtube"], len(search.By[PlatformTelegram]), search.Done["telegram"], len(search.By[PlatformVK]), search.Done["vk"])
 	}
-	for platform, posts := range u.classifiedPublicPosts(topic) {
-		by[platform] = mergePublicPosts(by[platform], posts)
+	// Legacy labels must not seed the open retrieval shortlist. The same
+	// posts remain searchable through the shared text, media and vector index.
+	if !u.openProfilesEnabled() {
+		for platform, posts := range u.classifiedPublicPosts(topic) {
+			by[platform] = mergePublicPosts(by[platform], posts)
+		}
 	}
 	// Search across legacy topic boundaries; candidates still need admission.
 	if u.CurrentQuery() == "" && !u.TopicIsRestricted(topic) {

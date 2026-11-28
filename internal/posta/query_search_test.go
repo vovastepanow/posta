@@ -239,3 +239,33 @@ func TestInventoryRankIsTransientAndQueryScoped(t *testing.T) {
 		t.Fatal("retrieval rank persisted in editorial record")
 	}
 }
+
+func TestPrimaryIntentRetainsInventoryRank(t *testing.T) {
+	query := collectorRetrievalQuery("C++", "", true)
+	post := withInventoryRank(jx.M{"url":"https://example.org/a","text":"Templates"}, query, 1)
+	if !inventoryPriority(post, "C++") || inventoryPriority(post, "C#") || inventoryPriority(post, "C") {
+		t.Fatal("index rank lost primary intent or crossed literal queries")
+	}
+	ranked := withQueryRerankHint(post, "C++", 90)
+	if queryRerankHint(ranked,"C#") != 50 {
+		t.Fatal("reranker reused a different intent")
+	}
+	if collectorRetrievalQuery("C++","templates",true)!="templates" || collectorRetrievalQuery("C++","",false)!="" {
+		t.Fatal("explicit or legacy query selection changed")
+	}
+}
+
+func TestMergePublicPostsPreservesRankOnlyForSameEvidence(t *testing.T) {
+	fresh := jx.M{"url":"https://example.org/a","text":"Templates","views":200}
+	stored := withInventoryRank(jx.M{"url":"https://example.org/a","text":"Templates","views":1},"C++",1)
+	got := mergePublicPosts([]jx.M{fresh},[]jx.M{stored})
+	if len(got)!=1 || !inventoryPriority(got[0],"C++") || jx.Int(got[0],"views")!=200 || fresh["_inventory_rank"]!=nil {
+		t.Fatalf("rank or fresh data lost: %v",got)
+	}
+	changed := jx.Copy(fresh)
+	changed["text"]="Other content"
+	got=mergePublicPosts([]jx.M{changed},[]jx.M{stored})
+	if len(got)!=1 || inventoryPriority(got[0],"C++") {
+		t.Fatal("rank of previous evidence reused")
+	}
+}

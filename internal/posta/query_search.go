@@ -219,7 +219,7 @@ func (u *U) TopicFastSearchCollect(topic string) map[string][]jx.M {
 	if !u.TBool("discovery") || u.TopicIsRestricted(topic) || strings.TrimSpace(topic) == "" {
 		return nil
 	}
-	plan := topicFastQueryPlan(u.QuerySearchPlan(TopicBase(topic), topic), u.TopicLookup(TopicBase(topic)))
+	plan := topicFastQueryPlan(u.QuerySearchPlan(TopicBase(topic), topic), u.discoveryIntentProfile(TopicBase(topic)))
 	if len(plan.RU) == 0 {
 		return nil
 	}
@@ -691,7 +691,7 @@ func queryScoreCacheKey(kind, owner, prompt, settings, title, body string) strin
 // an optional text-match hint through that stage without treating it as a
 // final verdict, especially for video and images with incomplete captions.
 func queryRerankHint(item jx.M, query string) float64 {
-	if query == "" || jx.Str(item, "_query_rank_for") != TopicNorm(query) || !validModelPercent(item["_query_rank_score"]) {
+	if query == "" || jx.Str(item, "_query_rank_for") != literalIntentKey(query) || !validModelPercent(item["_query_rank_score"]) {
 		return 50
 	}
 	score, _ := modelNumber(item["_query_rank_score"])
@@ -700,7 +700,7 @@ func queryRerankHint(item jx.M, query string) float64 {
 
 func withQueryRerankHint(item jx.M, query string, score int) jx.M {
 	copy := jx.Copy(item)
-	copy["_query_rank_for"] = TopicNorm(query)
+	copy["_query_rank_for"] = literalIntentKey(query)
 	copy["_query_rank_score"] = score
 	return copy
 }

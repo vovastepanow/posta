@@ -296,25 +296,41 @@ func (a *App) publicSourcePosts(ctx context.Context, sourceKey string, since int
 }
 
 func mergePublicPosts(current, stored []jx.M) []jx.M {
-	seen := make(map[string]bool, len(current))
-	for _, post := range current {
-		key := CandidatePostKey(post)
-		if key == "" {
-			key = ContentItemKey(post)
+	// Preserve the freshly collected bytes and metadata, not the cached
+	// version. A search rank can be attached only to identical evidence.
+	keyOf := func(post jx.M) string {
+		if key := CandidatePostKey(post); key != "" {
+			return key
 		}
-		if key != "" {
-			seen[key] = true
+		return ContentItemKey(post)
+	}
+	seen := make(map[string]int, len(current))
+	for i, post := range current {
+		if key := keyOf(post); key != "" {
+			if _, exists := seen[key]; !exists {
+				seen[key] = i
+			}
 		}
 	}
 	for _, post := range stored {
-		key := CandidatePostKey(post)
+		key := keyOf(post)
 		if key == "" {
-			key = ContentItemKey(post)
+			continue
 		}
-		if key != "" && !seen[key] {
-			current = append(current, post)
-			seen[key] = true
+		if pos, exists := seen[key]; exists {
+			fresh := current[pos]
+			if jx.Str(post, "_inventory_rank_for") != "" &&
+				jx.Str(fresh, "text") == jx.Str(post, "text") &&
+				jx.Str(fresh, "title") == jx.Str(post, "title") &&
+				jx.Str(fresh, "image") == jx.Str(post, "image") &&
+				jx.Str(fresh, "video") == jx.Str(post, "video") &&
+				jx.Str(fresh, "audio") == jx.Str(post, "audio") {
+				current[pos] = withInventoryRank(fresh, jx.Str(post, "_inventory_rank_for"), int(jx.Int(post, "_inventory_rank")))
+			}
+			continue
 		}
+		seen[key] = len(current)
+		current = append(current, post)
 	}
 	return current
 }
