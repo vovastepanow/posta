@@ -127,18 +127,12 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		if r.direct && !autopilotDirectPostEligible(u,r.source,job.Topic,p,analysis,at.Unix()) {
 			continue
 		}
-		video,image:=PostItemHasVideo(p),ContentImageKey(p)!=""
-		if video {
-			if !jx.Bool(analysis,"media_evidence_complete") || jx.Str(p,"video")=="" || a.MediaExisting(jx.Str(p,"video_local"))=="" {
+		if PostItemHasMedia(p) {
+			if !autopilotSavedMediaReady(p, analysis, a.MediaExisting) {
 				stats.MissingMedia++
 				continue
 			}
-		} else if image {
-			if a.MediaExisting(jx.Str(p,"image_local"))=="" {
-				stats.MissingMedia++
-				continue
-			}
-		} else if !u.TBool("text_posts") || !u.TopicsAcceptText([]string{TopicBase(job.Topic)}) || AnalysisText(p)=="" {
+		} else if !u.TBool("text_posts") || !u.TopicsAcceptText([]string{job.Topic}) || AnalysisText(p)=="" {
 			continue
 		}
 		if len(repeatKeys(p))>0 {

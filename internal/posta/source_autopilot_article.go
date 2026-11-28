@@ -13,7 +13,8 @@ import (
 // A caption, summary, video or an unrelated publisher URL cannot use this
 // path. The full post admission and owner filters still apply.
 func autopilotTextArticleAlternative(source string, post jx.M, allowText bool) jx.M {
-	if !allowText || !jx.Bool(post, "article_source") || !jx.Bool(post, "rss_article_body") ||
+	album, complete := completePostAlbum(post)
+	if !complete || len(album) > 1 || !allowText || !jx.Bool(post, "article_source") || !jx.Bool(post, "rss_article_body") ||
 		ContentImageKey(post) == "" || PostItemHasVideo(post) ||
 		jx.Str(post, "video_page") != "" || jx.Str(post, "video_via") != "" || jx.Bool(post, "video_unavailable") ||
 		jx.Bool(post, "source_sensitive") || jx.Bool(post, "nsfw") || len(jx.ToStrs(post["safety"])) > 0 ||

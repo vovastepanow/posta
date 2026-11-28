@@ -77,7 +77,7 @@ func (a *App) saveAutopilotContentResult(ctx context.Context, job *autopilotJob,
 	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind {
 		return nil
 	}
-	if PostItemHasVideo(post) && !jx.Bool(analysis, "media_evidence_complete") {
+	if !autopilotMediaEvidenceComplete(post, analysis) {
 		return nil
 	}
 	posted := jx.Int(post, "posted_at")
@@ -344,18 +344,18 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 				continue
 			}
 			isVideo := PostItemHasVideo(post)
-			if isVideo && !jx.Bool(analysis, "media_evidence_complete") {
+			isImage := ContentImageKey(post) != ""
+			if !autopilotMediaEvidenceComplete(post, analysis) {
 				count("incomplete_saved_result", 1)
 				continue
 			}
-			isImage := ContentImageKey(post) != ""
-			if isVideo || isImage {
-				// Only locally retained, fully assessed bytes can reach a pool.
-				if item.at <= 0 || (isVideo && (jx.Str(post, "video") == "" || jx.Bool(post, "video_unavailable") || a.MediaExisting(jx.Str(post, "video_local")) == "")) || (!isVideo && a.MediaExisting(jx.Str(post, "image_local")) == "") {
+			if PostItemHasMedia(post) {
+				// Every album attachment must still have its assessed local bytes.
+				if item.at <= 0 || !autopilotSavedMediaReady(post, analysis, a.MediaExisting) {
 					count("media_missing", 1)
 					continue
 				}
-			} else if !u.TBool("text_posts") || !u.TopicsAcceptText([]string{TopicBase(s.topic)}) {
+			} else if !u.TBool("text_posts") || !u.TopicsAcceptText([]string{s.topic}) {
 				count("text_disabled", 1)
 				continue
 			}
@@ -393,6 +393,8 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 			if !isImage && !isVideo {
 				rec["image_local"] = ""
 				rec["phash"], rec["image"], rec["images"], rec["captions"] = "", "", []any{}, []any{text}
+			} else if album, _ := completePostAlbum(post); len(album) > 1 {
+				rec = autopilotLocalAlbumRecord(rec, album)
 			} else if isVideo {
 				// Do not fall back to a mutable remote URL if the cache disappears.
 				rec["video"] = jx.Str(post, "video_local")

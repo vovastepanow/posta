@@ -223,6 +223,20 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 		}
 		if album, _ := completePostAlbum(post); len(album) > 1 {
 			entry["outcome"] = "complete_album_deferred"
+			if PostItemHasVideo(post) {
+				if videoAttempts >= 1 {
+					continue
+				}
+				videoAttempts++
+			} else {
+				if imageAttempts >= 2 {
+					continue
+				}
+				imageAttempts++
+			}
+			if err := a.assessAutopilotAlbum(ctx, job, source, post, album); err != nil {
+				return err
+			}
 			continue
 		}
 		if PostItemHasVideo(post) {

@@ -22,7 +22,8 @@ func SourcePassRates(verdicts map[string][2]int) map[string]float64 {
 
 // A cover or first album image is not enough to reject the entire post.
 func collectorPrescreenComplete(item jx.M) bool {
-	return !PostItemHasVideo(item) && jx.Str(item, "video_via") == "" && len(ContentGallery(item)) < 2
+	album, complete := completePostAlbum(item)
+	return complete && !PostItemHasVideo(item) && jx.Str(item, "video_via") == "" && len(album) < 2
 }
 
 func (u *U) prescreenIsJunk(score *int, item jx.M) bool {

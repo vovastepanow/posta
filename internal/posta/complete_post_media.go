@@ -89,7 +89,7 @@ func completePostAlbum(post jx.M) ([]jx.M, bool) {
 	if len(jx.List(post, "source_attachments")) != len(inventory) || len(inventory) > 10 {
 		return nil, false
 	}
-	if len(inventory) > 1 && len(inventory) != len(gallery) {
+	if len(inventory) != 0 && (len(inventory) > 1 || len(gallery) > 1) && len(inventory) != len(gallery) {
 		return nil, false
 	}
 	for i, member := range inventory {
@@ -110,7 +110,8 @@ func completePostAlbum(post jx.M) ([]jx.M, bool) {
 			}
 		} else if kind == "photo" && ContentImageKey(post) == "" {
 			return nil, false
-		} else if kind == "video" && !PostItemHasVideo(post) {
+		} else if kind == "video" && jx.Str(post, "video") == "" &&
+			(jx.Str(post, "video_via") == "" || jx.Str(post, "video_page") == "") {
 			return nil, false
 		}
 	}
