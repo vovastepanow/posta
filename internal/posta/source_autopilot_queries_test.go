@@ -111,8 +111,13 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 		}
 		defer d.Pool.Exec(context.Background(), `DELETE FROM `+table+` WHERE scope=$1 AND topic_key=$2`, scope, key)
 	}
-	a := &App{DB: d, catalog: &Catalog{idx: buildTopicIndex([]*Topic{{ID: "test", Title: topic, Queries: []string{"вариант альфа", "вариант бета"}}})}}
-	job := &autopilotJob{Scope: scope, Topic: topic, TopicKey: key, Checkpoint: []byte(`{}`)}
+	// Historical taxonomy queries must not enter the literal search plan.
+	a := &App{DB: d, catalog: &Catalog{idx: buildTopicIndex([]*Topic{{ID: "test", Title: topic, Queries: []string{"старый запрос"}}})}}
+	if profile := a.discoveryIntentProfile(topic); profile == nil || len(profile.Queries) != 0 {
+		t.Fatalf("legacy taxonomy queries leaked into discovery: %+v", profile)
+	}
+	// Independent variants now come from this job's model checkpoint.
+	job := &autopilotJob{Scope: scope, Topic: topic, TopicKey: key, Checkpoint: []byte(`{"generated_queries":["вариант альфа","вариант бета"]}`)}
 	query, err := a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != strings.ToLower(topic) {
 		t.Fatalf("first exploration: %q %v", query, err)
@@ -164,12 +169,12 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `DELETE FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id='rss:clone'`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":8}`)
+	job.Checkpoint = []byte(`{"query_turn":8,"generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("exploration stopped: %q %v", query, err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":12,"generated_queries":["вариант гамма"]}`)
+	job.Checkpoint = []byte(`{"query_turn":12,"generated_queries":["вариант альфа","вариант бета","вариант гамма"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант гамма" {
 		t.Fatalf("generated variant ignored: %q %v", query, err)
@@ -185,7 +190,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:beta','beta-post','beta-content',1,$3,$3,true,true,false)`, scope, key, stamp); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1}`)
+	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант альфа" {
 		t.Fatalf("unconfirmed negative evidence penalized query: %q %v", query, err)
@@ -193,7 +198,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_sources SET evidence='{"preliminary_off_topic_confirmed":true}'::jsonb WHERE scope=$1 AND topic_key=$2 AND source_id='rss:negative'`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1}`)
+	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("confirmed off-topic source did not penalize query: %q %v", query, err)
@@ -212,7 +217,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_sources SET evidence='{}'::jsonb WHERE scope=$1 AND topic_key=$2 AND source_id='rss:negative'`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1}`)
+	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("superseded verdict rewarded query: %q %v", query, err)
