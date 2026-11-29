@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { calendarPresentationIndex, calendarCardSignature } from '../js/calendar-presentation.js';
-import { addDays, calendarAgenda, dayAgenda, freeSlots, slotTimes, summary, layoutDay, layoutRow, raiseAtBottom, raiseAtEnd } from '../js/calendar-model.js';
+import { addDays, calendarAgenda, calendarAgendaIndex, dayAgenda, freeSlots, slotTimes, summary, layoutDay, layoutRow, raiseAtBottom, raiseAtEnd } from '../js/calendar-model.js';
 
 const start = new Date(2026, 10, 23).getTime();
 const end = addDays(start, 7);
@@ -35,6 +35,17 @@ for (let d = start; d < end; d = addDays(d, 1)) {
     assert.deepEqual(dayAgenda(posts, channels, d, now), referenceDay(d));
 }
 assert.deepEqual(agenda(start + 3600000), referenceDay(start + 3600000));
+const reusable = calendarAgendaIndex(posts, channels);
+assert.deepEqual(reusable(start, now), agenda(start));
+const firstRows = reusable(start, now);
+const later = start + 12 * 3600000;
+assert.deepEqual(reusable(start, later), dayAgenda(posts, channels, start, later));
+assert.deepEqual(reusable(start + 3600000, later), dayAgenda(posts, channels, start + 3600000, later));
+if (firstRows.length) firstRows[0].at = -1;
+firstRows.pop();
+assert.deepEqual(reusable(start, now), agenda(start));
+for (let i = 0; i < 80; i++) reusable(addDays(start, i), now);
+assert.deepEqual(reusable(start, now), agenda(start));
 assert.deepEqual(freeSlots(channel, posts, start, end, now), referenceSlots(channel, start, end));
 assert.deepEqual(summary(posts, channels, start, now), { queued: 3, freeThisWeek: channels.flatMap(c => referenceSlots(c, start, end)).length });
 // Helsinki changes from UTC+2 to UTC+3 on March 29, 2026.

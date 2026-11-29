@@ -2,7 +2,7 @@
 // с содержимым по ширине колонки, свободные слоты, список, панель подробностей, подсказка «один раз».
 // Перетаскивание и жесты фона — в calendar-drag.js, чистая модель — в calendar-model.js.
 import { $, api, apiUrl, ask, cleanCaption, el, isTabActive, onTabOpen, PHOTO_ICON, pluralRu, switchTab, VIDEO_ICON } from './core.js';
-import { addDays, centeredHourShift, calendarAgenda, easeView, freeSlots, hourSpan, hourWindow, layoutDay, layoutRow, shiftHourWindow, slotTimes, snapGestureDays, snapView, summary, viewGapPx, weekStart, wheelFactor, wheelPixels, zoomAround, zoomHoursAround, zoomLimitReached, ZOOM_DAYS_MAX, ZOOM_DAYS_MIN, DAY, HOUR, MIN } from './calendar-model.js';
+import { addDays, centeredHourShift, calendarAgendaIndex, easeView, freeSlots, hourSpan, hourWindow, layoutDay, layoutRow, shiftHourWindow, slotTimes, snapGestureDays, snapView, summary, viewGapPx, weekStart, wheelFactor, wheelPixels, zoomAround, zoomHoursAround, zoomLimitReached, ZOOM_DAYS_MAX, ZOOM_DAYS_MIN, DAY, HOUR, MIN } from './calendar-model.js';
 import { calendarPresentationIndex, calendarCardSignature } from './calendar-presentation.js';
 import { composePostFromItem } from './content.js';
 import { appendEditorMedia } from './editor-variants.js';
@@ -118,6 +118,18 @@ const justDropped = () => Date.now() - state.droppedAt < 400;
 const laneOf = channelId => presentation.laneOf(channelId);
 
 const enabledChannels = () => state.channels.filter(c => !state.disabled.has(c.id));
+
+let agendaSnapshot;
+function currentAgenda(channels, now) {
+    if (!agendaSnapshot || agendaSnapshot.posts !== state.posts ||
+        agendaSnapshot.channels !== state.channels || agendaSnapshot.disabled !== state.disabled) {
+        agendaSnapshot = {
+            posts: state.posts, channels: state.channels, disabled: state.disabled,
+            index: calendarAgendaIndex(state.posts, channels),
+        };
+    }
+    return day => agendaSnapshot.index(day, now);
+}
 
 let historyTimer = 0, calendarRequest = 0, panelRequest = 0;
 
@@ -517,7 +529,7 @@ function gridNodes(now) {
     body.classList.toggle('is-half', g.ppm * 60 >= 48);
     body.classList.toggle('is-tenth', g.ppm * 60 >= 120);
     const seen = new Set();
-    const agendaFor = calendarAgenda(state.posts, enabled, now);
+    const agendaFor = currentAgenda(enabled, now);
     const days = [];
     for (let day = midnight(g.startMs); day < g.startMs + g.days * DAY; day = addDays(day, 1)) days.push(dayTrack(day, agendaFor(day), now, seen));
     for (const key of state.cards.keys()) if (!seen.has(key)) state.cards.delete(key);
@@ -872,7 +884,7 @@ function listView() {
     const now = Date.now();
     const enabled = enabledChannels();
     const start = midnight(state.zoom.startMs);
-    const agendaFor = calendarAgenda(state.posts, enabled, now);
+    const agendaFor = currentAgenda(enabled, now);
     const days = Array.from({ length: state.listDays }, (_, i) => {
         const day = addDays(start, i);
         return listDay(day, agendaFor(day), now);

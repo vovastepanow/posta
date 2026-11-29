@@ -113,8 +113,8 @@ export function freeSlots(channel, posts, fromMs, toMs, nowMs) {
     return availableSlots(channel, taken, fromMs, toMs, nowMs);
 }
 
-/** Snapshot for one render; reuse the indexes for every visible day. */
-export function calendarAgenda(posts, channels, nowMs) {
+/** Snapshot for a data/channel selection revision, reusable across zoom frames. */
+export function calendarAgendaIndex(posts, channels) {
     const taken = occupancy(posts);
     const ids = new Set(channels.map(c => c.id));
     const byDay = new Map();
@@ -125,16 +125,39 @@ export function calendarAgenda(posts, channels, nowMs) {
         if (!byDay.has(day)) byDay.set(day, []);
         byDay.get(day).push({ kind: 'post', at, post });
     }
-    return dayStartMs => {
+    // Cache the expensive timezone/occupancy calculations, not whether a
+    // slot is still in the future. Filter against the current clock on
+    // every read. Keep at most two months of day entries.
+    const cache = new Map();
+    function build(dayStartMs, midnight) {
         const dayEnd = addDays(dayStartMs, 1);
         // Keep the original API's interval semantics for a non-midnight start.
-        const rows = dayStartMs === addDays(dayStartMs, 0)
+        const rows = midnight
             ? [...(byDay.get(dayStartMs) || [])]
             : posts.filter(p => ids.has(p.channel) && p.at * 1000 >= dayStartMs && p.at * 1000 < dayEnd)
                 .map(post => ({ kind: 'post', at: post.at * 1000, post }));
-        for (const channel of channels) rows.push(...availableSlots(channel, taken.get(channel.id) || [], dayStartMs, dayEnd, nowMs));
+        for (const channel of channels) rows.push(...availableSlots(channel, taken.get(channel.id) || [], dayStartMs, dayEnd, -Infinity));
         return rows.sort((a, b) => a.at - b.at);
+    }
+    return (dayStartMs, nowMs) => {
+        const midnight = dayStartMs === addDays(dayStartMs, 0);
+        let rows = midnight ? cache.get(dayStartMs) : undefined;
+        if (!rows) {
+            rows = build(dayStartMs, midnight);
+            if (midnight) {
+                if (cache.size >= 64) cache.delete(cache.keys().next().value);
+                cache.set(dayStartMs, rows);
+            }
+        }
+        // Return independent row wrappers; layout/rendering must not mutate
+        // the cached list or the model's schedule entries.
+        return rows.filter(row => row.kind === 'post' || row.at > nowMs).map(row => ({ ...row }));
     };
+}
+
+export function calendarAgenda(posts, channels, nowMs) {
+    const index = calendarAgendaIndex(posts, channels);
+    return dayStartMs => index(dayStartMs, nowMs);
 }
 
 export function dayAgenda(posts, channels, dayStartMs, nowMs) {
