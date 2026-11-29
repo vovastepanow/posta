@@ -78,7 +78,7 @@ func TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres(t *testing.T)
 	const source="telegram:direct_image_digest"
 	const owner="autopilot-direct-image-owner"
 	key:=autopilotTopicKey(topic)
-	for _,table:=range []string{"source_autopilot_direct_results","source_autopilot_decisions","source_autopilot_sources","source_autopilot_jobs"} {
+	for _,table:=range []string{"source_autopilot_direct_results","source_autopilot_post_evidence","source_autopilot_content_results","source_autopilot_decisions","source_autopilot_sources","source_autopilot_jobs"} {
 		if _,err=d.Pool.Exec(ctx,`DELETE FROM `+table+` WHERE scope='public' AND topic_key=$1`,key);err!=nil {t.Fatal(err)}
 		defer d.Pool.Exec(ctx,`DELETE FROM `+table+` WHERE scope='public' AND topic_key=$1`,key)
 	}
@@ -129,6 +129,21 @@ func TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres(t *testing.T)
 
 	for i:=0;i<2;i++ {if err=a.deliverAutopilotDirectTopicContent(ctx,job);err!=nil {t.Fatal(err)}}
 	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM pool_items WHERE user_id=$1 AND data->>'image_local'=$2`,owner,local).Scan(&count);err!=nil || count!=1 {t.Fatalf("direct image delivery: %d %v",count,err)}
+	// The same post may become part of a separately sampled publisher feed.
+	if reused,err:=a.reuseDirectFeedAssessment(ctx,job,source,post);err!=nil || reused {t.Fatalf("unregistered source reused: %v %v",reused,err)}
+	if _,err=d.Pool.Exec(ctx,`INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,policy_version,first_seen_at)
+		VALUES('public',$1,$2,'probation',$3,$4)`,key,source,TopicProfileVersion,time.Now().Unix());err!=nil {t.Fatal(err)}
+	for i:=0;i<2;i++ {
+		// No network/model fixture here: the ordinary feed path has to reuse
+		// the result before attempting to download the example.org image.
+		if err=a.assessAutopilotPublicPosts(ctx,job,source,[]jx.M{post});err!=nil {t.Fatal(err)}
+	}
+	var reusedHash string
+	if err=d.Pool.QueryRow(ctx,`SELECT content_hash FROM source_autopilot_post_evidence WHERE topic_key=$1 AND source_id=$2 AND eligible`,key,source).Scan(&reusedHash);err!=nil || reusedHash!="image:"+autopilotMediaDigest(data) {t.Fatalf("feed evidence: %q %v",reusedHash,err)}
+	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM source_autopilot_content_results WHERE topic_key=$1 AND source_id=$2`,key,source).Scan(&count);err!=nil || count!=1 {t.Fatalf("reused content: %d %v",count,err)}
+	if reused,err:=a.reuseDirectFeedAssessment(ctx,job,source,jx.Merge(post,jx.M{"text":"changed caption"}));err!=nil || reused {t.Fatalf("edited post reused: %v %v",reused,err)}
+	if _,err=d.Pool.Exec(ctx,`UPDATE source_autopilot_sources SET evidence=jsonb_build_object('full_recheck_at',$3::bigint) WHERE topic_key=$1 AND source_id=$2`,key,source,time.Now().Add(time.Hour).Unix());err!=nil {t.Fatal(err)}
+	if reused,err:=a.reuseDirectFeedAssessment(ctx,job,source,post);err!=nil || reused {t.Fatalf("old generation reused: %v %v",reused,err)}
 	if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(post));err!=nil {t.Fatal(err)}
 	if err=a.autopilotAssessDirectImagesWith(ctx,job,candidates,fetch,model);err!=nil {t.Fatal(err)}
 	if fetches!=1 || models!=1 {t.Fatal("outdated input reassessed")}

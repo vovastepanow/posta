@@ -30,6 +30,16 @@ func (a *App) reuseDirectFeedAssessment(ctx context.Context, job *autopilotJob, 
 	}
 	hash := repeatDigest(key)
 	at := time.Now()
+	// Most feed posts have never been seen by direct discovery. Avoid a
+	// leased write transaction for those posts; repeat every condition
+	// under the lease before actually transferring proof.
+	var exists bool
+	if err := a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_direct_results
+		WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4
+		AND policy_version=$5 AND assessed_at >= $6)`,job.Scope,job.TopicKey,source,hash,
+		TopicProfileVersion,at.Add(-autopilotDirectMaxAge).Unix()).Scan(&exists); err != nil || !exists {
+		return false,err
+	}
 	reused := false
 	err := withAutopilotLease(ctx, a.DB, job, func(tx pgx.Tx) error {
 		if err := ensureAutopilotShadowDemand(ctx, tx, job); err != nil {

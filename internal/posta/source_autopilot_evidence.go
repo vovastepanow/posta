@@ -56,7 +56,7 @@ func writeAutopilotPostEvidenceTx(ctx context.Context, tx pgx.Tx, job *autopilot
 			(EXCLUDED.input_revision<>'' AND EXCLUDED.input_revision<>source_autopilot_post_evidence.input_revision))`,
 		job.Scope, job.TopicKey, source, e.PostHash, e.ContentHash, TopicProfileVersion, e.PublishedAt, e.ObservedAt, e.Relevant, e.Eligible, e.Advertising, revision)
 	return err
-}}
+}
 
 type autopilotEvidenceStats struct {
 	Evaluated, Relevant, Eligible, Advertising, Duplicates, FreshUnique, CuratedUnique, SuccessfulPasses int
