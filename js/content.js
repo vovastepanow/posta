@@ -239,6 +239,8 @@ let lastParserRuntimeLogAt = 0;
 /** Первая запись пула; пока парсер ищет — повтор каждые 3 с. */
 let itemRequest = 0;
 let poolRequest = 0;
+let itemController = null;
+let poolController = null;
 let lastPoolRefresh = 0;
 let poolCards = new Map();
 
@@ -251,9 +253,12 @@ function markPoolSelection() {
 
 async function refreshContentPool() {
     const request = ++poolRequest;
+    poolController?.abort();
+    const controller = new AbortController();
+    poolController = controller;
     lastPoolRefresh = Date.now();
     try {
-        const data = await api('content_pool');
+        const data = await api('content_pool', { signal: controller.signal });
         if (request !== poolRequest) return;
         const items = data.items || [];
         $('content-pool-count').textContent = String(items.length);
@@ -288,14 +293,20 @@ async function refreshContentPool() {
         $('content-pool-grid').replaceChildren();
         $('content-pool-count').textContent = '';
         poolCards.clear();
+    } finally {
+        if (poolController === controller) poolController = null;
     }
 }
 
 export async function loadCurrentItem(itemKey = '') {
     const request = ++itemRequest;
+    itemController?.abort();
+    const controller = new AbortController();
+    itemController = controller;
     clearTimeout(state.poll);
+    stopItemVideo();
     try {
-        const data = await api('get_current_item', { params: itemKey ? { item_key: itemKey } : {} });
+        const data = await api('get_current_item', { params: itemKey ? { item_key: itemKey } : {}, signal: controller.signal });
         if (request !== itemRequest) return;
         if (data.status === 'loading') {
             state.item = null;
@@ -327,6 +338,7 @@ export async function loadCurrentItem(itemKey = '') {
         if (itemKey && error.status === 404) return loadCurrentItem();
         showArea('error', `Не удалось загрузить запись: ${error.message}`);
     } finally {
+        if (itemController === controller) itemController = null;
         if (request === itemRequest) refreshContentPool();
     }
 }

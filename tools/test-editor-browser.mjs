@@ -764,6 +764,29 @@ try{
     await contentPage.evaluate(()=>window.loadFixtureContent());
     await contentPage.waitForFunction(()=>document.querySelector('#content-pool-grid').textContent.includes('Changed'));
     assert.equal(await contentCards.first().getAttribute('data-preserved'),'yes');
+    await contentPage.evaluate(async()=>{
+        const fetchOriginal=window.fetch;
+        let aborted=false, entered;
+        const entry=new Promise(resolve=>{entered=resolve;});
+        window.fetch=(url,options)=>{
+            const params=new URL(url,location.href).searchParams;
+            if(params.get('action')==='get_current_item'&&params.get('item_key')==='old'){
+                entered();
+                return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>{
+                    aborted=true;reject(new DOMException('Aborted','AbortError'));
+                },{once:true}));
+            }
+            return fetchOriginal(url,options);
+        };
+        try {
+            const old=window.loadFixtureContent('old');
+            await entry;
+            await window.loadFixtureContent('a');
+            await old;
+            if(!aborted)throw Error('Previous item request was not aborted');
+            if(!document.querySelector('#item-post').textContent.includes('Current post'))throw Error('Cancelled response replaced current post');
+        }finally{window.fetch=fetchOriginal;}
+    });
     emptyContent=true;
     await contentPage.evaluate(()=>window.loadFixtureContent());
     assert.equal(await contentPage.locator('#item-post').evaluate(n=>n.childElementCount),0);
