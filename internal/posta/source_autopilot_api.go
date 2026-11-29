@@ -109,11 +109,11 @@ func readAutopilotSourceTotals(ctx context.Context, q db.Querier, scope, key str
 }
 
 type autopilotQueueSnapshot struct {
-	Totals                                            autopilotSourceTotals
+	Totals                                             autopilotSourceTotals
 	Ready, Delayed, Unchecked, RecentChecks, AIPending int
 	ReauditTotal, ReauditChecked, ReauditReady         int
-	Reasons                                           map[string]jx.M
-	AssessmentCauses                                  jx.M
+	Reasons                                            map[string]jx.M
+	AssessmentCauses                                   jx.M
 }
 
 // One grouped read keeps lifecycle counts, queue readiness and reason
