@@ -64,9 +64,6 @@ func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJo
 			job.TopicKey, source).Scan(&excluded); err != nil || excluded {
 			return err
 		}
-		if err := storeAssessedPublicPost(ctx, tx, source, input); err != nil {
-			return err
-		}
 		revision, err := autopilotInputRevision(ctx, tx, input)
 		if err != nil {
 			return err
@@ -77,6 +74,9 @@ func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJo
 		}
 		verifiedRevision, err := autopilotInputRevision(ctx, tx, originalRepresentation)
 		if err != nil || verifiedRevision != revision || CandidatePostKey(input) != CandidatePostKey(post) {
+			return err
+		}
+		if err := storeAssessedPublicPost(ctx, tx, source, input); err != nil {
 			return err
 		}
 		current, err := autopilotPublicRevisionCurrent(ctx, tx, source, CandidatePostKey(input), revision, true)

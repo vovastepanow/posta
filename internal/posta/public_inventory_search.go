@@ -169,15 +169,7 @@ LIMIT $3`
 // A verified direct result is permission to discover this exact public post,
 // not permission to search the entire source. An edit, expiration, or a
 // public exclusion removes that proof immediately.
-const publicDirectInventorySearchSQL = `WITH q AS (
-	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
-		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
-		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
-)
-SELECT p.source_key,p.platform,p.data
-FROM public_posts p CROSS JOIN q
-WHERE posta_public_search_vector(p.data) @@ q.terms
-	AND NOT (p.source_key=ANY($5::text[]))
+const publicDirectInventoryProofSQL = `NOT (p.source_key=ANY($5::text[]))
 	AND ` + publicEmbeddingSafeSQL + `
 	AND EXISTS (SELECT 1 FROM source_autopilot_direct_results r
 		WHERE r.scope='public' AND r.source_id=p.source_key
@@ -186,7 +178,17 @@ WHERE posta_public_search_vector(p.data) @@ q.terms
 		AND posta_autopilot_input_revision(p.data)=` + autopilotDirectRevisionSQL + `
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
 			WHERE o.scope='public' AND o.owner_id='' AND o.topic_key=r.topic_key
-			AND o.source_id=r.source_id AND o.decision='excluded'))
+			AND o.source_id=r.source_id AND o.decision='excluded'))`
+
+const publicDirectInventorySearchSQL = `WITH q AS (
+	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
+)
+SELECT p.source_key,p.platform,p.data
+FROM public_posts p CROSS JOIN q
+WHERE posta_public_search_vector(p.data) @@ q.terms
+	AND ` + publicDirectInventoryProofSQL + `
 ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
 	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
 
@@ -198,16 +200,7 @@ const publicDirectMediaSearchSQL = `WITH q AS (
 SELECT p.source_key,p.platform,p.data
 FROM public_post_media_observations m JOIN public_posts p USING(source_key,post_key) CROSS JOIN q
 WHERE posta_public_media_vector(m.description) @@ q.terms
-	AND NOT (p.source_key=ANY($5::text[]))
-	AND ` + publicEmbeddingSafeSQL + `
-	AND EXISTS (SELECT 1 FROM source_autopilot_direct_results r
-		WHERE r.scope='public' AND r.source_id=p.source_key
-		AND r.post_hash=encode(sha256(convert_to(p.post_key,'UTF8')),'hex')
-		AND r.policy_version=$2 AND r.published_at >= $3 AND r.assessed_at >= $3
-		AND posta_autopilot_input_revision(p.data)=` + autopilotDirectRevisionSQL + `
-		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
-			WHERE o.scope='public' AND o.owner_id='' AND o.topic_key=r.topic_key
-			AND o.source_id=r.source_id AND o.decision='excluded'))
+	AND ` + publicDirectInventoryProofSQL + `
 ORDER BY ts_rank_cd(posta_public_media_vector(m.description),q.terms) DESC,
 	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
 
