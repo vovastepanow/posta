@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/url"
+	"sort"
 	"os"
 	"strings"
 	"testing"
@@ -100,6 +102,7 @@ type openAuditSample struct {
 type openAuditSourceResult struct {
 	Platform, ID, Cohort, Status string
 	HTTP, Parsed, Added, Excluded, Duplicates int
+	Fresh, SourceMatched, FreshSourceMatched, StageText, StageImage, StageComplex int
 }
 
 type openAuditCorpus struct {
@@ -240,8 +243,18 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 						switch openAuditAdd(&c,src,p,urls,texts) {
 						case "added":
 							row.Added++
+							sample:=c.Samples[len(c.Samples)-1]
+							source:=src.Platform+":"+src.ID
+							if src.Platform==PlatformTelegram {source="telegram:"+src.ID} else if src.Platform==PlatformRSS {source="rss:"+src.ID}
+							if sample.Fresh {row.Fresh++}
+							if autopilotPostMatchesSource(source,p) {row.SourceMatched++;if sample.Fresh {row.FreshSourceMatched++}}
+							if len(autopilotSafePostHints(source,[]jx.M{p},c.AsOf))>0 {row.StageText++}
+							if autopilotDirectImageInput(source,p,c.AsOf) {row.StageImage++}
+							if autopilotDirectComplexInput(source,p,c.AsOf) {row.StageComplex++}
+							if strings.Contains(src.ID,"www.theguardian.com/") && row.Added<=2 {
+								t.Logf("AUDIT_CDN source=%s images=%v",src.ID,openAuditURLShapes(jx.Strs(p,"images")))
+							}
 							if mediaPath!="" {
-								sample:=c.Samples[len(c.Samples)-1]
 								if sample.Fresh && (sample.Kind=="image" || sample.Kind=="album") && !sample.HasVideo {
 									mediaCandidates=append(mediaCandidates,openAuditMediaCandidate{Sample:sample,Post:p})
 								}
@@ -255,6 +268,7 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 		}
 		c.Sources=append(c.Sources,row)
 		t.Logf("AUDIT_SOURCE platform=%s cohort=%s id=%s status=%s HTTP=%d parsed=%d unique=%d duplicate=%d excluded=%d",row.Platform,row.Cohort,row.ID,row.Status,row.HTTP,row.Parsed,row.Added,row.Duplicates,row.Excluded)
+		t.Logf("AUDIT_STAGE source=%s fresh=%d matched=%d fresh_matched=%d text=%d image=%d complex=%d",row.ID,row.Fresh,row.SourceMatched,row.FreshSourceMatched,row.StageText,row.StageImage,row.StageComplex)
 	}
 	out,err:=os.OpenFile(path,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
 	if err!=nil {t.Fatal(err)}
@@ -267,4 +281,18 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 	// A small sample is a measurable shortfall, never an accuracy failure.
 	if len(c.Samples)<c.Target {t.Logf("INTAKE_SHORTFALL missing=%d",c.Target-len(c.Samples))}
 	if mediaPath!="" {runOpenAuditMediaIntake(t,mediaPath,mediaCandidates)}
+}
+
+// Only structural metadata: never print CDN query values or full media URLs.
+func openAuditURLShapes(raws []string) []string {
+	var out []string
+	for _,raw:=range raws {
+		u,err:=url.Parse(raw)
+		if err!=nil {out=append(out,"invalid");continue}
+		var keys []string
+		for k:=range u.Query() {keys=append(keys,k)}
+		sort.Strings(keys)
+		out=append(out,u.Hostname()+":"+auditSHA256(u.Path)[:12]+":"+strings.Join(keys,","))
+	}
+	return out
 }
