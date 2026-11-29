@@ -308,6 +308,10 @@ func (a *App) saveAutopilotDirectComplexResult(ctx context.Context, job *autopil
 	} else {
 		analysis["direct_video_assessed"]=true
 	}
+	// Do not index a partial album observation. For an all-video album
+	// every member has an independently obtained neutral description.
+	neutral:=prepared.observation
+	for _,member:=range members {if jx.Str(member,"video")=="" {neutral="";break}}
 	u:=a.User(ctx,"",nil)
 	if !autopilotDirectPostEligible(u,source,job.Topic,post,analysis,time.Now().Unix()) {return false,nil}
 	return a.persistAutopilotDirectResult(ctx,job,source,input,post,analysis,func()error{
@@ -315,7 +319,7 @@ func (a *App) saveAutopilotDirectComplexResult(ctx context.Context, job *autopil
 			if _,err:=a.MediaWrite(file.name,file.data);err!=nil {return err}
 		}
 		return nil
-	})
+	},neutral)
 }
 
 const autopilotDirectComplexMaxPerRun = 1

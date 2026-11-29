@@ -48,7 +48,7 @@ func (a *App) saveAutopilotDirectResult(ctx context.Context, job *autopilotJob, 
 
 // Preserve the raw public observation separately from the verified display
 // snapshot. Only the leased worker can attach newly analyzed public bytes.
-func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJob, source string, input, post, analysis jx.M, writeMedia func() error) (bool, error) {
+func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJob, source string, input, post, analysis jx.M, writeMedia func() error, neutralObservation ...string) (bool, error) {
 	saved := false
 	err := withAutopilotLease(ctx, a.DB, job, func(tx pgx.Tx) error {
 		if err := ensureAutopilotShadowDemand(ctx, tx, job); err != nil {
@@ -101,6 +101,14 @@ func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJo
 			job.Scope, job.TopicKey, source, repeatDigest(CandidatePostKey(post)), jx.Marshal(post),
 			jx.Marshal(analysis), jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion, revision)
 		saved = err == nil && tag.RowsAffected() == 1
+		if saved && len(neutralObservation) == 1 && strings.TrimSpace(neutralObservation[0]) != "" {
+			// This is an independently validated, topic-neutral description,
+			// not the editorial model's relevance explanation. Do not replace
+			// a description already indexed for this exact input revision.
+			_, err = tx.Exec(ctx, `INSERT INTO public_post_media_observations(source_key,post_key,description,observed_at)
+				VALUES($1,$2,$3,$4) ON CONFLICT(source_key,post_key) DO NOTHING`,
+				source, CandidatePostKey(input), trimRunes(neutralObservation[0], 12000), now())
+		}
 		return err
 	})
 	return saved && err == nil, err

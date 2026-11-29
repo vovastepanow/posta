@@ -93,6 +93,7 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 			lists = append(lists, u.searchPublicMedia(ctx, term, allowed))
 		}
 		lists = append(lists, u.searchDirectPublicLexical(ctx, term, blocked, sourceAllowed))
+		lists = append(lists, u.searchDirectPublicMedia(ctx, term, blocked, sourceAllowed))
 		if ctx.Err() != nil {
 			break
 		}
@@ -189,6 +190,27 @@ WHERE posta_public_search_vector(p.data) @@ q.terms
 ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
 	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
 
+const publicDirectMediaSearchSQL = `WITH q AS (
+	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
+)
+SELECT p.source_key,p.platform,p.data
+FROM public_post_media_observations m JOIN public_posts p USING(source_key,post_key) CROSS JOIN q
+WHERE posta_public_media_vector(m.description) @@ q.terms
+	AND NOT (p.source_key=ANY($5::text[]))
+	AND ` + publicEmbeddingSafeSQL + `
+	AND EXISTS (SELECT 1 FROM source_autopilot_direct_results r
+		WHERE r.scope='public' AND r.source_id=p.source_key
+		AND r.post_hash=encode(sha256(convert_to(p.post_key,'UTF8')),'hex')
+		AND r.policy_version=$2 AND r.published_at >= $3 AND r.assessed_at >= $3
+		AND posta_autopilot_input_revision(p.data)=` + autopilotDirectRevisionSQL + `
+		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
+			WHERE o.scope='public' AND o.owner_id='' AND o.topic_key=r.topic_key
+			AND o.source_id=r.source_id AND o.decision='excluded'))
+ORDER BY ts_rank_cd(posta_public_media_vector(m.description),q.terms) DESC,
+	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
+
 func (u *U) directInventoryBlockedSources() []string {
 	blocked := []string{}
 	catalog := u.Catalog()
@@ -203,7 +225,15 @@ func (u *U) directInventoryBlockedSources() []string {
 }
 
 func (u *U) searchDirectPublicLexical(ctx context.Context, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
-	rows, err := u.DB.Pool.Query(ctx, publicDirectInventorySearchSQL, query, TopicProfileVersion,
+	return u.searchDirectPublicIndex(ctx, publicDirectInventorySearchSQL, query, blocked, allowed)
+}
+
+func (u *U) searchDirectPublicMedia(ctx context.Context, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+	return u.searchDirectPublicIndex(ctx, publicDirectMediaSearchSQL, query, blocked, allowed)
+}
+
+func (u *U) searchDirectPublicIndex(ctx context.Context, sql, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+	rows, err := u.DB.Pool.Query(ctx, sql, query, TopicProfileVersion,
 		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, blocked)
 	if err != nil {
 		return nil
