@@ -94,6 +94,25 @@ func TestVisiblePoolQuotaPostgres(t *testing.T) {
 	if len(u.Pool()) != 3 {
 		t.Fatal("filtering removed stored records")
 	}
+	stale := jx.Merge(photo, jx.M{"image": "https://example.org/stale.jpg", "pooled_at": now() - 8*86400})
+	failed := jx.Merge(video, jx.M{"image": "https://example.org/failed.jpg", "video_page": "https://www.youtube.com/watch?v=zzzzzzzzzzz", "video_unavailable": true})
+	retryable := jx.M{"image": "https://example.org/retryable.jpg", "video_via": "tgu", "video_unavailable": true, "video_page": "https://t.me/fixture/1", "topic": "Мемы", "posted_at": now(), "pooled_at": now()}
+	unstamped := jx.M{"image": "https://example.org/unstamped.jpg", "topic": "Мемы", "posted_at": now()}
+	if _, err := u.PoolUpdate(func(pool []jx.M) []jx.M {
+		return append(pool, stale, failed, retryable, unstamped)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := u.maintainedPool()
+	if err != nil || len(snapshot) != 5 {
+		t.Fatalf("maintained pool size=%d err=%v", len(snapshot), err)
+	}
+	stored := u.Pool()
+	if len(stored) != len(snapshot) || PoolFindItem(stored, ContentItemKey(stale)) != nil || PoolFindItem(stored, ContentItemKey(failed)) != nil ||
+		PoolFindItem(stored, ContentItemKey(other)) == nil || PoolFindItem(stored, ContentItemKey(retryable)) == nil ||
+		jx.Int(PoolFindItem(stored, ContentItemKey(unstamped)), "pooled_at") <= 0 {
+		t.Fatalf("maintenance removed unrelated records or did not persist stamp: %v", stored)
+	}
 }
 
 func TestPoolQuotaStateCountsOnce(t *testing.T) {
