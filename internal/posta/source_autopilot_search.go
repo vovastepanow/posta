@@ -137,6 +137,12 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	var statuses map[string]string
 	directAttempted := false
 	searchOutcome := "not_started"
+	checkpoint := jx.Unmarshal(job.Checkpoint)
+	if checkpoint == nil {
+		checkpoint = jx.M{}
+	}
+	checkpoint["last_cached_feed_posts"] = 0
+	job.Checkpoint = jx.Marshal(checkpoint)
 	err = a.autopilotShadowSearchWith(ctx, job, func(ctx context.Context) ([]DiscoveryCandidate, error) {
 		// Explore multiple platforms until a useful pool is found. Keep a
 		// generous per-cycle safety ceiling so a broken backend cannot loop
@@ -572,22 +578,32 @@ func autopilotAssessablePostCandidatesWith(by map[string][]jx.M, at int64, limit
 				continue
 			}
 			filtered[platform] = append(filtered[platform], safe[0])
-			// Every item has already passed the same safety checks. Retain
-			// the first unique hints without revalidating the whole prefix.
-			if len(bySource[source]) < autopilotPostHintLimit {
-				key := CandidatePostKey(safe[0])
-				seen := seenBySource[source]
-				if seen == nil {
-					seen = map[string]bool{}
-					seenBySource[source] = seen
-				}
-				if !seen[key] {
-					seen[key] = true
-					bySource[source] = append(bySource[source], jx.Copy(safe[0]))
-				}
+			// Deduplicate the full bounded backend response before applying
+			// the per-source window. Otherwise the fifth and later posts
+			// of a stable listing never get an independent assessment.
+			key := CandidatePostKey(safe[0])
+			seen := seenBySource[source]
+			if seen == nil {
+				seen = map[string]bool{}
+				seenBySource[source] = seen
+			}
+			if !seen[key] {
+				seen[key] = true
+				bySource[source] = append(bySource[source], safe[0])
 			}
 			total++
 		}
+	}
+	for source, items := range bySource {
+		offset := 0
+		if len(items) > autopilotPostHintLimit {
+			offset = int(max(int64(0), turn) % int64(len(items)))
+		}
+		window := make([]jx.M, 0, min(len(items), autopilotPostHintLimit))
+		for i := 0; i < min(len(items), autopilotPostHintLimit); i++ {
+			window = append(window, jx.Copy(items[(offset+i)%len(items)]))
+		}
+		bySource[source] = window
 	}
 	all := autopilotCandidatesFromPosts(filtered, at, total)
 	if len(all) <= limit {

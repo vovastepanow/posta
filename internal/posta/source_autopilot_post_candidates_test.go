@@ -163,3 +163,26 @@ func TestAutopilotAssessablePostCandidatesHintCap(t *testing.T) {
 		t.Fatal("hint aliases the original post")
 	}
 }
+
+func TestAutopilotAssessablePostCandidatesRotatesPostsWithinSource(t *testing.T) {
+	at := time.Now().Unix()
+	const source = "telegram:stable_digest"
+	var posts []jx.M
+	for i := 1; i <= 11; i++ {
+		post := jx.M{"source_url": "https://t.me/stable_digest", "url": fmt.Sprintf("https://t.me/stable_digest/%d", i), "posted_at": at, "text": "Photography tutorial"}
+		posts = append(posts, post, post)
+	}
+	seen := map[string]bool{}
+	for turn := int64(0); turn < 11; turn++ {
+		candidates, hints := autopilotAssessablePostCandidates(map[string][]jx.M{PlatformTelegram: posts}, at, 1, turn)
+		if len(candidates) != 1 || len(hints[source]) != autopilotPostHintLimit {
+			t.Fatalf("turn=%d unexpected selection: %v %v", turn, candidates, hints)
+		}
+		for _, post := range hints[source] {
+			seen[jx.Str(post, "url")] = true
+		}
+	}
+	if len(seen) != 11 {
+		t.Fatalf("stable listing starved later posts: %v", seen)
+	}
+}
