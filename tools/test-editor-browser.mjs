@@ -617,6 +617,44 @@ try{
     await zoomPage.waitForTimeout(100);
     assert.equal(await zoomPage.locator('#image-viewer').isVisible(),true);
     await zoomPage.close();
+    const autoPage = await browser.newPage({viewport:{width:1440,height:900}});
+    autoPage.on('pageerror', e => errors.push(e.message));
+    let polls=0;
+    await autoPage.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        if (url.hostname!=='127.0.0.1')return route.abort();
+        if (url.pathname==='/index.php'&&url.searchParams.get('action')==='source_autopilot_status') {
+            polls++;
+            return route.fulfill({json:{auto_enabled:true,shadow_enabled:false,topics:[
+                {topic:'First',mode:'auto',attempts:1},{topic:'Second',mode:'auto',attempts:polls<3?1:2}
+            ]}});
+        }
+        return route.continue();
+    });
+    await autoPage.goto('http://127.0.0.1:' + server.address().port + '/home-test');
+    await autoPage.evaluate(async()=>{
+        const {loadAutopilot}=await import('/js/source-autopilot.js');
+        const {reconcileChildren}=await import('/js/dom-reconcile.js');
+        const root=document.createElement('div');
+        const [a,b,c]=['a','b','c'].map(s=>Object.assign(document.createElement('span'),{textContent:s}));
+        root.append(a,b,c);
+        reconcileChildren(root,[b,c,a]);
+        if(root.textContent!=='bca'||root.children[0]!==b)throw Error('Incorrect list reorder');
+        reconcileChildren(root,[c]);
+        if(root.textContent!=='c'||root.children[0]!==c)throw Error('Incorrect list removal');
+        window.pollAutopilot=loadAutopilot;
+        await loadAutopilot();
+        const rows=document.querySelectorAll('#autopilot-topics .autopilot-topic-row');
+        rows[0].dataset.preserved='yes';rows[1].dataset.preserved='yes';
+    });
+    await autoPage.evaluate(()=>window.pollAutopilot());
+    const autoRows=autoPage.locator('#autopilot-topics .autopilot-topic-row');
+    assert.equal(await autoRows.nth(0).getAttribute('data-preserved'),'yes');
+    assert.equal(await autoRows.nth(1).getAttribute('data-preserved'),'yes');
+    await autoPage.evaluate(()=>window.pollAutopilot());
+    assert.equal(await autoRows.nth(0).getAttribute('data-preserved'),'yes');
+    assert.equal(await autoRows.nth(1).getAttribute('data-preserved'),null);
+    await autoPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

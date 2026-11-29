@@ -1,6 +1,7 @@
 // Автопилот источников: состояние, диагностика, история и отчёты.
 import { $, DEBUG_MODE, api, el, formatAgo, isTabActive } from './core.js';
 import { openAutopilotSourceDialog } from './source-autopilot-sources.js';
+import { reconcileChildren } from './dom-reconcile.js';
 import { autopilotSourceStates, autopilotDiagnosticReport, autopilotExportSourcesForTopic } from './source-autopilot-model.js';
 
 const fetchAutopilotSourcePage = params => api('source_autopilot_sources', { params });
@@ -10,16 +11,25 @@ let autopilotStatusLoading = false;
 let autopilotStatusRevision = 0;
 let autopilotPendingMutations = 0;
 let autopilotMutationQueue = Promise.resolve();
-function renderAutopilot(data) {
+let topicRows = new Map();
+
+function renderAutopilot(data, force = false) {
     latestAutopilotDiagnostic = data;
     renderAutopilotWarmup(data);
     const container = $('autopilot-topics');
     const histories = new Map([...container.querySelectorAll('details[data-autopilot-history]')]
         .map(node => [node.dataset.autopilotHistory, node]));
-    container.replaceChildren();
+    const nextRows = new Map();
     const backends = (data.backends || []).filter(backend => backend.enabled).map(backend => backend.name).join(', ') || 'не включены';
     $('autopilot-status').textContent = `Версия сервера: ${data.server_revision || 'неизвестна'}. Теневой режим на сервере: ${data.shadow_enabled ? 'включён' : 'выключен'}; автоматический: ${data.auto_enabled ? 'включён' : 'выключен'}. Настроенные площадки: ${backends}.`;
     for (const topic of data.topics || []) {
+        const key = JSON.stringify([topic.topic, topic.mode]);
+        const signature = JSON.stringify([topic, data.auto_enabled, data.shadow_enabled]);
+        const cached = topicRows.get(key);
+        if (!force && cached?.signature === signature) {
+            nextRows.set(key, cached);
+            continue;
+        }
         const number = value => Number(value || 0).toLocaleString('ru-RU');
         const dateTime = stamp => stamp ? new Date(stamp * 1000).toLocaleString('ru-RU') : 'ещё нет';
         const failureNames = {
@@ -285,9 +295,12 @@ function renderAutopilot(data) {
             try { await mutateAutopilot('source_autopilot_pause', { topic: topic.topic, paused: !topic.paused }); }
             catch (error) { $('autopilot-status').textContent = `Не удалось изменить паузу: ${error.message}`; pause.disabled = false; }
         });
-        container.append(el('div', { className: 'autopilot-topic-row' }, description,
-            el('div', { className: 'autopilot-topic-actions' }, modeSelect, blogFilter, pause, request), history));
+        const node = el('div', { className: 'autopilot-topic-row' }, description,
+            el('div', { className: 'autopilot-topic-actions' }, modeSelect, blogFilter, pause, request), history);
+        nextRows.set(key, {signature, node});
     }
+    reconcileChildren(container, [...nextRows.values()].map(entry => entry.node));
+    topicRows = nextRows;
 }
 
 function createAutopilotHistory(topic, key) {
@@ -454,7 +467,9 @@ async function mutateAutopilot(action, body) {
     const request = autopilotMutationQueue.then(() => api(action, { body }));
     autopilotMutationQueue = request.catch(() => {});
     try {
-        renderAutopilot(await request);
+        // A mutation may have disabled controls even when the response
+        // is identical. Rebuild them from the authoritative server state.
+        renderAutopilot(await request, true);
     } finally {
         autopilotPendingMutations--;
     }

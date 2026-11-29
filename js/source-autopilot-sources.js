@@ -1,5 +1,6 @@
 import { api, el } from './core.js';
 import { collectSourcePages } from './source-pages.js';
+import { reconcileChildren } from './dom-reconcile.js';
 import { autopilotSourceIdentity, autopilotSourceStates, autopilotSourceStateLabels, autopilotSourceReasonLabels } from './source-autopilot-model.js';
 
 let autopilotSourceDialog = null;
@@ -111,10 +112,7 @@ export function openAutopilotSourceDialog(topic, state, count) {
             next.set(item.source_id, old?.signature === signature ? old :
                 {signature, node: autopilotSourceCard(item)});
         }
-        const nodes = [...next.values()].map(entry => entry.node);
-        const unchanged = list.children.length === nodes.length &&
-            nodes.every((node, i) => list.children[i] === node);
-        if (!unchanged) list.replaceChildren(...nodes);
+        reconcileChildren(list, [...next.values()].map(entry => entry.node));
         cards = next;
     }
     const loadAllSources = async () => {
