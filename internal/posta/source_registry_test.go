@@ -157,3 +157,23 @@ func TestThreadRemovalPreservesHistoryAndOtherTopics(t *testing.T) {
 		t.Fatalf("thread removal damaged source history: %#v %#v", d.Suggestions, d.Votes)
 	}
 }
+
+func TestRegistryOpenIntentDoesNotInheritHistoricalRejection(t *testing.T) {
+	const at = int64(1790000000)
+	r := &registryRow{Status: RegStatusRejected, Topics: map[string]registryTopic{
+		TopicNorm("C++"): {Score: 5, At: at},
+		"intent:v2:" + literalIntentDigest("C#"): {Score: 5, At: at},
+	}}
+	if v, _ := registryDecide(r, "C++", at, 0, 60, true); v != regNew {
+		t.Fatal("historical lossy classification rejected exact intent")
+	}
+	if v, _ := registryDecide(r, "C#", at, 0, 60, true); v != regSkip {
+		t.Fatal("exact rejection was lost")
+	}
+	if v, _ := registryDecide(r, "C", at, 0, 60, true); v != regNew {
+		t.Fatal("different literal intent inherited rejection")
+	}
+	if v, _ := registryDecide(&registryRow{Status: RegStatusDead}, "C++", at, 0, 60, true); v != regSkip {
+		t.Fatal("global availability protection was lost")
+	}
+}

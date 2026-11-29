@@ -68,7 +68,7 @@ func registryRetryDelay(attempts int) int64 {
 }
 
 // registryDecide — решение по строке реестра для темы. nil — источника в реестре нет.
-func registryDecide(r *registryRow, topic string, at, recheckDays, sampleDays int64) (registryVerdict, string) {
+func registryDecide(r *registryRow, topic string, at, recheckDays, sampleDays int64, open ...bool) (registryVerdict, string) {
 	if r == nil {
 		return regNew, ""
 	}
@@ -91,7 +91,14 @@ func registryDecide(r *registryRow, topic string, at, recheckDays, sampleDays in
 	case RegStatusUkraine:
 		return regSkip, "украинский источник"
 	case RegStatusRejected:
-		if t, ok := r.Topics[TopicNorm(topic)]; ok {
+		// Historical topic keys discarded punctuation and can identify several
+		// different requests. Do not treat those model rejections as proof
+		// against a new exact intent. Global network/safety rules remain.
+		key := TopicNorm(topic)
+		if len(open) > 0 && open[0] {
+			key = "intent:v2:" + literalIntentDigest(topic)
+		}
+		if t, ok := r.Topics[key]; ok {
 			if recheckDays > 0 && at-t.At >= recheckDays*config.DaySeconds {
 				return regNew, ""
 			}
@@ -167,7 +174,7 @@ func (u *U) RegistryVerdict(sid, topic string) (registryVerdict, string, *regist
 			}
 		}
 	}
-	v, reason := registryDecide(r, topic, now(), int64(u.TInt("registry_recheck_days")), int64(u.TInt("registry_sample_days")))
+	v, reason := registryDecide(r, topic, now(), int64(u.TInt("registry_recheck_days")), int64(u.TInt("registry_sample_days")), u.openProfilesEnabled())
 	return v, reason, r
 }
 

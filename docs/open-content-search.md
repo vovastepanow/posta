@@ -342,3 +342,5 @@ audio_requires_full_analysis; в диагностике оно не смешив
 Новые поисковые профили получают 128-битный идентификатор; старые сохранённые идентификаторы не меняются. Повторное создание профиля проверяется внутри транзакции каталога и не перезаписывает готовые критерии, даже если локальный снимок другого процесса устарел. Конфликт ID разных буквальных запросов отклоняется.
 
 Open query planning treats lexical keywords as retrieval hints, not mandatory conditions. Telegram native results reach the existing bounded ranking stage even when their captions lack literal query words. The no-model fallback does not invent a required keyword from the longest word of a negative qualification.
+
+Historical model rejections in the old source registry cannot suppress a different literal request. Open-mode registry lookups require an exact intent key; global availability/safety blocks and explicit owner overrides are retained. The optional imageboard thread cache also uses a versioned literal-intent key.

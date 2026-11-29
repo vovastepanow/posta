@@ -102,6 +102,9 @@ func (u *U) ImageboardThreadScores(topic, board string, threads []threadInfo) ma
 			continue
 		}
 		key := "thread_topic:" + TopicNorm(topic) + ":" + board + ":" + t.ID
+		if u.openProfilesEnabled() {
+			key = "thread_topic:v2:" + literalIntentDigest(topic) + ":" + board + ":" + t.ID
+		}
 		var cached struct {
 			Score *int `json:"score"`
 		}
