@@ -825,12 +825,16 @@ func (a *App) MediaExisting(url string) string {
 
 func MediaItemURLs(item jx.M) []string {
 	var out []string
-	for _, e := range append([]jx.M{item}, jx.Maps(item, "gallery")...) {
+	add := func(e jx.M) {
 		for _, f := range []string{"image_local", "video_local"} {
 			if s := jx.Str(e, f); s != "" {
 				out = append(out, s)
 			}
 		}
+	}
+	add(item)
+	for _, e := range jx.Maps(item, "gallery") {
+		add(e)
 	}
 	return out
 }
@@ -917,19 +921,33 @@ func (u *U) MediaCleanup(pool []jx.M, includeFresh, force bool) int {
 
 // MediaReleaseRemoved — файлы записей, которые были в before и пропали из after.
 func (a *App) MediaReleaseRemoved(ctx context.Context, before, after []jx.M) {
+	for _, url := range removedMediaURLs(before, after) {
+		a.MediaRemove(ctx, url)
+	}
+}
+
+// A main image may also appear in its gallery and in multiple old posts.
+// One live database reference check per removed URL is sufficient.
+func removedMediaURLs(before, after []jx.M) []string {
+	if len(before) == 0 {
+		return nil
+	}
 	kept := map[string]bool{}
 	for _, it := range after {
 		for _, url := range MediaItemURLs(it) {
 			kept[url] = true
 		}
 	}
+	var removed []string
 	for _, it := range before {
 		for _, url := range MediaItemURLs(it) {
 			if !kept[url] {
-				a.MediaRemove(ctx, url)
+				kept[url] = true
+				removed = append(removed, url)
 			}
 		}
 	}
+	return removed
 }
 
 // PruneOldPool removes collected posts after a week, including archived fallback items.
