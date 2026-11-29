@@ -682,6 +682,31 @@ try{
     await blobPage.getByRole('button',{name:'Убрать из поста'}).click();
     assert.equal(await blobPage.evaluate(url=>fetch(url).then(()=>true,()=>false),blobURL),false);
     await blobPage.close();
+    const undoPage=await browser.newPage();
+    undoPage.on('pageerror', e => errors.push(e.message));
+    const cancelled=[];
+    await undoPage.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        if (url.hostname!=='127.0.0.1') return route.abort();
+        if (url.pathname==='/index.php' && url.searchParams.get('action')==='telegram_cancel') {
+            const body=route.request().postDataJSON();
+            cancelled.push(body);
+            return route.fulfill({status:body.id==='bad'?409:200,json:body.id==='bad'?{error:'Already sending',message:'Already sending'}:{cancelled:1,errors:[]}});
+        }
+        return route.continue();
+    });
+    await undoPage.goto('http://127.0.0.1:'+server.address().port);
+    await undoPage.evaluate(async()=>{
+        const {undoable}=await import('/js/calendar-pool.js');
+        const note=document.createElement('p');
+        document.body.append(note);
+        undoable(['one','one','bad'],note,{reload:()=>{window.didReload=true;}});
+    });
+    await undoPage.getByRole('button',{name:/Отменить/}).click();
+    await undoPage.waitForFunction(()=>window.didReload);
+    assert.deepEqual(cancelled,[{id:'one',only:true},{id:'bad',only:true}]);
+    assert.match(await undoPage.locator('p').textContent(),/Отменено: 1\. Не удалось:/);
+    await undoPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

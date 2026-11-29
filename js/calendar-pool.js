@@ -23,13 +23,18 @@ export async function planPanel(ctx) {
             replace: () => { if (replaceRow(row, rows, pool)) redraw(); else note.textContent = 'В Предложке больше нет подходящих постов.'; },
             remove: () => { rows.splice(i, 1); redraw(); }
         }, ctx.best)) : [el('li', { className: 'account-muted', textContent: 'Свободных дыр в ближайшую неделю нет.' })]));
-        apply.disabled = !rows.length;
+        apply.disabled = submitting || !rows.length;
+        list.inert = submitting;
         count.textContent = rows.length ? `План: ${rows.length} ${rows.length < 5 ? 'поста' : 'постов'}` : 'План пуст';
     };
     const count = el('p', { className: 'cal-plan-count' });
+    let submitting = false;
     const note = el('p', { className: 'cal-plan-note', role: 'status' });
     const apply = el('button', { type: 'button', className: 'primary-button', textContent: 'Поставить в очередь', onclick: async () => {
+        if (submitting || !rows.length) return;
+        submitting = true;
         apply.disabled = true;
+        list.inert = true;
         note.textContent = 'Ставлю в очередь…';
         try {
             const items = rows.map(r => ({ slot_at: r.slot_at, channel: r.channel, item_key: r.item_key, image: r.image, text: cleanCaption(r.text) }));
@@ -38,7 +43,7 @@ export async function planPanel(ctx) {
             note.textContent = `Поставлено ${result.posted.length} ${result.posted.length === 1 ? 'пост' : 'постов'}${errors.length ? '. Не вышло: ' + errors.join('; ') : ''}`;
             if (result.posted.length) undoable(result.posted, note, ctx);
             await ctx.reload();
-        } catch (error) { note.textContent = error.message; apply.disabled = false; }
+        } catch (error) { note.textContent = error.message; submitting = false; apply.disabled = !rows.length; list.inert = false; }
     } });
     redraw();
     return [count, list, el('div', { className: 'cal-pop-actions' }, apply), note];
@@ -78,8 +83,22 @@ export function undoable(ids, note, ctx) {
     undo.addEventListener('click', async () => {
         clearInterval(timer);
         undo.disabled = true;
-        for (const id of ids) await api('telegram_cancel', { body: { id } }).catch(() => null);
-        note.textContent = 'Отменено.';
+        let cancelled = 0;
+        const errors = [];
+        for (const id of new Set(ids)) {
+            try {
+                // Undo only the copies created by this operation, not other
+                // publications that happen to belong to the same group.
+                const result = await api('telegram_cancel', { body: { id, only: true } });
+                cancelled += Number(result.cancelled || 0);
+                errors.push(...(result.errors || []).map(e => e.error));
+            } catch (error) {
+                errors.push(error.message);
+            }
+        }
+        note.textContent = errors.length
+            ? `Отменено: ${cancelled}. Не удалось: ${errors.join('; ')}`
+            : 'Отменено.';
         undo.remove();
         await ctx.reload();
     });
