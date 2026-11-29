@@ -231,3 +231,23 @@ func TestOpenProfilesConcurrentEnsurePostgres(t *testing.T) {
 		t.Fatal("conflicting profile was saved")
 	}
 }
+
+func TestLiteralSourceCountsDoNotInheritOrDoubleCount(t *testing.T) {
+	d := &SourceDB{
+		Telegram: []jx.M{
+			{"id": "first", "topics": []string{"C++", " c++ ", "C#"}},
+			{"id": "second", "topics": []string{"C++ без рекламы"}},
+		},
+		VK: []jx.M{{"id": "third", "topics": []string{"C", "C#"}}},
+	}
+	counts := literalTopicSourceCounts(d)
+	a := &App{DB: &db.DB{}}
+	for query, want := range map[string]int{"C++": 1, "C#": 2, "C": 1, "C++ без рекламы": 1, "Programming": 0} {
+		if got := counts[literalIntentKey(query)]; got != want {
+			t.Errorf("batch %q=%d, want %d", query, got, want)
+		}
+		if got := a.TopicOwnSourceCount(&Topic{Title: query}, d); got != want {
+			t.Errorf("single %q=%d, want %d", query, got, want)
+		}
+	}
+}

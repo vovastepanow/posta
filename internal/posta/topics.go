@@ -510,6 +510,21 @@ func (a *App) TopicOwnSourceCount(e *Topic, d *SourceDB) int {
 	if d == nil {
 		d = a.Catalog()
 	}
+	if a.openProfilesEnabled() {
+		key := literalIntentKey(e.Title)
+		count := 0
+		for _, c := range CatalogKinds {
+			for _, s := range *d.List(c.Kind) {
+				for _, t := range jx.Strs(s, "topics") {
+					if literalIntentKey(t) == key {
+						count++
+						break
+					}
+				}
+			}
+		}
+		return count
+	}
 	names := map[string]bool{}
 	for _, n := range a.topicResolvedNames(e) {
 		names[n] = true
@@ -518,7 +533,7 @@ func (a *App) TopicOwnSourceCount(e *Topic, d *SourceDB) int {
 	for _, c := range CatalogKinds {
 		for _, s := range *d.List(c.Kind) {
 			for _, t := range jx.Strs(s, "topics") {
-				if (a.openProfilesEnabled() && a.TopicSame(t, e.Title)) || (!a.openProfilesEnabled() && names[TopicNorm(t)]) {
+				if names[TopicNorm(t)] {
 					count++
 					break
 				}
@@ -706,17 +721,59 @@ func (a *App) TopicPromptContext(topic string) string {
 	return "«" + e.Title + "» (" + strings.Join(notes, "; ") + ")"
 }
 
+// literalTopicSourceCounts counts each source once per exact intent.
+func literalTopicSourceCounts(d *SourceDB) map[string]int {
+	counts := map[string]int{}
+	for _, c := range CatalogKinds {
+		for _, source := range *d.List(c.Kind) {
+			seen := map[string]bool{}
+			for _, topic := range jx.Strs(source, "topics") {
+				key := literalIntentKey(topic)
+				if key != "" && !seen[key] {
+					counts[key]++
+					seen[key] = true
+				}
+			}
+		}
+	}
+	return counts
+}
+
+// TopicsPublic builds the list with one catalog scan rather than one scan
+// for every independent query displayed in the UI.
+func (u *U) TopicsPublic(profiles []*Topic, d *SourceDB) []jx.M {
+	out := make([]jx.M, 0, len(profiles))
+	if !u.openProfilesEnabled() {
+		for _, e := range profiles {
+			out = append(out, u.TopicPublic(e, d))
+		}
+		return out
+	}
+	if d == nil {
+		d = u.Catalog()
+	}
+	counts := literalTopicSourceCounts(d)
+	for _, e := range profiles {
+		out = append(out, u.openTopicPublic(e, counts[literalIntentKey(e.Title)]))
+	}
+	return out
+}
+
+func (u *U) openTopicPublic(e *Topic, own int) jx.M {
+	out := jx.M{"id": e.ID, "title": e.Title, "path": e.Title, "scope": "narrow", "nsfw": u.TopicIsRestricted(e.Title), "parent": nil,
+		"children": []string{}, "aliases": []string{}, "key": "", "hint": "", "about": "", "own_sources": own,
+		"uses_parent_sources": false, "hashtags": jx.M{}, "criteria": "", "exclude": "", "question": "", "profile": nil}
+	if p := openProfileCriteria(e); p != nil {
+		out["criteria"], out["exclude"], out["question"] = p.Criteria, p.Exclude, p.Question
+		out["profile"] = jx.M{"smart": p.Smart, "at": p.At}
+	}
+	return out
+}
+
 // TopicPublic — тема для интерфейса.
 func (u *U) TopicPublic(e *Topic, d *SourceDB) jx.M {
 	if u.openProfilesEnabled() {
-		out := jx.M{"id": e.ID, "title": e.Title, "path": e.Title, "scope":"narrow", "nsfw": u.TopicIsRestricted(e.Title), "parent":nil,
-			"children":[]string{}, "aliases":[]string{}, "key":"", "hint":"", "about":"", "own_sources":u.TopicOwnSourceCount(e,d),
-			"uses_parent_sources":false, "hashtags":jx.M{}, "criteria":"", "exclude":"", "question":"", "profile":nil}
-		if p := openProfileCriteria(e); p != nil {
-			out["criteria"], out["exclude"], out["question"] = p.Criteria, p.Exclude, p.Question
-			out["profile"] = jx.M{"smart": p.Smart, "at": p.At}
-		}
-		return out
+		return u.openTopicPublic(e, u.TopicOwnSourceCount(e, d))
 	}
 	parent := u.TopicParent(e)
 	own := u.TopicOwnSourceCount(e, d)

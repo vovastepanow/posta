@@ -58,11 +58,7 @@ func topicRecord(c *Ctx) (any, error) {
 }
 
 func topicsPublicList(u *posta.U) []jx.M {
-	d := u.Catalog()
-	var out []jx.M
-	for _, e := range u.VisibleSearchProfiles() {
-		out = append(out, u.TopicPublic(e, d))
-	}
+	out := u.TopicsPublic(u.VisibleSearchProfiles(), u.Catalog())
 	sort.SliceStable(out, func(i, j int) bool {
 		return jx.Str(out[i], "title") < jx.Str(out[j], "title")
 	})
