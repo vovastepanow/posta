@@ -340,3 +340,5 @@ audio_requires_full_analysis; в диагностике оно не смешив
 Редакционная оценка открытого запроса больше не требует отдельный score query_match: полный запрос, его уточнения и исключения оцениваются одним topic_match/relevance. Старые правила отдельного уточнения оставлены для исторических тестов. Ранее принятые оценки не инвалидируются массово; они прошли прежний дополнительный ограничитель.
 
 Новые поисковые профили получают 128-битный идентификатор; старые сохранённые идентификаторы не меняются. Повторное создание профиля проверяется внутри транзакции каталога и не перезаписывает готовые критерии, даже если локальный снимок другого процесса устарел. Конфликт ID разных буквальных запросов отклоняется.
+
+Open query planning treats lexical keywords as retrieval hints, not mandatory conditions. Telegram native results reach the existing bounded ranking stage even when their captions lack literal query words. The no-model fallback does not invent a required keyword from the longest word of a negative qualification.

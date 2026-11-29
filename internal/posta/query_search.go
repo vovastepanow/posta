@@ -36,7 +36,7 @@ type QueryPlan struct {
 
 // QuerySearchPlan — формулировки запроса. Кэш на 7 дней; без модели — сам запрос.
 func (u *U) QuerySearchPlan(query, topic string) QueryPlan {
-	prompt := u.prompt("query_plan", map[string]string{"query": query, "topic": topic})
+	prompt := u.queryPlanPrompt(query, topic)
 	settings := u.LLM.Settings()
 	private := u.TopicIsRestricted(topic) || u.TopicIsRestricted(query)
 	key := queryScoreCacheKey("plan", u.ID, prompt, string(jx.Marshal([]any{settings.Roles[llm.RoleSmart], settings.FastOnly, private})), "", "")
@@ -46,11 +46,20 @@ func (u *U) QuerySearchPlan(query, topic string) QueryPlan {
 	}
 	plan, ok := u.querySearchPlanModel(query, topic)
 	if !ok {
-		return queryPlanFallback(query)
+		return queryPlanFallbackForMode(query, u.openProfilesEnabled())
 	}
 	plan = queryPlanIncludeOriginal(query, plan)
 	u.CacheSet(u.Ctx, key, plan, querySearchPlanTTL)
 	return plan
+}
+
+// Retrieval hints must not turn a negative qualification into a keyword gate.
+func (u *U) queryPlanPrompt(query, topic string) string {
+	prompt := u.prompt("query_plan", map[string]string{"query": query, "topic": topic})
+	if u.openProfilesEnabled() {
+		prompt += "\nПолный запрос пользователя определяет подборку. Формулировки поиска — варианты для получения кандидатов, а не новые условия допуска. Поле must — только необязательные положительные подсказки для ранжирования. Не включай в must слова из исключений (например, реклама в запросе «без рекламы»). Если таких подсказок нет, верни пустой список."
+	}
+	return prompt
 }
 
 // querySearchPlanModel — один вызов модели: русские и английские формулировки, хэштеги, обязательные слова.
@@ -59,7 +68,7 @@ func (u *U) querySearchPlanModel(query, topic string) (QueryPlan, bool) {
 	list := jx.M{"type": "array", "items": str, "maxItems": 5}
 	schema := jx.M{"type": "object", "properties": jx.M{"ru": list, "en": list, "hashtags": list, "must": list},
 		"required": []string{"ru", "en", "hashtags", "must"}}
-	prompt := u.prompt("query_plan", map[string]string{"query": query, "topic": topic})
+	prompt := u.queryPlanPrompt(query, topic)
 	resp, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleSmart, Prompt: prompt, Schema: schema, MaxTokens: 300, Temperature: 0, UserID: u.ID, Quiet: true, Private: u.TopicIsRestricted(topic) || u.TopicIsRestricted(query)})
 	if err != nil {
 		return QueryPlan{}, false
@@ -73,7 +82,7 @@ func (u *U) querySearchPlanModel(query, topic string) (QueryPlan, bool) {
 	if len(plan.RU) == 0 {
 		return QueryPlan{}, false
 	}
-	if len(plan.Must) == 0 {
+	if len(plan.Must) == 0 && !u.openProfilesEnabled() {
 		plan.Must = []string{longestWord(query)}
 	}
 	return plan, true
@@ -99,6 +108,14 @@ func queryPlanIncludeOriginal(query string, plan QueryPlan) QueryPlan {
 // queryPlanFallback — без модели: сам запрос, хэштег из него и самое длинное слово как обязательное.
 func queryPlanFallback(query string) QueryPlan {
 	return QueryPlan{RU: []string{query}, EN: []string{query}, Hashtags: []string{"#" + spacesAllRe.ReplaceAllString(query, "")}, Must: []string{longestWord(query)}}
+}
+
+func queryPlanFallbackForMode(query string, open bool) QueryPlan {
+	plan := queryPlanFallback(query)
+	if open {
+		plan.Must = nil
+	}
+	return plan
 }
 
 func cleanPhrases(list []string, n int) []string {
@@ -253,7 +270,7 @@ func (u *U) querySearchTelegramChannels(ru, must []string) []jx.M {
 		}
 		src := jx.M{"id": name, "name": SourceDisplayName(PlatformTelegram, name)}
 		for _, p := range TelegramPostsFromHTML(page, src, config.TelegramPostsPerChannel, withText, 120) {
-			if !queryTextHitAny(jx.Str(p, "text"), must) && (jx.Str(p, "image") == "" || PostCaptionForAI(p) != "") {
+			if !queryTelegramCandidate(p, must, u.openProfilesEnabled()) {
 				continue
 			}
 			p["source_key"] = SourceIDFor(PlatformTelegram, name)
@@ -263,6 +280,13 @@ func (u *U) querySearchTelegramChannels(ru, must []string) []jx.M {
 		}
 	}
 	return out
+}
+
+// The common bounded ranker handles lexical priority for open requests.
+// A missing word, translation or negative qualification is not a verdict.
+func queryTelegramCandidate(post jx.M, must []string, open bool) bool {
+	return open || queryTextHitAny(jx.Str(post, "text"), must) ||
+		(jx.Str(post, "image") != "" && PostCaptionForAI(post) == "")
 }
 
 func queryTextHitAny(text string, words []string) bool {

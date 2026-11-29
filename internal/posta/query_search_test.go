@@ -294,3 +294,22 @@ func TestOpenNativeSearchKeepsBoundedUnmatchedCandidates(t *testing.T) {
 		t.Fatalf("query plan collapsed different punctuation: %v", got.RU)
 	}
 }
+
+func TestOpenQueryPlanAndTelegramRecallDoNotRequireExcludedWords(t *testing.T) {
+	query := "C++ ? без рекламы"
+	plan := queryPlanFallbackForMode(query, true)
+	if len(plan.Must) != 0 || len(plan.RU) != 1 || plan.RU[0] != query {
+		t.Fatalf("fallback added a false requirement: %+v", plan)
+	}
+	post := jx.M{"text": "Шаблоны и указатели", "url": "https://t.me/example/1", "posted_at": now()}
+	if !queryTelegramCandidate(post, []string{"реклама"}, true) {
+		t.Fatal("open Telegram search discarded a candidate before review")
+	}
+	if queryTelegramCandidate(post, []string{"реклама"}, false) {
+		t.Fatal("historical comparison gate changed")
+	}
+	ranked := rankQuerySearch(map[string][]jx.M{PlatformTelegram: {post}}, plan, 30, noSkip, true)
+	if len(ranked[PlatformTelegram]) != 1 {
+		t.Fatal("bounded native ranker lost candidate without literal words")
+	}
+}
