@@ -97,3 +97,37 @@ func TestAutopilotRSSRejectsForeignRedirectBeforeReview(t *testing.T) {
 		t.Fatal("YouTube channel identity not enforced")
 	}
 }
+
+func TestAutopilotYouTubeListingChecksPayloadOwner(t *testing.T) {
+	const owner = "UCAbCdEfghijklmnopqrstuv"
+	const foreign = "UCabcdefghijklmnopqrstuv"
+	feed := YouTubeChannelFeedURL(owner)
+	entry := func(channel string) string {
+		return "<entry><yt:channelId>" + channel + "</yt:channelId><yt:videoId>abcdefghijk</yt:videoId><title>Video</title><link rel=\"alternate\" href=\"https://www.youtube.com/watch?v=abcdefghijk\"/></entry>"
+	}
+	for _, tc := range []struct {
+		name, root, entries string
+		want bool
+	}{
+		{"matching", owner, entry(owner), true},
+		{"short root ID", owner[2:], entry(owner), true},
+		{"foreign root", foreign, entry(owner), false},
+		{"foreign entry", owner, entry(foreign), false},
+		{"mixed entries", owner, entry(owner)+entry(foreign), false},
+		{"missing entry identity", owner, entry(""), false},
+		{"missing root", "", entry(owner), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := "<feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:yt=\"http://www.youtube.com/xml/schemas/2015\"><yt:channelId>" + tc.root + "</yt:channelId>" + tc.entries + "</feed>"
+			res := FetchResultURL{URL: feed, FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte(body)}}
+			got, _ := autopilotReadRSSDocument(feed, func(string, int64, time.Duration, string) FetchResultURL { return res })
+			if got.OK != tc.want {
+				t.Fatalf("read identity: %v want %v", got.OK, tc.want)
+			}
+			posts, reason := autopilotParseReviewListing(PlatformRSS, feed, feed, res)
+			if tc.want && (reason != "" || len(posts) != 1) || !tc.want && (reason != "feed_identity_unverified" || len(posts) != 0) {
+				t.Fatalf("review: posts=%v reason=%s", posts, reason)
+			}
+		})
+	}
+}

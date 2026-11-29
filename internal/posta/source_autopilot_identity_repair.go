@@ -82,37 +82,52 @@ func autopilotYouTubeRecoveryFeed(old string, leads []string) string {
 }
 
 func autopilotVerifiedYouTubeIdentity(feed string, res FetchResultURL) bool {
-	canonical,ok:=canonicalYouTubeFeed(feed)
-	final,finalOK:=canonicalYouTubeFeed(res.URL)
-	if !ok || !finalOK || canonical!=feed || final!=feed || !res.OK {
+	canonical, ok := canonicalYouTubeFeed(feed)
+	final, finalOK := canonicalYouTubeFeed(res.URL)
+	if !ok || !finalOK || canonical != final || !res.OK || res.Status == 206 {
 		return false
 	}
-	doc:=rssLoad(res.Bytes)
-	if doc==nil || doc.N!="feed" {
+	return autopilotYouTubeDocumentMatches(canonical, rssLoad(res.Bytes))
+}
+
+// Validate the payload as well as the request URL. An official endpoint can
+// return a wrong channel, a cached response, or an unrelated XML document.
+func autopilotYouTubeDocumentMatches(feed string, doc *xnode) bool {
+	canonical, ok := canonicalYouTubeFeed(feed)
+	if !ok || doc == nil || doc.N != "feed" {
 		return false
 	}
-	// YouTube's feed-level channelId may omit the fixed UC prefix,
-	// unlike entry-level channelId. Never change the remaining case.
+	want, tab, ok := YouTubeFeedChannel(canonical)
+	if !ok {
+		return false
+	}
 	id := strings.TrimSpace(doc.kid("yt:channelId").text())
 	if len(id) == 22 {
 		id = "UC" + id
 	}
-	if !ytChannelIDRe.MatchString(id) || YouTubeChannelFeedURL(id) != feed {
+	if id != "" && id != want {
 		return false
 	}
-	// Require independent matching evidence from entries or the
-	// official alternate channel URL, including for empty channels.
+	// Some playlist feeds omit the feed-level channel identity. In that
+	// case require all entries to identify the exact expected uploader.
+	if id == "" && tab != "shorts" {
+		return false
+	}
 	entries := doc.kids("entry")
 	for _, entry := range entries {
-		if strings.TrimSpace(entry.kid("yt:channelId").text()) != id {
+		if strings.TrimSpace(entry.kid("yt:channelId").text()) != want {
 			return false
 		}
 	}
 	if len(entries) > 0 {
 		return true
 	}
+	if id != want {
+		return false
+	}
 	for _, link := range doc.kids("link") {
-		if link.A["rel"] == "alternate" && link.A["href"] == "https://www.youtube.com/channel/"+id {
+		if link.A["rel"] == "alternate" && (link.A["href"] == "https://www.youtube.com/channel/"+want ||
+			(tab == "shorts" && link.A["href"] == "https://www.youtube.com/channel/"+want+"/shorts")) {
 			return true
 		}
 	}

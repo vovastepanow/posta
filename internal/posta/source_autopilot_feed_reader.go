@@ -90,7 +90,11 @@ func autopilotReadRSSDocument(feed string, fetch func(string, int64, time.Durati
 		return r, nil
 	}
 	doc := rssLoad(r.Bytes)
-	if _, youtube := canonicalYouTubeFeed(feed); youtube {
+	if canonical, youtube := canonicalYouTubeFeed(feed); youtube {
+		if !autopilotYouTubeDocumentMatches(canonical, doc) {
+			r.OK = false
+			return r, nil
+		}
 		return r, doc
 	}
 	if alternate := autopilotRSSAlternateDocument(r, doc); alternate != "" {
@@ -148,6 +152,9 @@ func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) 
 		doc := rssLoad(res.Bytes)
 		if !rssIsFeed(doc) {
 			return nil, "unrecognized_feed"
+		}
+		if canonical, youtube := canonicalYouTubeFeed(feed); youtube && !autopilotYouTubeDocumentMatches(canonical, doc) {
+			return nil, "feed_identity_unverified"
 		}
 		posts, err = rssParseLoadedDocument(doc, 20, "", res.URL, true, true, 0)
 	}
