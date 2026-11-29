@@ -8,7 +8,7 @@ const root=path.resolve(process.argv[2]||'.');
 const server=createServer(async(req,res)=>{
     try{
         const p=new URL(req.url,'http://localhost').pathname;
-        if(p==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"></head><body></body></html>');}
+        if(p==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css?v=style-split-1"><link rel="stylesheet" href="/css/app-dialogs.css?v=style-split-1"><link rel="stylesheet" href="/css/app-calendar.css?v=style-split-1"><link rel="stylesheet" href="/css/app-components.css?v=style-split-1"></head><body></body></html>');}
         if(p==='/home-test'){
             const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"');
             res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
