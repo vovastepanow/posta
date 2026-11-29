@@ -730,6 +730,13 @@ func PostSearchAuthor(p jx.M) *DiscoveryCandidate {
 			}
 		}
 	}
+	if parsed, err := url.Parse(u); err == nil && parsed.Scheme == "https" && parsed.User == nil && parsed.Port() == "" &&
+		parsed.RawQuery == "" && parsed.Fragment == "" && (parsed.Host == "ok.ru" || parsed.Host == "www.ok.ru" || parsed.Host == "m.ok.ru") {
+		parts := strings.Split(strings.Trim(parsed.Path, "/"), "/")
+		if len(parts) == 2 && parts[0] == "group" && IsValidOKGroup(parts[1]) {
+			return &DiscoveryCandidate{Platform: PlatformOK, ID: parts[1]}
+		}
+	}
 	if m := authorTGRe.FindStringSubmatch(u); m != nil {
 		return &DiscoveryCandidate{Platform: PlatformTelegram, ID: m[1]}
 	}

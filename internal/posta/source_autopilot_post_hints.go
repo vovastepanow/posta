@@ -72,7 +72,15 @@ func autopilotPostMatchesSource(source string, post jx.M) bool {
 		author, _, valid := autopilotTikTokVideoParts(link.String())
 		return valid && author == id
 	case PlatformOK:
-		return host == "ok.ru" || strings.HasSuffix(host, ".ok.ru")
+		if host != "ok.ru" && host != "www.ok.ru" && host != "m.ok.ru" {
+			return false
+		}
+		parts := strings.Split(strings.Trim(link.Path, "/"), "/")
+		if len(parts) != 4 || parts[0] != "group" || parts[1] != id || parts[2] != "topic" {
+			return false
+		}
+		postID, err := strconv.ParseUint(parts[3], 10, 64)
+		return err == nil && postID > 0
 	case PlatformRSS:
 		feed, err := url.Parse(id)
 		if err != nil || feed.Hostname() == "" {

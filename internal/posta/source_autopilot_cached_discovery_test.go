@@ -76,3 +76,26 @@ func TestAutopilotCachedDiscoveryPostgres(t *testing.T) {
 	if err=d.Pool.QueryRow(ctx,`SELECT state FROM source_autopilot_sources WHERE scope='public' AND topic_key=$1 AND source_id='telegram:cached_good_channel'`,key).Scan(&state);err!=nil || state!="rejected" {t.Fatalf("cached discovery promoted source: %s %v",state,err)}
 	if jx.Str(got[PlatformTelegram][0],"url")!="https://t.me/cached_good_channel/123" {t.Fatalf("unexpected post URL: %v",got)}
 }
+
+func TestCachedOKListingPreservesGroupIdentity(t *testing.T) {
+	at := time.Now()
+	const id = "1234567890123"
+	page := `<li class="item it feed-card" data-json="topicId&quot;:&quot;123"><div class="topic-text_content">Оригинальный публичный материал для редакционной проверки.<div class="widget-list"><span class="tstmp feed_descr">вчера 12:00</span></li>`
+	res := FetchResultURL{URL: okGroupURL(id), FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte(page)}}
+	posts := autopilotCachedListingCandidates(PlatformOK, id, "ok:"+id, res, at.Unix())
+	if len(posts) != 1 {
+		t.Fatalf("OK post not assessable: %v", posts)
+	}
+	for _, link := range []string{
+		"https://ok.ru/group/9876543210123/topic/123",
+		"https://ok.ru/group/" + id + "/topic/0",
+		"https://other.ok.ru/group/" + id + "/topic/123",
+		"https://ok.ru/group/" + id,
+	} {
+		post := jx.Copy(posts[0])
+		post["url"] = link
+		if autopilotPostMatchesSource("ok:"+id, post) {
+			t.Fatalf("unverified group post accepted: %s", link)
+		}
+	}
+}

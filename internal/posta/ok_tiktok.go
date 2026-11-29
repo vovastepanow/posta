@@ -225,7 +225,8 @@ func OKParseFeed(page, id string, count int, name string) []jx.M {
 			image = images[0]
 		}
 		p := jx.M{"image": image, "images": images, "gallery": []any{}, "video": "", "video_unavailable": false, "engagement": nil,
-			"text": text, "text_post": textOnly, "text_incomplete": strings.Contains(card, "topic-more"), "source": src, "post_id": t[1], "posted_at": date, "url": "https://ok.ru/group/" + id + "/topic/" + t[1]}
+			"text": text, "text_post": textOnly, "text_incomplete": strings.Contains(card, "topic-more"), "source": src, "post_id": t[1], "posted_at": date, "url": "https://ok.ru/group/" + id + "/topic/" + t[1],
+			"source_url": "https://ok.ru/group/" + id}
 		for k, v := range okCardCounts(card) {
 			p[k] = v
 		}

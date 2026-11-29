@@ -34,6 +34,14 @@ func (a *App) autopilotChooseQuery(ctx context.Context, job *autopilotJob) (stri
 		// A denied or unavailable provider must not be retried on every
 		// discovery cycle. Static topic queries remain available meanwhile.
 		checkpoint["query_attempted_at"] = time.Now().Unix()
+		// Record the attempt before calling the provider, so cancellation,
+		// quota exhaustion or a restarted process cannot erase backoff.
+		job.Checkpoint = jx.Marshal(checkpoint)
+		if leased, ok := ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob); ok && leased == job && a.DB != nil {
+			if err := saveAutopilotCheckpoint(ctx, a.DB, job); err != nil {
+				return "", err
+			}
+		}
 		schema := jx.M{"type": "object", "properties": jx.M{"queries": jx.M{"type": "array", "items": jx.M{"type": "string"}, "maxItems": 5}}, "required": []string{"queries"}}
 		response, err := a.LLM.Generate(ctx, &llm.Request{Role: llm.RoleSmart, FreeOnly: true, Prompt: autopilotQueryGenerationPrompt(job.Topic, a.User(ctx, "", nil).professionalValueTopic(job.Topic)) + autopilotQueryProfileContext(a.discoveryIntentProfile(job.Topic)), Schema: schema, MaxTokens: 300, Temperature: 0.2, Timeout: 30 * time.Second, Topic: job.Topic, Quiet: true})
 		if budgetErr := autopilotBudgetError(ctx); budgetErr != nil {

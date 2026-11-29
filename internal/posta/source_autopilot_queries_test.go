@@ -240,3 +240,34 @@ func TestAutopilotQueryQualityPrefersCleanSourcesOverRawVolume(t *testing.T) {
 		t.Fatal("independent useful sources must beat one prolific source")
 	}
 }
+
+func TestAutopilotQueryBudgetFailurePreservesAttempt(t *testing.T) {
+	a := taxonomyTestUser().App
+	a.LLM = llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"), llm.NewOpenRouter("http://127.0.0.1:1", "test", "", ""))
+	a.LLM.LoadSettings = func() llm.Settings {
+		s := llm.Preset("free")
+		s.Roles[llm.RoleSmart] = llm.RoleConfig{Primary: llm.Target{Provider: "openrouter", Model: "example:free"}, Fallback: llm.Off}
+		return s
+	}
+	ctx := withAutopilotBudgetTracker(context.Background())
+	gates := 0
+	ctx = llm.WithCallGate(ctx, func(ctx context.Context, _ llm.Target) error {
+		gates++
+		return noteAutopilotBudgetError(ctx, errAutopilotBudgetExhausted)
+	})
+	job := &autopilotJob{Topic: "Редкая тема", TopicKey: autopilotTopicKey("Редкая тема"), Checkpoint: []byte(`{}`)}
+	if _, err := a.autopilotChooseQuery(ctx, job); err == nil {
+		t.Fatal("expected budget error")
+	}
+	if gates == 0 || jx.Int(jx.Unmarshal(job.Checkpoint), "query_attempted_at") == 0 {
+		t.Fatal("model attempt lost on budget failure")
+	}
+	before := gates
+	next := llm.WithCallGate(context.Background(), func(context.Context, llm.Target) error {
+		gates++
+		return errAutopilotBudgetExhausted
+	})
+	if _, err := a.autopilotChooseQuery(next, job); err != nil || gates != before {
+		t.Fatalf("generation retried during backoff: gates=%d err=%v", gates, err)
+	}
+}
