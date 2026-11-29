@@ -34,6 +34,7 @@ type App struct {
 
 	// Bounded public listing cache, separate from the general request cache.
 	autopilotListings *MemCache
+	localVisual       *localVisualEncoder
 
 	catalog                 *Catalog
 	parsers                 *ParserManager

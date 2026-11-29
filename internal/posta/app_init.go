@@ -104,7 +104,11 @@ func (a *App) StartBackground() {
 		a.Go("source-autopilot-auto", func(ctx context.Context) {
 			a.superviseAutopilotWorker(ctx, "auto", a.runAutopilotAutoWorker)
 		})
+		a.startLocalVisualEncoder()
 		a.Every("public-embedding-backfill", 10*time.Minute, a.backfillPublicEmbeddings)
+		if a.localVisual != nil {
+			a.Every("public-visual-backfill", 5*time.Minute, a.backfillPublicVisual)
+		}
 		a.Go("public-media-backfill", func(ctx context.Context) {
 			a.backfillPublicMedia(ctx)
 			ticker := time.NewTicker(5 * time.Minute)

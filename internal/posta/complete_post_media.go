@@ -9,7 +9,7 @@ import (
 // Audio-only posts and nonvisual attachments require a dedicated analysis
 // path. They must never be treated as text or as the cover of an audio file.
 func postHasStandaloneAudio(post jx.M) bool {
-	return strings.TrimSpace(jx.Str(post, "audio")) != "" || jx.Str(post, "audio_local") != "" ||
+	return jx.Bool(post, "audio_declared") || strings.TrimSpace(jx.Str(post, "audio")) != "" || jx.Str(post, "audio_local") != "" ||
 		jx.Str(post, "audio_url") != "" || len(jx.List(post, "audios")) > 0
 }
 

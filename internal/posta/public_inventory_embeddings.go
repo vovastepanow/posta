@@ -49,7 +49,7 @@ func publicEmbeddingArray(vector []float64) []float32 {
 const publicEmbeddingSafeSQL = `NOT (p.data @> '{"text_incomplete":true}' OR p.data @> '{"media_incomplete":true}'
  OR p.data @> '{"video_unavailable":true}' OR p.data @> '{"source_sensitive":true}'
  OR p.data @> '{"nsfw":true}' OR p.data @> '{"attachment_recovered":true}'
- OR p.data @> '{"attachment_inventory_incomplete":true}')
+ OR p.data @> '{"attachment_inventory_incomplete":true}' OR p.data @> '{"audio_declared":true}')
  AND coalesce(p.data->>'audio','') = ''
  AND coalesce(p.data->>'audio_local','') = ''
  AND coalesce(p.data->>'audio_url','') = ''
@@ -248,7 +248,11 @@ ORDER BY e.embedding::vector(512) <=> $3::real[]::vector(512) LIMIT $4`
 
 func (u *U) searchPublicEmbeddings(query string, allowed []string) []publicInventoryCandidate {
 	model, vector := u.publicQueryEmbedding(query)
-	if vector == nil {
+	return u.searchPublicEmbeddingVector(model, vector, allowed)
+}
+
+func (u *U) searchPublicEmbeddingVector(model string, vector []float32, allowed []string) []publicInventoryCandidate {
+	if vector == nil || model == "" {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(u.Ctx, 3*time.Second)

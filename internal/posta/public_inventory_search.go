@@ -100,6 +100,7 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	cancel()
 	if len(allowed) > 0 {
 		lists = append(lists, u.searchPublicEmbeddings(query, allowed))
+		lists = append(lists, u.searchPublicVisual(query, allowed))
 	}
 	out := map[string][]jx.M{}
 	for i, candidate := range rankPublicInventory(lists...) {
