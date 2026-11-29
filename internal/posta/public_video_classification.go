@@ -52,7 +52,7 @@ func (u *U) classifyPublicVideo(rawURL, caption string) ([]string, bool) {
 			rawURL = RSSAbsoluteURL(rawURL, r.Location)
 			continue
 		}
-		if !r.OK || r.Status == http.StatusPartialContent {
+		if !r.OK || r.Status != http.StatusOK {
 			u.classificationReason = "video_unavailable"
 			return nil, false
 		}

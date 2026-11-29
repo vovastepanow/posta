@@ -145,7 +145,7 @@ func (u *U) readAutopilotAlbumVideo(raw, caption string) ([]byte, [][]byte, stri
 			raw = RSSAbsoluteURL(raw, r.Location)
 			continue
 		}
-		loaded = r.OK && r.Status != http.StatusPartialContent
+		loaded = r.OK && r.Status == http.StatusOK
 		break
 	}
 	if !loaded {

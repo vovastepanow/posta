@@ -26,7 +26,7 @@ func TestAutopilotMediaReaderRedirectAndFallback(t *testing.T) {
 			if url!="https://example.org/preview.jpg" {
 				t.Fatal("wrong fallback")
 			}
-			return FetchResult{OK:true,Type:"image/jpeg",Bytes:[]byte("image")},nil
+			return FetchResult{OK:true,Status:200,Type:"image/jpeg",Bytes:[]byte("image")},nil
 		}
 		t.Fatal("unexpected fetch")
 		return FetchResult{},nil
@@ -52,4 +52,18 @@ func TestAutopilotMediaReaderRejectsPartialContent(t *testing.T) {
 		return FetchResult{OK:true,Status:206,Type:"image/jpeg",Bytes:[]byte("partial")},nil
 	})
 	if err==nil || calls!=1 { t.Fatalf("partial response accepted or fallback used: %v %d",err,calls) }
+}
+
+// HTTP 202 can acknowledge an asynchronous conversion; 203/206 are
+// transformed or partial representations. None proves the requested file.
+func TestAutopilotMediaReaderRequiresCompleteHTTP200(t *testing.T) {
+	post:=jx.M{"image":"https://example.org/a.jpg","image_fallback":"https://example.org/b.jpg"}
+	for _,status:=range []int{201,202,203,204,205,206,207,208,226} {
+		calls:=0
+		_,_,err:=autopilotReadPostImage(post,func(string,FetchOpts)(FetchResult,error){
+			calls++
+			return FetchResult{OK:true,Status:status,Type:"image/jpeg",Bytes:[]byte("not the complete original response")},nil
+		})
+		if err==nil || calls!=1 {t.Fatalf("HTTP %d accepted or retried: %v %d",status,err,calls)}
+	}
 }

@@ -116,7 +116,7 @@ func (a *App) refreshAutopilotMedia(ctx context.Context, job *autopilotJob, sour
 					rawURL = RSSAbsoluteURL(rawURL, result.Location)
 					continue
 				}
-				if result.OK {
+				if result.OK && result.Status == http.StatusOK {
 					media = result.Bytes
 				}
 				break
@@ -454,7 +454,7 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 				raw = RSSAbsoluteURL(raw, res.Location)
 				continue
 			}
-			loaded = res.OK && res.Status != http.StatusPartialContent
+			loaded = res.OK && res.Status == http.StatusOK
 			break
 		}
 	}
