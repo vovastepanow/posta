@@ -67,7 +67,7 @@ jobs:
           POSTA_OPEN_AUDIT_IMAGE_RESULT: ${{ runner.temp }}/open-editorial-image-pilot.json
           POSTA_OPEN_AUDIT_ISOLATED_DSN: postgres://posta:ephemeral_ci_only@localhost:5432/posta_open_audit?sslmode=disable
           POSTA_OPEN_AUDIT_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: go test ./internal/posta -run '^TestOpenEditorial(Snapshot|Image)Pilot
+        run: go test ./internal/posta -run '^TestOpenEditorial(Snapshot|Image)Pilot$' -v -count=1 -timeout=18m
       - name: Retain decisions, coverage and confusion matrix
         if: always()
         uses: actions/upload-artifact@v4
@@ -76,14 +76,5 @@ jobs:
           path: |
             ${{ runner.temp }}/open-editorial-pilot.json
             ${{ runner.temp }}/open-editorial-image-pilot.json
-          retention-days: 7
-          if-no-files-found: warn
- -v -count=1 -timeout=18m
-      - name: Retain decisions, coverage and confusion matrix
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: open-editorial-pilot
-          path: ${{ runner.temp }}/open-editorial-pilot.json
           retention-days: 7
           if-no-files-found: warn
