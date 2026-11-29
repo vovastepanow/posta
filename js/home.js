@@ -151,28 +151,33 @@ function openPreview(item) {
 
 // ---- Сводка подбора ----
 const live = { timer: 0, controller: null, gen: 0, feedSignature: null };
+let feedPreviewController = null;
 
 // строка «Только что отобрано» в правой панели: миниатюра, первая строка текста, источник · балл
 function feedItem(i) {
-    let loading = false;
     const open = async e => {
         e.stopPropagation();
-        if (loading) return;
+        e.preventDefault();
         const key = i.item_key || i.key;
         if (!key) return log('Запись недоступна. Обновите подборку.');
-        loading = true;
+        feedPreviewController?.abort();
+        const controller = new AbortController();
+        feedPreviewController = controller;
         try {
             // The live feed is deliberately a compact preview. Never pass it
             // to publishing: it omits album members and completeness flags.
-            const item = await api('get_current_item', { params: { item_key: key } });
+            const item = await api('get_current_item', { params: { item_key: key }, signal: controller.signal });
+            if (controller.signal.aborted) return;
             if (item.status === 'empty' || item.status === 'loading' || item.item_key !== key)
                 throw new Error('Запись больше не доступна. Обновите подборку.');
             openPreview(item);
         } catch (error) {
-            log('Не удалось открыть публикацию: ' + error.message);
-        } finally { loading = false; }
+            if (!controller.signal.aborted) log('Не удалось открыть публикацию: ' + error.message);
+        } finally {
+            if (feedPreviewController === controller) feedPreviewController = null;
+        }
     };
-    return el('li', { tabIndex: 0, title: firstLine(i), onclick: open, onkeydown: e => { if (e.key === 'Enter') open(); } },
+    return el('li', { tabIndex: 0, title: firstLine(i), onclick: open, onkeydown: e => { if (e.key === 'Enter') open(e); } },
         el('span', { className: 'th' }, i.display_image ? el('img', { src: i.display_image, alt: '', loading: 'lazy' }) : null),
         el('span', {}, el('span', { className: 'fline', textContent: firstLine(i) }),
             el('small', { textContent: `${String(i.source || '').split(' | ').pop()}${i.relevance ? ` · ★${i.relevance}` : ''}` })));
@@ -428,7 +433,7 @@ function init() {
     onTabOpen('home-tab', () => loadContent().catch(fail));
     onTabOpen('rejected-tab', () => loadRejected());
     if ($('rejected-tab').classList.contains('active')) loadRejected();
-    onTopicChange(() => { loadContent().catch(fail); loadSources().catch(() => {}); loadLive(); if ($('rejected-tab').classList.contains('active')) loadRejected(); });
+    onTopicChange(() => { feedPreviewController?.abort(); loadContent().catch(fail); loadSources().catch(() => {}); loadLive(); if ($('rejected-tab').classList.contains('active')) loadRejected(); });
     document.addEventListener('posta:pool-updated', loadLive);
     loadSources().catch(() => {});
     renderPipe({});

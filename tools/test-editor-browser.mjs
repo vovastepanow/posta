@@ -230,6 +230,11 @@ try{
     assert.ok((await homePage.locator('.pv-body').textContent()).includes('Полная публикация из пула'));
     await homePage.keyboard.press('Escape');
     await homePage.locator('.pv').waitFor({state:'hidden'});
+    await homePage.locator('#feed li').filter({hasText:'Краткая карточка'}).press('Enter');
+    await homePage.locator('.pv').waitFor({state:'visible'});
+    assert.ok((await homePage.locator('.pv-body').textContent()).includes('Полная публикация из пула'));
+    await homePage.keyboard.press('Escape');
+    await homePage.locator('.pv').waitFor({state:'hidden'});
     await homePage.close();
     // Refreshing source status must preserve an opened, already loaded history.
     const sourcesPage=await browser.newPage({viewport:{width:1440,height:900}});
