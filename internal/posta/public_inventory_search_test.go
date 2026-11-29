@@ -131,4 +131,19 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 	if len(got) != 1 || got[0] != jx.Str(fresh, "url") {
 		t.Fatalf("stale vector consumed search budget: %v", got)
 	}
+	var indexed bool
+	if err := d.Pool.QueryRow(ctx, "SELECT to_regclass('public_post_embeddings_hnsw') IS NOT NULL").Scan(&indexed); err != nil {
+		t.Fatal(err)
+	}
+	if indexed {
+		// An approximate index can return fewer than LIMIT after filtering,
+		// but must never return the expired record. Exact fallback above
+		// supplies the eligible result when the graph misses it.
+		got = findWith(publicEmbeddingFreshVectorSQL, model, []string{source}, vector, 120, cutoff)
+		for _, raw := range got {
+			if raw != jx.Str(fresh, "url") {
+				t.Fatalf("expired approximate result: %v", got)
+			}
+		}
+	}
 }

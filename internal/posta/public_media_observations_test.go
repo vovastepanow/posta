@@ -83,4 +83,35 @@ func TestPublicMediaObservationSearchPostgres(t *testing.T) {
 	if n := find(); n != 0 {
 		t.Fatalf("stale media observation count=%d", n)
 	}
+
+	at := now()
+	cutoff := at - 86400
+	fresh := jx.M{"url": "https://example.com/fresh", "image": "https://example.com/fresh.jpg", "posted_at": at - 3600}
+	stale := jx.M{"url": "https://example.com/stale", "image": "https://example.com/stale.jpg", "posted_at": cutoff - 1}
+	a.storePublicPosts(ctx, PlatformRSS, source, []jx.M{fresh, stale})
+	for _, p := range []jx.M{fresh, stale} {
+		if _, err := d.Pool.Exec(ctx, publicMediaObservationSaveSQL, source, CandidatePostKey(p), "Кот спит на клавиатуре", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := d.Pool.Query(ctx, publicMediaFreshSearchSQL, "кот клавиатура", []string{source}, 1, cutoff)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var urls []string
+	for rows.Next() {
+		var platform string
+		var raw []byte
+		if err := rows.Scan(&platform, &raw); err != nil {
+			t.Fatal(err)
+		}
+		urls = append(urls, jx.Str(jx.Unmarshal(raw), "url"))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(urls) != 1 || urls[0] != jx.Str(fresh, "url") {
+		t.Fatalf("stale media observation consumed search budget: %v", urls)
+	}
 }
