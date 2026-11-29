@@ -288,7 +288,10 @@ func rssItemLink(item *xnode, base string) string {
 	return ""
 }
 
-type rssFile struct{ URL, Type, Medium, Poster string }
+type rssFile struct {
+	URL, Type, Medium, Poster string
+	Enclosure bool
+}
 
 func rssItemMedia(item *xnode) []rssFile {
 	var files []rssFile
@@ -306,7 +309,7 @@ func rssItemMedia(item *xnode) []rssFile {
 		}
 		poster := ""
 		if thumb:=n.kid("media:thumbnail");thumb!=nil{poster=thumb.A["url"]}
-		files = append(files, rssFile{URL:u, Type:strings.ToLower(n.A["type"]), Medium:m, Poster:poster})
+		files = append(files, rssFile{URL:u, Type:strings.ToLower(n.A["type"]), Medium:m, Poster:poster, Enclosure:n.N=="enclosure" || n.N=="link"})
 	}
 	// Preserve source order instead of grouping attachments by XML tag.
 	for _, n := range item.K {
@@ -341,7 +344,7 @@ func rssImageOK(raw string) bool {
 }
 
 func rssIsImage(f rssFile) bool {
-	return strings.HasPrefix(f.Type, "image/") || f.Medium == "image" || (f.Type == "" && f.Medium == "" && imageExtRe.MatchString(f.URL))
+	return strings.HasPrefix(f.Type, "image/") || f.Medium == "image" || ((f.Type == "" || f.Type == "application/octet-stream") && f.Medium == "" && imageExtRe.MatchString(f.URL))
 }
 
 var pinimgRe = regexp.MustCompile(`^https://i\.pinimg\.com/(?:136x136|236x|474x|564x)/`)

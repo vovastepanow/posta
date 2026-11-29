@@ -78,10 +78,11 @@ func rssOrderedMedia(files []rssFile, base string, fallbackImages []string) ([]j
 		if seen[raw] { continue }
 		u, _ := url.Parse(raw)
 		ext := strings.ToLower(path.Ext(u.Path))
-		isVideo := strings.HasPrefix(typ, "video/") || f.Medium == "video" || (typ == "" && (ext == ".mp4" || ext == ".webm" || ext == ".mov"))
+		generic := typ == "" || typ == "application/octet-stream"
+		isVideo := strings.HasPrefix(typ, "video/") || f.Medium == "video" || (generic && (ext == ".mp4" || ext == ".webm" || ext == ".mov"))
 		switch {
 		case isVideo:
-			if typ == "video/mp4" || typ == "video/webm" || (typ == "" && (ext == ".mp4" || ext == ".webm")) {
+			if typ == "video/mp4" || typ == "video/webm" || (generic && (ext == ".mp4" || ext == ".webm")) {
 				m := jx.M{"video": raw}
 				// A global thumbnail is ambiguous with multiple video
 				// enclosures. Attach it only to the first video.
@@ -104,6 +105,10 @@ func rssOrderedMedia(files []rssFile, base string, fallbackImages []string) ([]j
 				seen[raw] = true
 			}
 		case rssIsImage(f):
+			incomplete = true
+		case f.Enclosure:
+			// A declared file may be a document, an unknown encoding or
+			// another unsupported object. Never claim the caption is full.
 			incomplete = true
 		}
 	}

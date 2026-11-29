@@ -262,7 +262,9 @@ func (u *U) searchPublicEmbeddingVector(model string, vector []float32, allowed 
 		return nil
 	}
 	const limit = 120
-	if indexed {
+	// The optional visual space is still sparse. Exact retrieval prevents
+	// its nearest neighbors from being lost in a mixed-model HNSW graph.
+	if indexed && !isLocalVisualModel(model) {
 		candidates := u.readPublicVectorCandidates(ctx, publicEmbeddingVectorSQL, model, allowed, vector, limit)
 		if len(candidates) >= limit || ctx.Err() != nil {
 			return candidates

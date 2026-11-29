@@ -72,3 +72,19 @@ func TestRSSMissingDeclaredPhotoOrVideoCannotBecomeText(t *testing.T) {
 		}
 	}
 }
+
+func TestRSSUnsupportedEnclosureRemainsUnknown(t *testing.T) {
+	raw := []byte(`<rss><channel><item><guid>doc</guid><title>Meaningful caption</title><enclosure url="https://example.org/a.pdf" type="application/pdf"/></item></channel></rss>`)
+	posts, err := RSSParse(raw, 1, "", "https://example.org/feed", false, true, 0)
+	if err != nil || len(posts)!=1 || postMediaInventoryComplete(posts[0]) || jx.Bool(posts[0],"text_post") {
+		t.Fatalf("document was mistaken for a text-only post: %v %v",posts,err)
+	}
+}
+
+func TestRSSGenericBinaryVideoIsNotLost(t *testing.T) {
+	raw := []byte(`<rss><channel><item><guid>video</guid><title>Meaningful caption</title><enclosure url="https://example.org/a.mp4" type="application/octet-stream"/></item></channel></rss>`)
+	posts, err := RSSParse(raw, 1, "", "https://example.org/feed", false, true, 0)
+	if err != nil || len(posts)!=1 || jx.Str(posts[0],"video")!="https://example.org/a.mp4" || jx.Bool(posts[0],"media_incomplete") {
+		t.Fatalf("generic video lost: %v %v",posts,err)
+	}
+}
