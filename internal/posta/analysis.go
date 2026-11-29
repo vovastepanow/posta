@@ -886,12 +886,19 @@ func (u *U) analyzeTextBatch(texts []string, topic string, h History, private, c
 	out := make([]Analysis, len(texts))
 	for i, row := range rows {
 		if row != nil && u.validEditorialVerdict(row) && (query == "" || validModelPercent(row["query_match"])) {
-			out[i] = u.finishTextAnalysis(row, topic, r.Model)
-			// Verify against this record only, after batch alignment.
-			if classify {
-				u.applyContentClassification(out[i], "", texts[i], private)
+			verdict := u.finishTextAnalysis(row, topic, r.Model)
+			// The uncached public autopilot and the cached collector must
+			// require the same grounded quotation before recording either
+			// a positive or a negative editorial verdict.
+			if collectorTextEvidenceValid(verdict, texts[i]) {
+				out[i] = verdict
+				if classify {
+					u.applyContentClassification(out[i], "", texts[i], private)
+				}
+				continue
 			}
-		} else if len(texts) > 1 {
+		}
+		if len(texts) > 1 {
 			// An incomplete or conflicting batch must not silently lose a post.
 			single, retryErr := u.analyzeTextBatch([]string{texts[i]}, topic, h, private, classify)
 			if retryErr == nil && len(single) == 1 {
