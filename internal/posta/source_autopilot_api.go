@@ -231,13 +231,20 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 	serverFetchRemaining := max(int64(0), int64(u.TInt("autopilot_fetch_server_daily"))-serverFetchUsed)
 	serverModelRemaining := max(int64(0), int64(u.TInt("autopilot_model_server_daily"))-serverModelUsed)
 	topics := make([]jx.M, 0, len(demands))
+	var inventory autopilotSupplySnapshot
+	if len(demands) > 0 {
+		inventory, err = u.loadAutopilotSupply()
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, d := range demands {
 		key := autopilotTopicKey(d.Topic)
 		shadow, err := readAutopilotSourceTotals(u.Ctx, u.DB.Pool, autopilotShadowScope, key)
 		if err != nil {
 			return nil, err
 		}
-		available, err := u.AutopilotAvailableSupply(d.Topic)
+		available, err := u.autopilotSupplyFromSnapshot(d.Topic, inventory)
 		if err != nil {
 			return nil, err
 		}

@@ -78,11 +78,25 @@ func TestAutopilotAvailableSupplyPostgres(t *testing.T) {
 	if err != nil || count != 2 {
 		t.Fatalf("supply=%d err=%v", count, err)
 	}
+	snapshot, err := u.loadAutopilotSupply()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for intent, want := range map[string]int{topic: 2, "Unrelated intent": 0} {
+		got, err := u.autopilotSupplyFromSnapshot(intent, snapshot)
+		if err != nil || got != want {
+			t.Fatalf("snapshot supply %q=%d, want %d, err=%v", intent, got, want, err)
+		}
+	}
 	if err = u.SourceOverrideSet("rss:https://example.org/one", false); err != nil {
 		t.Fatal(err)
 	}
 	count, err = u.AutopilotAvailableSupply(topic)
 	if err != nil || count != 1 {
 		t.Fatalf("excluded supply=%d err=%v", count, err)
+	}
+	count, err = u.autopilotSupplyFromSnapshot(topic, snapshot)
+	if err != nil || count != 1 {
+		t.Fatalf("topic-specific exclusion ignored by shared snapshot: %d %v", count, err)
 	}
 }

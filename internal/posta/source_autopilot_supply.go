@@ -56,24 +56,32 @@ func autopilotSupplyCount(pool, queue []jx.M, matches func(jx.M) bool, queueRead
 	return count
 }
 
-// AutopilotAvailableSupply computes a conservative personal count without
-// relying on the currently selected screen topic.
-func (u *U) AutopilotAvailableSupply(topic string) (int, error) {
+// autopilotSupplySnapshot holds request-local inventory and shared filters.
+// Do not cache it across requests: votes, scheduling and settings may change.
+type autopilotSupplySnapshot struct {
+	pool, queue []jx.M
+	filters     jx.M
+	frozen      map[string]bool
+	adult       bool
+}
+
+func (u *U) loadAutopilotSupply() (autopilotSupplySnapshot, error) {
+	var snapshot autopilotSupplySnapshot
 	rows, err := u.DB.Pool.Query(u.Ctx, `SELECT data FROM pool_items WHERE user_id=$1 ORDER BY position`, u.ID)
 	if err != nil {
-		return 0, err
+		return snapshot, err
 	}
 	pool, err := decodeRows(rows)
 	if err != nil {
-		return 0, err
+		return snapshot, err
 	}
 	rows, err = u.DB.Pool.Query(u.Ctx, `SELECT data FROM outbox WHERE user_id=$1 AND status IN ('queued','telegram') ORDER BY publish_at`, u.ID)
 	if err != nil {
-		return 0, err
+		return snapshot, err
 	}
 	queue, err := decodeRows(rows)
 	if err != nil {
-		return 0, err
+		return snapshot, err
 	}
 	filters := u.ContentFilterValues()
 	frozen := map[string]bool{}
@@ -81,6 +89,22 @@ func (u *U) AutopilotAvailableSupply(topic string) (int, error) {
 		frozen = u.FrozenSourceLabels()
 	}
 	adult := u.AdultAllowed()
+	snapshot.pool, snapshot.queue = pool, queue
+	snapshot.filters, snapshot.frozen, snapshot.adult = filters, frozen, adult
+	return snapshot, nil
+}
+
+// AutopilotAvailableSupply computes a conservative personal count without
+// relying on the currently selected screen topic.
+func (u *U) AutopilotAvailableSupply(topic string) (int, error) {
+	snapshot, err := u.loadAutopilotSupply()
+	if err != nil {
+		return 0, err
+	}
+	return u.autopilotSupplyFromSnapshot(topic, snapshot)
+}
+
+func (u *U) autopilotSupplyFromSnapshot(topic string, snapshot autopilotSupplySnapshot) (int, error) {
 	blogs, err := u.poolPersonalBlogFilter(topic)
 	if err != nil {
 		return 0, err
@@ -111,7 +135,7 @@ func (u *U) AutopilotAvailableSupply(topic string) (int, error) {
 		}
 		posted := jx.Int(item, "posted_at")
 		return posted > 0 && posted <= now()+300 && !IsPostOutdated(posted, 0, config.ContentMaxAgeDays) && !poolUnavailableVideo(item) && u.poolItemFresh(item) &&
-			u.PoolItemInTopic(item, topic, topic, adult) && poolMatchesDisplayFilters(item, filters, frozen) && !strings.HasPrefix(ContentImageKey(item), "deleted:")
+			u.PoolItemInTopic(item, topic, topic, snapshot.adult) && poolMatchesDisplayFilters(item, snapshot.filters, snapshot.frozen) && !strings.HasPrefix(ContentImageKey(item), "deleted:")
 	}
-	return autopilotSupplyCount(pool, queue, matches, outboxMediaReady), nil
+	return autopilotSupplyCount(snapshot.pool, snapshot.queue, matches, outboxMediaReady), nil
 }
