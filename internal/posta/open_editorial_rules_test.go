@@ -29,7 +29,7 @@ func TestOpenEditorialSchemasDoNotExposeTaxonomy(t *testing.T) {
 		row := jx.Map(jx.Map(jx.Map(batch, "properties"), "items"), "items")
 		for _, schema := range []jx.M{vision, row} {
 			props := jx.Map(schema, "properties")
-			for _, key := range []string{"tags", "meme_kind", "joke"} {
+			for _, key := range []string{"tags", "meme_kind", "joke", "query_match"} {
 				if props[key] != nil || contains(jx.Strs(schema, "required"), key) {
 					t.Fatalf("%s: obsolete field %s in %v", topic, key, schema)
 				}
@@ -40,5 +40,37 @@ func TestOpenEditorialSchemasDoNotExposeTaxonomy(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestOpenEditorialJudgesFullIntentOnce(t *testing.T) {
+	u := &U{App: &App{DB: &db.DB{}}}
+	topic := "C++ ? без рекламы"
+	if u.editorialRefinement(topic) != "" || !strings.Contains(openEditorialRule, "без рекламы") {
+		t.Fatal("negative constraints treated as a second subject")
+	}
+	raw := jx.M{"relevance": 94, "topic_match": true, "advertising": false, "safety": []any{}, "evidence": "Разбор шаблонов C++", "format": "photo"}
+	for _, queryScore := range []any{nil, 0} {
+		raw["query_match"] = queryScore
+		for _, got := range []Analysis{
+			u.finishAnalysis(raw, topic, "без рекламы", false, nil, false, "test"),
+			u.finishTextAnalysis(raw, topic, "test"),
+		} {
+			if jx.Int(got, "relevance") != 94 {
+				t.Fatalf("valid full-intent verdict capped by obsolete field: %v", got)
+			}
+		}
+	}
+	raw["topic_match"] = false
+	for _, got := range []Analysis{
+		u.finishAnalysis(raw, topic, "", false, nil, false, "test"),
+		u.finishTextAnalysis(raw, topic, "test"),
+	} {
+		if jx.Int(got, "relevance") > 30 {
+			t.Fatalf("explicit failed condition accepted: %v", got)
+		}
+	}
+	if got := u.sourceQueryRule(topic); got != "" {
+		t.Fatalf("source review still asks for second subject: %q", got)
 	}
 }
