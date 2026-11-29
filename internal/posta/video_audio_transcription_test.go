@@ -20,6 +20,10 @@ func TestCompleteWhisperTranscriptRejectsMissingOrUncertainAudio(t *testing.T) {
 		{"missing beginning", []map[string]any{segment(4000, 10000, "обрыв", .9)}, false},
 		{"low confidence", []map[string]any{segment(0, 10000, "неразборчиво", .1)}, false},
 		{"empty", nil, false},
+		{"empty timed segment", []map[string]any{segment(0, 5000, "valid", .99), segment(5000, 10000, "", .99)}, false},
+		{"missing token confidence", []map[string]any{segment(0, 5000, "valid", .99), {"offsets": map[string]any{"from": 5000, "to": 10000}, "text": "unsupported"}}, false},
+		{"weak last segment", []map[string]any{segment(0, 3000, "good", .99), segment(3000, 6000, "good", .99), segment(6000, 10000, "weak", .4)}, false},
+		{"nonmonotonic end", []map[string]any{segment(0, 6000, "good", .99), segment(5500, 5800, "overlap", .99), segment(6000, 10000, "good", .99)}, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

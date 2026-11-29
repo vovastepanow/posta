@@ -31,7 +31,7 @@ func completeWhisperTranscript(raw []byte, duration float64) (string, error) {
 	var result struct {
 		Transcription []whisperSegment `json:"transcription"`
 	}
-	if duration <= 0 || math.IsNaN(duration) || math.IsInf(duration, 0) || json.Unmarshal(raw, &result) != nil || len(result.Transcription) == 0 {
+	if !validPublicAudioDuration(duration) || json.Unmarshal(raw, &result) != nil || len(result.Transcription) == 0 {
 		return "", errors.New("missing transcript")
 	}
 	last := int64(0)
@@ -39,15 +39,18 @@ func completeWhisperTranscript(raw []byte, duration float64) (string, error) {
 	var sum float64
 	var tokens, low int
 	for i, s := range result.Transcription {
-		if s.Offsets.From < 0 || s.Offsets.From >= int64(duration*1000) || s.Offsets.To <= s.Offsets.From || s.Offsets.To > int64(duration*1000)+3000 || (i == 0 && s.Offsets.From > 3000) || (i > 0 && (s.Offsets.From < last-1000 || s.Offsets.From-last > 5000)) {
+		if s.Offsets.From < 0 || s.Offsets.From >= int64(duration*1000) || s.Offsets.To <= s.Offsets.From || s.Offsets.To > int64(duration*1000)+3000 || (i == 0 && s.Offsets.From > 3000) || (i > 0 && (s.Offsets.From < last-1000 || s.Offsets.From-last > 5000 || s.Offsets.To <= last)) {
 			return "", errors.New("incomplete transcript coverage")
 		}
 		// Whisper rounds final timestamps beyond the file end. Do not treat a
 		// short timestamp overrun as extra source audio or lose the final segment.
 		last = min(s.Offsets.To, int64(duration*1000))
-		if t := strings.TrimSpace(s.Text); t != "" {
-			parts = append(parts, t)
+		t := strings.TrimSpace(s.Text)
+		if t == "" {
+			return "", errors.New("empty transcript segment")
 		}
+		var segmentSum float64
+		var segmentTokens, segmentLow int
 		for _, tok := range s.Tokens {
 			if tok.ID < 0 || tok.ID >= 50257 {
 				continue
@@ -55,12 +58,19 @@ func completeWhisperTranscript(raw []byte, duration float64) (string, error) {
 			if math.IsNaN(tok.Probability) || tok.Probability < 0 || tok.Probability > 1 {
 				return "", errors.New("invalid confidence")
 			}
-			tokens++
-			sum += tok.Probability
+			segmentTokens++
+			segmentSum += tok.Probability
 			if tok.Probability < .3 {
-				low++
+				segmentLow++
 			}
 		}
+		if segmentTokens == 0 || segmentSum/float64(segmentTokens) < .65 || float64(segmentLow)/float64(segmentTokens) > .2 {
+			return "", errors.New("incomplete or uncertain transcript segment")
+		}
+		tokens += segmentTokens
+		sum += segmentSum
+		low += segmentLow
+		parts = append(parts, t)
 	}
 	if last < int64(duration*1000)-3000 || len(parts) == 0 || tokens == 0 || sum/float64(tokens) < .65 || float64(low)/float64(tokens) > .2 {
 		return "", errors.New("incomplete or uncertain transcript")
