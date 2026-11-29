@@ -303,7 +303,10 @@ func (r *Router) localFast(ctx context.Context, want string) string {
 // Resolve — куда пойдёт задача роли сейчас: с учётом «только быстрой» и временного перехода на резерв.
 // Деньги и бесплатная квота проверяются в Generate для каждой цели.
 func (r *Router) Resolve(ctx context.Context, role Role) (primary, fallback Target, note string) {
-	s := r.Settings()
+	return r.resolve(ctx, role, r.Settings())
+}
+
+func (r *Router) resolve(ctx context.Context, role Role, s Settings) (primary, fallback Target, note string) {
 	rc := s.Roles[role]
 	primary, fallback = rc.Primary, rc.Fallback
 	if primary.Provider == "ollama" && role == RolePrescreen {
@@ -457,7 +460,7 @@ func (r *Router) Generate(ctx context.Context, req *Request) (*Response, error) 
 		}
 	}
 	s := r.Settings()
-	primary, fallback, note := r.Resolve(ctx, req.Role)
+	primary, fallback, note := r.resolve(ctx, req.Role, s)
 	logf := func(line string) {
 		if !req.Quiet && r.Log != nil {
 			r.Log(req.UserID, line)
@@ -744,10 +747,11 @@ func (r *Router) embedSource(ctx context.Context, target Target, texts []string,
 	if target.Empty() || r.SourceEmbeddingTarget() != target {
 		return nil, errors.New("OpenRouter source embedding unavailable")
 	}
-	if reason := r.blocked(target, &Request{FreeOnly: true}, r.Settings()); reason != "" {
+	settings := r.Settings()
+	if reason := r.blocked(target, &Request{FreeOnly: true}, settings); reason != "" {
 		return nil, errors.New(reason)
 	}
-	limit := r.Settings().FreeDailyLimit
+	limit := settings.FreeDailyLimit
 	if limit > 0 {
 		limit = limit * 8 / 10
 		if limit == 0 {
@@ -804,7 +808,7 @@ func (r *Router) Embed(ctx context.Context, texts []string) ([][]float64, error)
 func (r *Router) AnalysisThreshold(ctx context.Context, def int) int {
 	s := r.Settings()
 	rc := s.Roles[RoleAnalysis]
-	p, _, _ := r.Resolve(ctx, RoleAnalysis)
+	p, _, _ := r.resolve(ctx, RoleAnalysis, s)
 	if rc.Threshold > 0 && p == rc.Primary && r.blocked(p, &Request{}, s) == "" {
 		return rc.Threshold
 	}
