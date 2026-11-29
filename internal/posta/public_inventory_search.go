@@ -207,6 +207,7 @@ SELECT p.source_key,p.platform,p.data
 FROM public_posts p CROSS JOIN q
 WHERE posta_public_search_vector(p.data) @@ q.terms
 	AND ` + publicDirectInventoryProofSQL + `
+	AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($6::bigint-1)
 ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
 	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
 
@@ -219,6 +220,7 @@ SELECT p.source_key,p.platform,p.data
 FROM public_post_media_observations m JOIN public_posts p USING(source_key,post_key) CROSS JOIN q
 WHERE posta_public_media_vector(m.description) @@ q.terms
 	AND ` + publicDirectInventoryProofSQL + `
+	AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($6::bigint-1)
 ORDER BY ts_rank_cd(posta_public_media_vector(m.description),q.terms) DESC,
 	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
 
@@ -245,7 +247,7 @@ func (u *U) searchDirectPublicMedia(ctx context.Context, query string, blocked [
 
 func (u *U) searchDirectPublicIndex(ctx context.Context, sql, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
 	rows, err := u.DB.Pool.Query(ctx, sql, query, TopicProfileVersion,
-		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, blocked)
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, blocked, u.publicInventoryCutoff())
 	if err != nil {
 		return nil
 	}
