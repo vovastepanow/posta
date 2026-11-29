@@ -84,3 +84,31 @@ func TestUnresolvedAttachmentIsStillMedia(t *testing.T) {
 		}
 	}
 }
+
+func TestCompletePostAlbumSingleInventoryMatchesPrimaryMedia(t *testing.T) {
+	photo := jx.M{"kind": "photo", "image": "one"}
+	video := jx.M{"kind": "video", "video": "two"}
+	page := jx.M{"kind": "video", "video_page": "https://vk.com/video-1_2", "video_via": "ytdlp"}
+	for _, post := range []jx.M{
+		{"image": "different", "source_attachments": []jx.M{photo}},
+		{"image": "one", "video": "two", "source_attachments": []jx.M{photo}},
+		{"image": "one", "source_attachments": []jx.M{{"kind": "photo"}}},
+		{"video": "different", "source_attachments": []jx.M{video}},
+		{"video": "two", "source_attachments": []jx.M{{"kind": "video"}}},
+		{"video_page": "https://vk.com/video-1_3", "video_via": "ytdlp", "source_attachments": []jx.M{page}},
+		{"video_page": "https://vk.com/video-1_2", "video_via": "ytdlp", "video": "other", "source_attachments": []jx.M{page}},
+	} {
+		if postMediaInventoryComplete(post) {
+			t.Fatalf("mismatched singleton accepted: %v", post)
+		}
+	}
+	for _, post := range []jx.M{
+		{"image": "one", "source_attachments": []jx.M{photo}},
+		{"video": "two", "source_attachments": []jx.M{video}},
+		{"video_page": "https://vk.com/video-1_2", "video_via": "ytdlp", "source_attachments": []jx.M{page}},
+	} {
+		if !postMediaInventoryComplete(post) {
+			t.Fatalf("valid singleton rejected: %v", post)
+		}
+	}
+}

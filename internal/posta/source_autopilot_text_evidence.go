@@ -536,6 +536,10 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 	delete(verifiedPost, "image_local")
 	delete(verifiedPost, "video_local")
 	delete(verifiedPost, "phash")
+	// The original inventory is retained in the separately persisted input
+	// snapshot. The assessed singleton may now use a generated local poster
+	// and a downloaded video instead of the original page.
+	delete(verifiedPost, "source_attachments")
 	// A separate remote poster may change independently of the assessed video.
 	delete(verifiedPost, "image")
 	verifiedPost["repeat_file_hashes"] = []any{hex.EncodeToString(digest[:])}
@@ -636,6 +640,9 @@ func (a *App) assessAutopilotImagePost(ctx context.Context, job *autopilotJob, s
 	delete(verifiedPost, "image_local")
 	delete(verifiedPost, "video_local")
 	delete(verifiedPost, "image_fallback")
+	// The original singleton inventory is validated on the input snapshot.
+	// Its remote URL may differ from the resolved, fully decoded image.
+	delete(verifiedPost, "source_attachments")
 	verifiedPost["image"] = resolvedImage
 	verifiedPost["phash"] = ImagePhash(image)
 	verifiedPost["repeat_file_hashes"] = []any{hex.EncodeToString(digest[:])}

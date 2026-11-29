@@ -120,10 +120,18 @@ func completePostAlbum(post jx.M) ([]jx.M, bool) {
 			if jx.Str(member, field) == "" || jx.Str(member, field) != jx.Str(file, field) {
 				return nil, false
 			}
-		} else if kind == "photo" && ContentImageKey(post) == "" {
-			return nil, false
-		} else if kind == "video" && jx.Str(post, "video") == "" &&
-			(jx.Str(post, "video_via") == "" || jx.Str(post, "video_page") == "") {
+		} else if kind == "photo" {
+			// A declared single photo must be the actual primary attachment,
+			// not a cover, another photo or an unrelated playable video.
+			if jx.Str(member, "image") == "" || jx.Str(member, "image") != ContentImageKey(post) || PostItemHasVideo(post) {
+				return nil, false
+			}
+		} else if video := jx.Str(member, "video"); video != "" {
+			if video != jx.Str(post, "video") {
+				return nil, false
+			}
+		} else if page, via := jx.Str(member, "video_page"), jx.Str(member, "video_via"); page == "" || via == "" ||
+			page != jx.Str(post, "video_page") || via != jx.Str(post, "video_via") || jx.Str(post, "video") != "" {
 			return nil, false
 		}
 	}
