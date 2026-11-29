@@ -41,11 +41,19 @@ func poolQuotaState(pool []jx.M, target int, same, visible, fresh func(jx.M) boo
 // collector stop condition, so a full hidden reserve does not trigger
 // repeated futile collection runs.
 func (u *U) poolRefillState(key string, target int) (available int, allowed bool, err error) {
+	pool, err := u.poolLoadChecked(u.Ctx, u.DB.Pool, u.ID)
+	if err != nil {
+		return 0, false, err
+	}
+	return u.poolRefillStateFrom(pool, key, target)
+}
+
+func (u *U) poolRefillStateFrom(pool []jx.M, key string, target int) (available int, allowed bool, err error) {
 	visible, err := u.poolVisibilityFilter(key)
 	if err != nil {
 		return 0, false, err
 	}
-	available, _, allowed = poolQuotaState(u.Pool(), target, func(record jx.M) bool {
+	available, _, allowed = poolQuotaState(pool, target, func(record jx.M) bool {
 		return u.poolProfileMatches(jx.Str(record, "topic"), key)
 	}, visible, u.poolItemFresh)
 	return available, allowed, nil

@@ -94,6 +94,20 @@ func TestVisiblePoolQuotaPostgres(t *testing.T) {
 	if len(u.Pool()) != 3 {
 		t.Fatal("filtering removed stored records")
 	}
+	legacy := jx.M{"image": "https://example.org/legacy.jpg", "topic": "Мемы", "posted_at": now()}
+	if _, err := u.PoolUpdate(func(pool []jx.M) []jx.M { return append(pool, legacy) }); err != nil {
+		t.Fatal(err)
+	}
+	stamped, err := u.stampedPool()
+	if err != nil || len(stamped) != 4 || jx.Int(PoolFindItem(stamped, ContentItemKey(legacy)), "pooled_at") <= 0 {
+		t.Fatalf("legacy snapshot not stamped: %v %v", stamped, err)
+	}
+	if count, allowed, err := u.poolRefillStateFrom(stamped, u.SearchTopicKey(), 3); err != nil || count != 3 || allowed {
+		t.Fatalf("snapshot quota = %d %t %v", count, allowed, err)
+	}
+	if _, err := u.PoolUpdate(func(pool []jx.M) []jx.M { return PoolWithoutImage(pool, ContentItemKey(legacy)) }); err != nil {
+		t.Fatal(err)
+	}
 	stale := jx.Merge(photo, jx.M{"image": "https://example.org/stale.jpg", "pooled_at": now() - 8*86400})
 	failed := jx.Merge(video, jx.M{"image": "https://example.org/failed.jpg", "video_page": "https://www.youtube.com/watch?v=zzzzzzzzzzz", "video_unavailable": true})
 	retryable := jx.M{"image": "https://example.org/retryable.jpg", "video_via": "tgu", "video_unavailable": true, "video_page": "https://t.me/fixture/1", "topic": "Мемы", "posted_at": now(), "pooled_at": now()}

@@ -210,19 +210,35 @@ func PoolItemIsFresh(item jx.M, at int64) bool {
 
 // PoolStampLegacy — старым записям без метки попадания в пул ставит её сейчас.
 func (u *U) PoolStampLegacy() {
-	u.PoolUpdate(func(pool []jx.M) []jx.M {
-		changed := false
-		for _, it := range pool {
-			if !jx.Has(it, "pooled_at") {
-				it["pooled_at"] = now()
-				changed = true
-			}
+	_, _ = u.stampedPool()
+}
+
+// Avoid taking the content write lock on every heartbeat when all records
+// already have timestamps. Return the checked snapshot for quota calculation.
+func (u *U) stampedPool() ([]jx.M, error) {
+	pool, err := u.poolLoadChecked(u.Ctx, u.DB.Pool, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, item := range pool {
+		if !jx.Has(item, "pooled_at") {
+			return u.PoolUpdate(func(current []jx.M) []jx.M {
+				changed := false
+				at := now()
+				for _, it := range current {
+					if !jx.Has(it, "pooled_at") {
+						it["pooled_at"] = at
+						changed = true
+					}
+				}
+				if changed {
+					return current
+				}
+				return nil
+			})
 		}
-		if changed {
-			return pool
-		}
-		return nil
-	})
+	}
+	return pool, nil
 }
 
 // PoolTopicCount counts fresh records available under the current filters,
@@ -250,8 +266,11 @@ func (u *U) PoolArchiveItems(frozen map[string]bool) []jx.M {
 }
 
 func (u *U) ContentPoolNeedsFill(key string) bool {
-	u.PoolStampLegacy()
-	_, allowed, err := u.poolRefillState(key, u.TInt("pool_target"))
+	pool, err := u.stampedPool()
+	if err != nil {
+		return false
+	}
+	_, allowed, err := u.poolRefillStateFrom(pool, key, u.TInt("pool_target"))
 	return err == nil && allowed
 }
 
