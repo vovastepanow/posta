@@ -15,42 +15,8 @@ import (
 	"posta/internal/jx"
 )
 
-var redditSourcePath = regexp.MustCompile(`^/r/([A-Za-z0-9_]{3,21})(?:/|/\.rss)?package posta
-
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"html"
-	"net/url"
-	"regexp"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
-
-	"posta/internal/jx"
-)
-
-)
-var redditPostPath = regexp.MustCompile(`^/r/([A-Za-z0-9_]{3,21})/comments/[A-Za-z0-9]+(?:/[^/]+)?/?package posta
-
-import (
-	"context"
-	"encoding/json"
-	"fmt"
-	"html"
-	"net/url"
-	"regexp"
-	"strconv"
-	"strings"
-	"sync"
-	"time"
-
-	"posta/internal/jx"
-)
-
-)
+var redditSourcePath = regexp.MustCompile(`^/r/([A-Za-z0-9_]{3,21})(?:/|/\.rss)?$`)
+var redditPostPath = regexp.MustCompile(`^/r/([A-Za-z0-9_]{3,21})/comments/[A-Za-z0-9]+(?:/[^/]+)?/?$`)
 
 // A post permalink must identify the same subreddit, not just Reddit.
 // Comment deep links, search pages and credentials are not post identities.
