@@ -197,17 +197,18 @@ func autopilotFailureKind(lastError string) string {
 // SourcePipelinePublic is a lightweight snapshot for the current topic.
 // It never loads another user's demand, nor the expensive full audit.
 func (u *U) SourcePipelinePublic(topic string) jx.M {
-	verdicts := u.TopicVerdictStats(topic)
-	passed, analyzed := 0, 0
-	for _, counts := range verdicts {
-		passed += counts[0]
-		analyzed += counts[1]
-	}
+	var passed, analyzed int64
+	verdictErr := u.DB.Pool.QueryRow(u.Ctx, `SELECT COALESCE(sum(passed),0),COALESCE(sum(total),0)
+		FROM source_verdicts WHERE topic=$1`, topic).Scan(&passed, &analyzed)
 	ownSources := 0
 	if e := u.TopicLookup(topic); e != nil {
 		ownSources = u.TopicOwnSourceCount(e, nil)
 	}
 	out := jx.M{"own_sources": ownSources, "analyzed_posts": analyzed, "accepted_posts": passed, "configured": false}
+	if verdictErr != nil {
+		out["unavailable"] = true
+		return out
+	}
 	key := autopilotTopicKey(topic)
 	var mode string
 	var paused bool

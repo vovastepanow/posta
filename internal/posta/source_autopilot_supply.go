@@ -67,20 +67,34 @@ type autopilotSupplySnapshot struct {
 
 func (u *U) loadAutopilotSupply() (autopilotSupplySnapshot, error) {
 	var snapshot autopilotSupplySnapshot
-	rows, err := u.DB.Pool.Query(u.Ctx, `SELECT data FROM pool_items WHERE user_id=$1 ORDER BY position`, u.ID)
+	// One statement uses the same PostgreSQL snapshot for pending and
+	// scheduled posts, even when a publication is moved concurrently.
+	rows, err := u.DB.Pool.Query(u.Ctx, `SELECT kind,data FROM (
+		SELECT 0 AS kind, position::bigint AS ord, data FROM pool_items WHERE user_id=$1
+		UNION ALL
+		SELECT 1 AS kind, publish_at AS ord, data FROM outbox WHERE user_id=$1 AND status IN ('queued','telegram')
+	) inventory ORDER BY kind,ord`, u.ID)
 	if err != nil {
 		return snapshot, err
 	}
-	pool, err := decodeRows(rows)
-	if err != nil {
-		return snapshot, err
+	defer rows.Close()
+	for rows.Next() {
+		var kind int
+		var raw []byte
+		if err := rows.Scan(&kind, &raw); err != nil {
+			return snapshot, err
+		}
+		item := jx.Unmarshal(raw)
+		if item == nil {
+			item = jx.M{}
+		}
+		if kind == 0 {
+			snapshot.pool = append(snapshot.pool, item)
+		} else {
+			snapshot.queue = append(snapshot.queue, item)
+		}
 	}
-	rows, err = u.DB.Pool.Query(u.Ctx, `SELECT data FROM outbox WHERE user_id=$1 AND status IN ('queued','telegram') ORDER BY publish_at`, u.ID)
-	if err != nil {
-		return snapshot, err
-	}
-	queue, err := decodeRows(rows)
-	if err != nil {
+	if err := rows.Err(); err != nil {
 		return snapshot, err
 	}
 	filters := u.ContentFilterValues()
@@ -89,7 +103,6 @@ func (u *U) loadAutopilotSupply() (autopilotSupplySnapshot, error) {
 		frozen = u.FrozenSourceLabels()
 	}
 	adult := u.AdultAllowed()
-	snapshot.pool, snapshot.queue = pool, queue
 	snapshot.filters, snapshot.frozen, snapshot.adult = filters, frozen, adult
 	return snapshot, nil
 }
