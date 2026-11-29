@@ -418,7 +418,8 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 	sm, tm, sf, tf := a.TInt("autopilot_model_server_daily"), a.TInt("autopilot_model_topic_daily"), a.TInt("autopilot_fetch_server_daily"), a.TInt("autopilot_fetch_topic_daily")
 	if job.WarmOnly {
 		paidLimit = 0
-		sm, tm, sf, tf = publicWarmBudget(sm, tm, sf, tf, a.LLM.Settings().FreeDailyLimit)
+		wm, wt, wf, wft := publicWarmBudget(sm, tm, sf, tf, a.LLM.Settings().FreeDailyLimit)
+		ctx = withAutopilotWarmBudget(ctx, wm, wt, wf, wft)
 	} else {
 		ctx = llm.WithSourceAutopilotPaidNemotronFallback(ctx)
 	}

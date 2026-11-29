@@ -58,6 +58,39 @@ func autopilotBudgetError(ctx context.Context) error {
 	return nil
 }
 
+// Warm-only reservations are a subset of the shared server/topic ledger.
+// Use an additional scope, never replace the global limit with the smaller
+// warm limit: otherwise ordinary users' calls consume all warm capacity.
+type autopilotWarmBudgetKey struct{}
+type autopilotWarmLimits struct {
+	modelServer, modelTopic, fetchServer, fetchTopic int64
+}
+
+func withAutopilotWarmBudget(ctx context.Context, sm, tm, sf, tf int) context.Context {
+	return context.WithValue(ctx, autopilotWarmBudgetKey{}, autopilotWarmLimits{int64(sm), int64(tm), int64(sf), int64(tf)})
+}
+
+func reserveAutopilotCycleBudgetTx(ctx context.Context, tx pgx.Tx, job *autopilotJob, id, resource string, at time.Time, serverLimit, topicLimit int64) error {
+	if err := reserveAutopilotBudgetTx(ctx, tx, id+":server", "server", resource, at, 1, serverLimit); err != nil {
+		return err
+	}
+	topicScope := autopilotBudgetTopicScope(job)
+	if err := reserveAutopilotBudgetTx(ctx, tx, id+":topic", topicScope, resource, at, 1, topicLimit); err != nil {
+		return err
+	}
+	if warm, ok := ctx.Value(autopilotWarmBudgetKey{}).(autopilotWarmLimits); ok {
+		sm, tm := warm.fetchServer, warm.fetchTopic
+		if resource == "llm_attempt" {
+			sm, tm = warm.modelServer, warm.modelTopic
+		}
+		if err := reserveAutopilotBudgetTx(ctx, tx, id+":warm-server", "warm:server", resource, at, 1, sm); err != nil {
+			return err
+		}
+		return reserveAutopilotBudgetTx(ctx, tx, id+":warm-topic", "warm:"+topicScope, resource, at, 1, tm)
+	}
+	return nil
+}
+
 // The gate is invoked before every fetch, including each redirect hop.
 func autopilotNetworkBudget(ctx context.Context, database *db.DB, job *autopilotJob, serverLimit, topicLimit int64) context.Context {
 	return context.WithValue(ctx, autopilotNetworkGateKey{}, func(ctx context.Context) error {
@@ -74,10 +107,7 @@ func autopilotNetworkBudget(ctx context.Context, database *db.DB, job *autopilot
 			if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&at); err != nil {
 				return err
 			}
-			if err := reserveAutopilotBudgetTx(ctx, tx, id+":server", "server", "public_fetch", at, 1, serverLimit); err != nil {
-				return err
-			}
-			return reserveAutopilotBudgetTx(ctx, tx, id+":topic", autopilotBudgetTopicScope(job), "public_fetch", at, 1, topicLimit)
+			return reserveAutopilotCycleBudgetTx(ctx, tx, job, id, "public_fetch", at, serverLimit, topicLimit)
 		})
 		return noteAutopilotBudgetError(ctx, err)
 	})
@@ -206,10 +236,7 @@ func autopilotModelBudget(ctx context.Context, database *db.DB, job *autopilotJo
 					}
 				}
 			}
-			if err := reserveAutopilotBudgetTx(ctx, tx, id+":server", "server", "llm_attempt", at, 1, serverLimit); err != nil {
-				return err
-			}
-			return reserveAutopilotBudgetTx(ctx, tx, id+":topic", autopilotBudgetTopicScope(job), "llm_attempt", at, 1, topicLimit)
+			return reserveAutopilotCycleBudgetTx(ctx, tx, job, id, "llm_attempt", at, serverLimit, topicLimit)
 		})
 		return noteAutopilotBudgetError(ctx, err)
 	})

@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"posta/internal/db"
 	"posta/internal/llm"
 )
@@ -237,5 +239,43 @@ func TestAutopilotPaidDailyThreshold(t *testing.T) {
 	}
 	if got := autopilotPaidLimitMicro(context.Background()); got != -1 {
 		t.Fatalf("unset legacy context should not block: %d", got)
+	}
+}
+
+func TestAutopilotWarmBudgetDoesNotCountOwnerCallsTwicePostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil { t.Fatal(err) }
+	defer d.Close()
+	if _, err = d.Migrate(ctx); err != nil { t.Fatal(err) }
+	job := &autopilotJob{Scope:"test-warm",TopicKey:randHex(8)}
+	resource := "warm-budget-test-"+randHex(8)
+	defer d.Pool.Exec(ctx,"DELETE FROM source_autopilot_reservations WHERE resource=$1",resource)
+	defer d.Pool.Exec(ctx,"DELETE FROM source_autopilot_budget WHERE resource=$1",resource)
+	at := time.Now()
+	warm := withAutopilotWarmBudget(ctx,1,1,2,2)
+	reserve := func(call context.Context) error {
+		return d.Tx(call,func(tx pgx.Tx)error{
+			return reserveAutopilotCycleBudgetTx(call,tx,job,randHex(16),resource,at,6,6)
+		})
+	}
+	for i:=0;i<3;i++ {
+		if err=reserve(ctx);err!=nil{t.Fatal(err)}
+	}
+	for i:=0;i<2;i++ {
+		if err=reserve(warm);err!=nil{t.Fatalf("owner usage prevented warm reservation: %v",err)}
+	}
+	if err=reserve(warm);!errors.Is(err,errAutopilotBudgetExhausted){t.Fatalf("warm cap not enforced: %v",err)}
+	if err=reserve(ctx);err!=nil{t.Fatalf("warm cap blocked user: %v",err)}
+	if err=reserve(ctx);!errors.Is(err,errAutopilotBudgetExhausted){t.Fatalf("global cap not enforced: %v",err)}
+	for scope,want:=range map[string]int{"server":6,autopilotBudgetTopicScope(job):6,"warm:server":2,"warm:"+autopilotBudgetTopicScope(job):2}{
+		var got int
+		if err=d.Pool.QueryRow(ctx,"SELECT used FROM source_autopilot_budget WHERE scope=$1 AND resource=$2",scope,resource).Scan(&got);err!=nil||got!=want{
+			t.Fatalf("%s: used=%d want=%d err=%v",scope,got,want,err)
+		}
 	}
 }
