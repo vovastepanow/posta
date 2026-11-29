@@ -4,6 +4,7 @@ import { readFutureDraft, saveFutureDraft, clearFutureDraft, futureItemKey, futu
 import { $, ask, COUNT, DEBUG_MODE, NO_TEXT, api, bindMenu, chip, currentTopic, el, hide, log, onParserStateChange, onParserStatus, pluralRu, qualityText, renderTags, safeSourcePostUrl, setCurrentTopic, setMessage, show, watchParser } from './core.js';
 import { registerViewerGallery, registerViewerPoster, videoFields } from './viewer.js';
 import { openPostEditor } from './editor.js';
+import { restoreEditorMedia } from './editor-media.js';
 import { applyRocketCheck } from './publication-check.js';
 export { applyRocketCheck } from './publication-check.js';
 import { networkCapabilities } from './editor-capabilities.js';
@@ -813,8 +814,8 @@ export async function openFutureDraft() {
         const saved = await readFutureDraft(key);
         if (!saved || (!draftHasContent(saved)&&!Object.values(saved.variants||{}).some(draftHasContent))) return void log('Черновик пока пуст. Добавьте пост кнопкой +🚀.');
         await refreshPublishTargets();
-        const restoreMedia=d=>{d.media=(d.media||[]).map(m=>{const next={...m};if(m.file){next.src=URL.createObjectURL(m.file);next.thumb=m.kind==='image'?next.src:'';}if(m.cover?.file)next.cover={...m.cover,src:URL.createObjectURL(m.cover.file)};return next;});};
-        restoreMedia(saved);Object.values(saved.variants||{}).forEach(restoreMedia);
+        restoreEditorMedia(saved);
+        Object.values(saved.variants || {}).forEach(restoreEditorMedia);
         const targets = allTargets();
         const picked = (saved.picked || []).filter(v => targets.some(t => t.value === v));
         openPostEditor({ key: 'future-draft', savedDraft: saved,

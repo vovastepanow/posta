@@ -655,6 +655,33 @@ try{
     assert.equal(await autoRows.nth(0).getAttribute('data-preserved'),'yes');
     assert.equal(await autoRows.nth(1).getAttribute('data-preserved'),null);
     await autoPage.close();
+    const blobPage=await browser.newPage({viewport:{width:1440,height:900}});
+    blobPage.on('pageerror', e => errors.push(e.message));
+    await blobPage.goto('http://127.0.0.1:' + server.address().port);
+    await blobPage.evaluate(async()=>{
+        const {openPostEditor}=await import('/js/editor.js');
+        const {createEditorObjectURL,releaseUnusedEditorObjectURLs}=await import('/js/editor-media.js');
+        const file=new File(['fixture'],'fixture.jpg',{type:'image/jpeg'});
+        const external=URL.createObjectURL(file);
+        const first=createEditorObjectURL(file);
+        const cover=createEditorObjectURL(file);
+        const unused=createEditorObjectURL(file);
+        releaseUnusedEditorObjectURLs([{media:[{src:first}],variants:{other:{media:[{cover:{src:cover}}]}}}]);
+        const alive=async url=>fetch(url).then(()=>true,()=>false);
+        if(!await alive(first)||!await alive(cover)||await alive(unused)||!await alive(external))
+            throw Error('Object URL collection removed a live or external attachment');
+        releaseUnusedEditorObjectURLs([]);
+        if(await alive(first)||await alive(cover))throw Error('Unused draft media was retained');
+        URL.revokeObjectURL(external);
+        const target={value:'tg:main',label:'Telegram'};
+        openPostEditor({key:'blob-lifecycle',targets:[target],picked:[target.value],media:[],original:'Draft',onSubmit:async()=>{}});
+    });
+    await blobPage.locator('.pe-file-area input[type=file]').setInputFiles({name:'fixture.jpg',mimeType:'image/jpeg',buffer:Buffer.from('fixture')});
+    const blobURL=await blobPage.locator('.pe-card img').getAttribute('src');
+    assert.ok(blobURL.startsWith('blob:'));
+    await blobPage.getByRole('button',{name:'Убрать из поста'}).click();
+    assert.equal(await blobPage.evaluate(url=>fetch(url).then(()=>true,()=>false),blobURL),false);
+    await blobPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

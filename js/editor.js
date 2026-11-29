@@ -1,7 +1,7 @@
 // editor.js — модальный редактор поста: медиа, текст, версии и отправка.
 import { VIDEO_ICON, api, el, pluralRu } from './core.js';
 import { formatWhen, pickDateTime } from './date-picker.js';
-import { fileKind, urlMediaKind, KIND_LABELS, fileAccept } from './editor-media.js';
+import { fileKind, urlMediaKind, KIND_LABELS, fileAccept, createEditorObjectURL, releaseEditorObjectURL, releaseUnusedEditorObjectURLs } from './editor-media.js';
 import { cloneDraft, clonePoll, cloneExtras, cloneEditorMedia, draftFor, draftPayload, draftProblem, draftNeedsQueue } from './editor-variants.js';
 import { targetCapabilities, commonCapabilities, commonPollLimits, targetTextLimit, mediaKind, attachmentError, extraActive, extraAvailability, EXTRA_KEYS, standaloneExtra } from './editor-capabilities.js';
 
@@ -11,6 +11,10 @@ const button = (className, textContent, onclick, extra = {}) => el('button', { t
 
 const POLL_MAX_OPTIONS = 10;   // как в Telegram: от двух до десяти вариантов
 const drafts = new Map();   // черновики правок по записи, пока страница открыта
+function sweepDraftMedia() {
+    // The initial attachments must remain usable by «Сбросить правки».
+    releaseUnusedEditorObjectURLs(drafts.values(), session ? [session.options, session.options.savedDraft] : []);
+}
 let ui = null;
 let session = null;
 document.addEventListener('click', () => { if (ui?.targetMenu) ui.targetMenu.hidden = true; });   // меню «Куда» закрывается кликом в стороне
@@ -279,7 +283,7 @@ function addFiles(files,requested='') {
     for (const file of files) {
         const kind = ['sticker','video_note'].includes(requested)?requested:fileKind(file);
         if (!kind) { errors.push(file.name + ': неподдерживаемый формат.'); continue; }
-        const src = URL.createObjectURL(file);
+        const src = createEditorObjectURL(file);
         items.push({kind, src, thumb:kind === 'image' ? src : '', name:file.name, file});
     }
     addMedia(items, errors);
@@ -290,7 +294,7 @@ function addMedia(items, errors = []) {
         const error = attachmentError(selectedTargets(), session.media, item);
         if (error) {
             errors.push((item.name || 'Файл') + ': ' + error);
-            if (item.file && item.src.startsWith('blob:')) URL.revokeObjectURL(item.src);
+            if (item.file) releaseEditorObjectURL(item.src);
             continue;
         }
         session.media.push(item);
@@ -317,7 +321,7 @@ function mediaCard(item, i, total, coverAllowed) {
             button('pe-tool', '›', () => move(i, i + 1), { ariaLabel: 'Сдвинуть вправо', disabled: i === total - 1 })));
     if(item.kind==='video'){
         if (coverAllowed || item.cover) {
-            const coverInput=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',hidden:true,onchange:()=>{const file=coverInput.files?.[0];if(!file)return;if(file.size>10_000_000||!['image/jpeg','image/png','image/webp'].includes(file.type)){ui.note.textContent='Обложка: JPEG/PNG/WEBP до 10 МБ.';return;}session.media[i]={...item,cover:{file,src:URL.createObjectURL(file),name:file.name}};render();}});
+            const coverInput=el('input',{type:'file',accept:'image/jpeg,image/png,image/webp',hidden:true,onchange:()=>{const file=coverInput.files?.[0];if(!file)return;if(file.size>10_000_000||!['image/jpeg','image/png','image/webp'].includes(file.type)){ui.note.textContent='Обложка: JPEG/PNG/WEBP до 10 МБ.';return;}session.media[i]={...item,cover:{file,src:createEditorObjectURL(file),name:file.name}};render();}});
             card.append(coverInput,el('div',{className:'pe-cover-tools'},button('pe-btn pe-cover-pick',item.cover?'Заменить обложку':'Обложка',()=>coverInput.click(),{disabled:!coverAllowed}),item.cover?button('pe-btn pe-cover-remove','✕',()=>{const copy={...item};delete copy.cover;session.media[i]=copy;render();},{ariaLabel:'Удалить обложку'}):null));
         }
     }
@@ -479,6 +483,7 @@ function render() {
         session.renderedMedia = [...media];
         session.renderedAllowed = allowedKey;
         session.renderedCoverAllowed = coverAllowed;
+        sweepDraftMedia();
     }
     ui.count.textContent = `${media.length} / ${maxMedia}`;
     ui.textSection.hidden = exclusive;
@@ -837,13 +842,15 @@ function closeEditor() {
     document.body.classList.remove('post-editor-open');
     const onClose = session.options.onClose;
     session = null;
+    ui.grid.replaceChildren();
+    sweepDraftMedia();
     onClose?.();
 }
 
 /** options: { key, targets: [{value, label, hashtags}], picked: [value], hashtags: ['#рубрика', …], scheduledAt, scheduledTs, media: [{kind, src, thumb, name}], original, description, schedule, onSubmit(post) → Promise }.
  *  post.targets — значения выбранных ресурсов; post.poll — {question, options} вместо текста и медиа. */
 export function openPostEditor(options) {
-    if(session?.busy)return;
+    if(session?.busy){sweepDraftMedia();return;}
     ui ||= buildUi();
     options.mode ??= options.scheduledTs ? 'queue' : 'now';
     options.picked = [...options.picked];
