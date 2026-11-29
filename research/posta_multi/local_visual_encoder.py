@@ -17,6 +17,37 @@ def clean_text(text):
     # Prevent publisher text from injecting multimodal processor placeholders.
     return text.replace("<|", "‹|").replace("|>", "|›")
 
+def embed_request(body, model_id, model, image_module, inference_mode):
+    if body.get("model") != model_id:
+        raise ValueError("Embedding model mismatch")
+    text = body.get("text", "")
+    if not isinstance(text, str) or len(text) > 800:
+        raise ValueError("Invalid text")
+    text = clean_text(text)
+    image = body.get("image")
+    with inference_mode():
+        if image:
+            data = base64.b64decode(image, validate=True)
+            with image_module.open(io.BytesIO(data), formats=["JPEG"]) as pic:
+                if pic.width > 768 or pic.height > 768:
+                    raise ValueError("Image too large")
+                payload = {"image": pic.convert("RGB")}
+                if text:
+                    payload["text"] = text + "\n<|image|>"
+                vector = model.encode(payload, normalize_embeddings=True, show_progress_bar=False)
+        elif text.strip():
+            vector = model.encode(text, prompt_name="SearchQuery", normalize_embeddings=True, show_progress_bar=False)
+        else:
+            raise ValueError("Empty input")
+    if vector.ndim not in (1, 2) or (vector.ndim == 2 and vector.shape[0] != 1):
+        raise ValueError("Expected one embedding")
+    v = [float(x) for x in vector.reshape(-1)[:512]]
+    if len(v) != 512 or not all(math.isfinite(x) for x in v) or not any(v):
+        raise ValueError("Invalid embedding")
+    return v
+
+
+
 def main():
     os.umask(0o077)
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -37,34 +68,6 @@ def main():
     model.eval()
     Image.MAX_IMAGE_PIXELS = 768 * 768
 
-    def embed(body):
-        if body.get("model") != model_id:
-            raise ValueError("Embedding model mismatch")
-        text = body.get("text", "")
-        if not isinstance(text, str) or len(text) > 800:
-            raise ValueError("Invalid text")
-        text = clean_text(text)
-        image = body.get("image")
-        with torch.inference_mode():
-            if image:
-                data = base64.b64decode(image, validate=True)
-                with Image.open(io.BytesIO(data), formats=["JPEG"]) as pic:
-                    if pic.width > 768 or pic.height > 768:
-                        raise ValueError("Image too large")
-                    payload = {"image": pic.convert("RGB")}
-                    if text:
-                        payload["text"] = text + "\n<|image|>"
-                    vector = model.encode(payload, normalize_embeddings=True, show_progress_bar=False)
-            elif text.strip():
-                prompt = "SearchQuery" if "SearchQuery" in model.prompts else "query"
-                vector = model.encode(text, prompt_name=prompt, normalize_embeddings=True, show_progress_bar=False)
-            else:
-                raise ValueError("Empty input")
-        v = [float(x) for x in vector.reshape(-1)[:512]]
-        if len(v) != 512 or not all(math.isfinite(x) for x in v) or not any(v):
-            raise ValueError("Invalid embedding")
-        return v
-
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
             pass
@@ -77,7 +80,7 @@ def main():
                     return
                 self.connection.settimeout(45)
                 body = json.loads(self.rfile.read(size))
-                result = json.dumps(embed(body), allow_nan=False).encode()
+                result = json.dumps(embed_request(body, model_id, model, Image, torch.inference_mode), allow_nan=False).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(result)))
