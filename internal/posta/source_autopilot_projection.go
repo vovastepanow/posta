@@ -46,7 +46,7 @@ func autopilotProjectionTopics(profiles jx.M) []any {
 		if !ok {
 			continue
 		}
-		topic := TopicBase(jx.Str(profile, "topic"))
+		topic := normalizeSearchIntent(jx.Str(profile, "topic"))
 		if topic != "" {
 			seen[topic] = true
 		}
@@ -147,7 +147,7 @@ func (a *App) projectAutopilotSource(ctx context.Context, job *autopilotJob, sou
 		if platform == PlatformRSS {
 			name = hostOf(feed)
 		}
-		*list = append(*list, jx.M{"id": feed, "name": name, "topics": []any{TopicBase(job.Topic)}, "auto": true,
+		*list = append(*list, jx.M{"id": feed, "name": name, "topics": []any{job.Topic}, "auto": true,
 			"autopilot_managed": true, "autopilot_profiles": jx.M{job.TopicKey: jx.M{"topic": job.Topic, "state": state}}})
 		return true
 	})

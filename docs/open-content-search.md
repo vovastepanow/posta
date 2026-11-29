@@ -344,3 +344,5 @@ audio_requires_full_analysis; в диагностике оно не смешив
 Open query planning treats lexical keywords as retrieval hints, not mandatory conditions. Telegram native results reach the existing bounded ranking stage even when their captions lack literal query words. The no-model fallback does not invent a required keyword from the longest word of a negative qualification.
 
 Historical model rejections in the old source registry cannot suppress a different literal request. Open-mode registry lookups require an exact intent key; global availability/safety blocks and explicit owner overrides are retained. The optional imageboard thread cache also uses a versioned literal-intent key.
+
+Automatic catalog projections and personal source pins retain the full request, including refinements. Collector and leased delivery share the same literal manual-source membership check; exact exclusions win. Historical manual primary-subject selections remain compatible as candidate sources for refinements, not as evidence of editorial approval.

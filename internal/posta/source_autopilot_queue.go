@@ -33,24 +33,7 @@ func databaseAppCatalogEntryMatches(job *autopilotJob, entry jx.M) bool {
 		profile := jx.Map(jx.Map(entry, "autopilot_profiles"), job.TopicKey)
 		return jx.Str(profile, "state") == "probation" || jx.Str(profile, "state") == "active"
 	}
-	if q := strings.TrimSpace(jx.Str(entry, "query")); q != "" && !strings.EqualFold(q, TopicQueryOf(job.Topic)) {
-		return false
-	}
-	for _, excluded := range jx.Strs(entry, "excluded_topics") {
-		if literalIntentKey(excluded) == literalIntentKey(TopicBase(job.Topic)) {
-			return false
-		}
-	}
-	topics := jx.Strs(entry, "topics")
-	if len(topics) == 0 {
-		return true
-	}
-	for _, topic := range topics {
-		if literalIntentKey(topic) == literalIntentKey(TopicBase(job.Topic)) {
-			return true
-		}
-	}
-	return false
+	return openManualSourceMatchesIntent(entry, job.Topic)
 }
 
 func withAutopilotDelivery(ctx context.Context, owner, source, topic string, post, analysis jx.M) context.Context {

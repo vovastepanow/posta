@@ -1728,6 +1728,9 @@ func (a *App) CatalogEntryMatchesTopic(entry jx.M, topic string, strict bool) bo
 		profile := jx.Map(jx.Map(entry, "autopilot_profiles"), autopilotTopicKey(topic))
 		return profile != nil && (jx.Str(profile, "state") == "probation" || jx.Str(profile, "state") == "active")
 	}
+	if a.openProfilesEnabled() {
+		return openManualSourceMatchesIntent(entry, topic)
+	}
 	if q := strings.TrimSpace(jx.Str(entry, "query")); q != "" && strings.ToLower(q) != strings.ToLower(TopicQueryOf(topic)) {
 		return false
 	}
@@ -1743,6 +1746,32 @@ func (a *App) CatalogEntryMatchesTopic(entry jx.M, topic string, strict bool) bo
 	}
 	for _, t := range topics {
 		if strict && a.TopicSame(topic, t) || !strict && a.TopicsAreEquivalent(t, topic) {
+			return true
+		}
+	}
+	return false
+}
+
+// Manual source selections for an exact profile must survive both the
+// collector's lookup and the delivery transaction. Historical selections
+// for the primary subject may still supply candidates to refinements, but
+// an exact exclusion takes precedence; no source selection is a verdict.
+func openManualSourceMatchesIntent(entry jx.M, topic string) bool {
+	full, base := literalIntentKey(topic), literalIntentKey(TopicBase(topic))
+	if q := strings.TrimSpace(jx.Str(entry, "query")); q != "" && literalIntentKey(q) != literalIntentKey(TopicQueryOf(topic)) {
+		return false
+	}
+	for _, excluded := range jx.Strs(entry, "excluded_topics") {
+		if key := literalIntentKey(excluded); key == full || key == base {
+			return false
+		}
+	}
+	topics := jx.Strs(entry, "topics")
+	if len(topics) == 0 {
+		return true
+	}
+	for _, t := range topics {
+		if key := literalIntentKey(t); key == full || key == base {
 			return true
 		}
 	}

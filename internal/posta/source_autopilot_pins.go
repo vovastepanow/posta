@@ -46,7 +46,7 @@ func (u *U) SourcePersonalPinFor(topic, sid string, pinned bool) error {
 		}
 		// This copy is used only while collecting this exact personal profile.
 		found["autopilot_manual"] = true
-		found["topics"] = []any{TopicBase(topic)}
+		found["topics"] = []any{topic}
 	}
 	return u.DB.Tx(u.Ctx, func(tx pgx.Tx) error {
 		if err := ensureUser(u.Ctx, tx, u.ID); err != nil {
@@ -113,7 +113,11 @@ func (u *U) catalogWithPins(topic string, pins jx.M) *SourceDB {
 			result = d.Clone()
 		}
 		list := result.List(kind)
-		*list = append(*list, jx.Unmarshal(jx.Marshal(entry)))
+		restored := jx.Unmarshal(jx.Marshal(entry))
+		// The containing settings key already identifies the exact profile.
+		// Repair old snapshots whose topics metadata stored only the base.
+		restored["topics"] = []any{topic}
+		*list = append(*list, restored)
 		visible[sid] = true
 	}
 	return result
