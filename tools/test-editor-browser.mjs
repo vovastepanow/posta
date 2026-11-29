@@ -709,15 +709,15 @@ try{
     await undoPage.close();
     const contentPage=await browser.newPage({viewport:{width:1440,height:900}});
     contentPage.on('pageerror', e => errors.push(e.message));
-    let poolReads=0, emptyContent=false;
+    let contentPoolReads=0, emptyContent=false;
     await contentPage.route('**/*',route=>{
         const url=new URL(route.request().url());
         if(url.hostname!=='127.0.0.1')return route.abort();
         const action=url.searchParams.get('action');
         if(action==='get_current_item')return route.fulfill({json:emptyContent?{status:'empty'}:{item_key:'a',text:'Current post',text_post:true}});
         if(action==='content_pool'){
-            poolReads++;
-            return route.fulfill({json:{items:[{item_key:'a',text_post:true,text:'First'},{item_key:'b',text_post:true,text:poolReads<2?'Second':'Changed'}]}});
+            contentPoolReads++;
+            return route.fulfill({json:{items:[{item_key:'a',text_post:true,text:'First'},{item_key:'b',text_post:true,text:contentPoolReads<2?'Second':'Changed'}]}});
         }
         if(action==='account_info')return route.fulfill({json:{user_id:'fixture'}});
         return route.continue();
@@ -728,16 +728,16 @@ try{
         window.loadFixtureContent=loadCurrentItem;
         await loadCurrentItem();
     });
-    const cards=contentPage.locator('#content-pool-grid .content-pool-card');
-    await cards.nth(1).waitFor();
-    await cards.first().evaluate(node=>node.dataset.preserved='yes');
+    const contentCards=contentPage.locator('#content-pool-grid .content-pool-card');
+    await contentCards.nth(1).waitFor();
+    await contentCards.first().evaluate(node=>node.dataset.preserved='yes');
     await contentPage.evaluate(()=>window.loadFixtureContent());
     await contentPage.waitForFunction(()=>document.querySelector('#content-pool-grid').textContent.includes('Changed'));
-    assert.equal(await cards.first().getAttribute('data-preserved'),'yes');
+    assert.equal(await contentCards.first().getAttribute('data-preserved'),'yes');
     emptyContent=true;
     await contentPage.evaluate(()=>window.loadFixtureContent());
     assert.equal(await contentPage.locator('#item-post').evaluate(n=>n.childElementCount),0);
-    assert.equal(await cards.first().getAttribute('aria-current'),'false');
+    assert.equal(await contentCards.first().getAttribute('aria-current'),'false');
     await contentPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
