@@ -3,6 +3,7 @@
 // Перетаскивание и жесты фона — в calendar-drag.js, чистая модель — в calendar-model.js.
 import { $, api, apiUrl, ask, cleanCaption, el, isTabActive, onTabOpen, PHOTO_ICON, pluralRu, switchTab, VIDEO_ICON } from './core.js';
 import { addDays, centeredHourShift, calendarAgenda, easeView, freeSlots, hourSpan, hourWindow, layoutDay, layoutRow, shiftHourWindow, slotTimes, snapGestureDays, snapView, summary, viewGapPx, weekStart, wheelFactor, wheelPixels, zoomAround, zoomHoursAround, zoomLimitReached, ZOOM_DAYS_MAX, ZOOM_DAYS_MIN, DAY, HOUR, MIN } from './calendar-model.js';
+import { calendarPresentationIndex, calendarCardSignature } from './calendar-presentation.js';
 import { composePostFromItem } from './content.js';
 import { appendEditorMedia } from './editor-variants.js';
 import { networkCapabilities } from './editor-capabilities.js';
@@ -58,6 +59,7 @@ const state = {
     centreHours: false,  // пресет: окно часов держится по центру базового окна на каждом кадре (иначе зажатый сдвиг теряется)
     axis: 'days-cols'    // вид сетки: дни колонками или строками
 };
+let presentation = calendarPresentationIndex(state.posts, state.channels, PALETTE);
 let body, panel, title, zoomLabel, statusEl, main, empty, hintBox, fullBtn, axisBtn, poolCol;   // poolCol — колонка «Предложка» слева
 
 const pad = n => String(n).padStart(2, '0');
@@ -113,12 +115,7 @@ const justDropped = () => Date.now() - state.droppedAt < 400;
 // ---- Каналы и данные ----
 
 /** Цвет и название канала по id; посты неизвестного канала — серым «Другие». */
-function laneOf(channelId) {
-    const i = state.channels.findIndex(c => c.id === channelId);
-    if (i < 0) return { color: 'var(--faint)', title: 'Другие' };
-    const channel = state.channels[i];
-    return { color: PALETTE[i % PALETTE.length], title: channel.title || channel.username || 'Канал' };
-}
+const laneOf = channelId => presentation.laneOf(channelId);
 
 const enabledChannels = () => state.channels.filter(c => !state.disabled.has(c.id));
 
@@ -132,6 +129,7 @@ async function loadCalendar() {
         state.connected = data.connected !== false;
         state.channels = data.channels || [];
         state.posts = (data.posts || []).filter(p => !state.pendingCancel.has(p.id));   // снятые с расписания до возврата не показываем
+        presentation = calendarPresentationIndex(state.posts, state.channels, PALETTE);
         state.hintsSeen = data.hints_seen ?? null;
         clearTimeout(historyTimer);
         if (data.history_pending) historyTimer = setTimeout(loadCalendar, 8000);   // прошлые посты каналов собираются в фоне — перечитаем
@@ -664,7 +662,7 @@ function cardNode(post, mode, rows = false) {
         state.cards.set(key, card);
     }
     card.post = post;
-    const sig = [mode, rows, post.status, post.at, post.text, post.thumb_url, post.media, post.group, post.forecast, post.duplicate ? 1 : 0, post.error, post.channel, isPast(post)].join('|');
+    const sig = calendarCardSignature(post, mode, rows, isPast(post), presentation);
     if (card.dataset.sig !== sig) {
         fillCard(card, post, mode, rows);
         card.dataset.sig = sig;
@@ -691,10 +689,7 @@ function channelAvatar(channelId, size, letter = true) {
 }
 
 /** Каналы одной записи (группа из календаря): поле group связывает посты, у которых одна запись в нескольких ресурсах. */
-function groupChannels(post) {
-    if (!post.group) return [post.channel];
-    return [...new Set(state.posts.filter(p => p.group === post.group).map(p => p.channel))];
-}
+const groupChannels = post => presentation.groupChannels(post);
 
 /** Аватары группы внахлёст: до трёх каналов и «+N». */
 function avatarStack(post, size, letter = true) {
@@ -1407,7 +1402,7 @@ function resourcesOf(post) {
 }
 
 /** Копии поста в группе (один пост в нескольких ресурсах); без группы — сам пост. */
-const groupCopies = post => (post.group ? state.posts.filter(p => p.group === post.group) : [post]);
+const groupCopies = post => presentation.groupCopies(post);
 
 /** Группа: «В N ресурсах» и список копий; у каждой копии — «Снять только здесь». Одиночный пост — без блока. */
 function groupBlock(post) {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { calendarPresentationIndex, calendarCardSignature } from '../js/calendar-presentation.js';
 import { addDays, calendarAgenda, dayAgenda, freeSlots, slotTimes, summary, layoutDay, layoutRow, raiseAtBottom, raiseAtEnd } from '../js/calendar-model.js';
 
 const start = new Date(2026, 10, 23).getTime();
@@ -74,3 +75,25 @@ assert.deepEqual(horizontalEdge, verticalEdge.map(({ top, ...rest }) => ({ left:
 assert.deepEqual(layoutDay([], wide), []);
 assert.deepEqual(layoutRow([], horizontal), []);
 console.log('Calendar collision lanes, stacks, slots and edge positioning checks passed.');
+
+// Group order and channel labels are part of the rendered card, not only
+// the post payload. Cached DOM must update when another copy is cancelled.
+const groupPost = { id: 'p', group: 'g', channel: 'a', text: 'caption', at: 1 };
+const copy = { ...groupPost, id: 'q', channel: 'b' };
+const lanes = [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }];
+const colors = ['#123456', '#abcdef'];
+const indexed = calendarPresentationIndex([groupPost, copy, { ...copy, id: 'r' }], lanes, colors);
+assert.deepEqual(indexed.groupChannels(groupPost), ['a', 'b']);
+assert.equal(indexed.groupCopies(groupPost).length, 3);
+assert.deepEqual(indexed.laneOf('missing'), { color: 'var(--faint)', title: 'Другие' });
+const sig = (p, index) => calendarCardSignature(p, 'full', false, false, index);
+const original = sig(groupPost, indexed);
+assert.equal(original, sig({ ...groupPost }, indexed));
+assert.notEqual(original, sig(groupPost, calendarPresentationIndex([groupPost], lanes, colors)));
+assert.notEqual(original, sig(groupPost, calendarPresentationIndex([groupPost, copy], [{ id: 'a', title: 'Renamed' }, lanes[1]], colors)));
+assert.notEqual(original, sig(groupPost, calendarPresentationIndex([groupPost, copy], [...lanes].reverse(), colors)));
+assert.notEqual(original, sig({ ...groupPost, kind: 'video' }, indexed));
+assert.notEqual(original, sig({ ...groupPost, full_text: 'tooltip' }, indexed));
+assert.notEqual(sig({ ...groupPost, text: 'a|b', full_text: 'c' }, indexed),
+    sig({ ...groupPost, text: 'a', full_text: 'b|c' }, indexed));
+console.log('Calendar presentation index and card cache checks passed.');
