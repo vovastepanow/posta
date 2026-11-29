@@ -38,6 +38,7 @@ type Run struct {
 	VisionCacheHits      int
 	VisionCalls          int
 	AdmissionOutcomes    map[string]int
+	PoolOutcomes         map[string]int
 	VisualEvidenceKinds  map[string]int
 	UnknownAnalyses      int
 	TextEvidenceFailures int

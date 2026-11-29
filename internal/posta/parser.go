@@ -250,6 +250,7 @@ func (u *U) RunCollector() bool {
 		f["vision_cache_hits"] = u.run.VisionCacheHits
 		f["vision_calls"] = u.run.VisionCalls
 		f["admission_outcomes"] = collectorCountSnapshot(u.run.AdmissionOutcomes)
+		f["pool_outcomes"] = collectorCountSnapshot(u.run.PoolOutcomes)
 		f["visual_evidence"] = collectorCountSnapshot(u.run.VisualEvidenceKinds)
 		f["analysis_unknown"] = u.run.UnknownAnalyses
 		f["text_evidence_failures"] = u.run.TextEvidenceFailures
@@ -372,6 +373,7 @@ outer:
 	u.Log("Время прохода: сбор %.1f мин, анализ %.1f мин.", max(0, (total-tAnalyze).Minutes()), tAnalyze.Minutes())
 	u.Log("Кэш: быстрый отсев %d, текст %d, визуальный анализ %d; запуски анализа: текстовые пачки %d, визуальные %d.", pc.stats["prescreen_cache_hits"], u.run.TextCacheHits, u.run.VisionCacheHits, u.run.TextBatchCalls, u.run.VisionCalls)
 	u.Log("Отбор: %s; без достоверной оценки %d; до полного анализа отброшено текстов %d.", string(jx.Marshal(u.run.AdmissionOutcomes)), u.run.UnknownAnalyses, u.run.TextPrefilterDropped)
+	u.Log("Сохранение в пул: %s.", string(jx.Marshal(u.run.PoolOutcomes)))
 	u.Log("Визуальные данные: %s; неподтверждённых цитат текста %d.", string(jx.Marshal(u.run.VisualEvidenceKinds)), u.run.TextEvidenceFailures)
 	if fastTopicSearch {
 		u.Log("Быстрый поиск: найдено %d кандидатов, после полного отбора добавлено %d.", fastPostFound, fastPostAdded)

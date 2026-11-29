@@ -240,6 +240,12 @@ func (u *U) prunePoolAlreadyRated() int {
 // ordinary collector. The source autopilot retains its existing quota policy.
 func (u *U) AddItemToPoolSafely(item jx.M) bool {
 	added := false
+	outcome := "pool_not_saved"
+	defer func() {
+		if u.run != nil {
+			incrementCollectorCount(&u.run.PoolOutcomes, outcome)
+		}
+	}()
 	topicKey := jx.Str(item, "topic")
 	sourceKey := ContentSourceKey(item)
 	_, autopilotDelivery := u.Ctx.Value(autopilotDeliveryContextKey{}).(autopilotDeliveryGuard)
@@ -248,10 +254,12 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 		var err error
 		visible, err = u.poolVisibilityFilter(topicKey)
 		if err != nil {
+			outcome = "pool_filter_error"
 			u.Log("Не удалось проверить фильтры перед сохранением: %v", err)
 			return false
 		}
 		if !visible(item) {
+			outcome = "pool_hidden"
 			u.Log("-> Запись не сохранена: текущие фильтры её скрывают.")
 			return false
 		}
@@ -266,6 +274,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 	after, err := u.poolUpdate(func(tx pgx.Tx, pool []jx.M) ([]jx.M, error) {
 		if guard, ok := u.Ctx.Value(autopilotDeliveryContextKey{}).(autopilotDeliveryGuard); ok {
 			if PostItemHasMedia(item) && !autopilotSavedMediaReady(item, guard.analysis, u.MediaExisting) {
+				outcome = "pool_media_missing"
 				autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_media_missing", 1)
 				return nil, nil
 			}
@@ -275,6 +284,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 				frozen = u.FrozenSourceLabels()
 			}
 			if !autopilotFormatAllowsItem(u, guard.topic, guard.post) || u.contentAdmissionReason(guard.analysis, guard.post, guard.topic, AnalysisText(guard.post)) != "" || !u.PoolItemInTopic(item, guard.topic, guard.topic, u.AdultAllowed()) || !poolMatchesDisplayFilters(item, filters, frozen) {
+				outcome = "pool_admission_changed"
 				return nil, nil
 			}
 		}
@@ -284,10 +294,12 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 			return nil, err
 		}
 		if repeatMatches(item, memory, hashes) {
+			outcome = "pool_repeat_memory"
 			autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_repeat_memory", 1)
 			return nil, nil
 		}
 		if candidateIsKnown(item, known) {
+			outcome = "pool_known_content"
 			autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_known_content", 1)
 			return nil, nil
 		}
@@ -299,6 +311,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 			fresh = u.freshPoolItems(pool)
 		}
 		if candidateIsKnown(item, recordKnownKeys(pool)) {
+			outcome = "pool_duplicate"
 			autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_duplicate", 1)
 			return nil, nil
 		}
@@ -313,6 +326,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 			}
 		}
 		if sourceCount >= sourcePoolLimit(u.TInt("per_source_pool"), target, freshCount) {
+			outcome = "pool_source_limit"
 			autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_source_limit", 1)
 			return nil, nil
 		}
@@ -336,6 +350,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 				return nil, err
 			}
 			if !autopilotProbationPoolAllowed(fresh, topicKey, sourceKey, probation, target, u.TInt("autopilot_probation_pool_percent")) {
+				outcome = "pool_probation_limit"
 				autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_probation_limit", 1)
 				return nil, nil
 			}
@@ -345,6 +360,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 				return u.poolProfileMatches(jx.Str(record, "topic"), topicKey)
 			}, visible, u.poolItemFresh)
 			if !allowed {
+				outcome = "pool_capacity"
 				u.Log("-> Пул достиг лимита видимых записей или хранилища.")
 				return nil, nil
 			}
@@ -364,6 +380,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 			}
 			if count >= target {
 				if oldest < 0 {
+					outcome = "pool_full"
 					autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_full", 1)
 					return nil, nil
 				}
@@ -380,11 +397,13 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 	})
 	if err != nil {
 		u.Log("Не удалось сохранить запись в пул: %v", err)
+		outcome = "pool_transaction_error"
 		autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_transaction_error", 1)
 		return false
 	}
 	u.MediaReleaseRemoved(u.Ctx, before, after)
 	if added {
+		outcome = "pool_saved"
 		if _, autopilot := u.Ctx.Value(autopilotDeliveryContextKey{}).(autopilotDeliveryGuard); !autopilot {
 			u.PoolItemsEnqueueVideos(u.Ctx, []jx.M{item}, u.ID)
 			go u.TranslateWarmCache(item)
