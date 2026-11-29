@@ -105,6 +105,9 @@ func autopilotFeedReadReason(r FetchResultURL) string {
 // Parse one listing independently of earlier sources. Keep an unrecognized
 // format distinct from a recognized feed whose parser failed.
 func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) ([]jx.M, string) {
+	if res.Status == http.StatusPartialContent {
+		return nil, "feed_unavailable"
+	}
 	var posts []jx.M
 	var err error
 	if platform == PlatformTikTok {

@@ -53,7 +53,7 @@ func (a *App) autopilotProbeTextSample(ctx context.Context, job *autopilotJob, s
 		if alternative := autopilotTextArticleAlternative(source, post, u.TopicsAcceptText([]string{job.Topic})); alternative != nil {
 			post = alternative
 		}
-		if PostItemHasVideo(post) || ContentImageKey(post) != "" {
+		if !postMediaInventoryComplete(post) || PostItemHasMedia(post) {
 			mediaExcluded++
 			continue
 		}

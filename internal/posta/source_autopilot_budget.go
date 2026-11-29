@@ -37,6 +37,10 @@ func withAutopilotBudgetTracker(ctx context.Context) context.Context {
 }
 
 func noteAutopilotBudgetError(ctx context.Context, err error) error {
+	// A cancelled discovery subtask is not an exhausted cycle-wide quota.
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		return err
+	}
 	if err != nil {
 		if tracker, ok := ctx.Value(autopilotBudgetTrackerKey{}).(*autopilotBudgetTracker); ok {
 			tracker.mu.Lock()
@@ -94,6 +98,9 @@ func reserveAutopilotCycleBudgetTx(ctx context.Context, tx pgx.Tx, job *autopilo
 // The gate is invoked before every fetch, including each redirect hop.
 func autopilotNetworkBudget(ctx context.Context, database *db.DB, job *autopilotJob, serverLimit, topicLimit int64) context.Context {
 	return context.WithValue(ctx, autopilotNetworkGateKey{}, func(ctx context.Context) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var nonce [16]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			return noteAutopilotBudgetError(ctx, err)
@@ -135,6 +142,9 @@ func withAutopilotSearchFetchCap(ctx context.Context, maxFetches int) context.Co
 	return context.WithValue(capped, autopilotNetworkGateKey{}, func(callCtx context.Context) error {
 		cap.mu.Lock()
 		defer cap.mu.Unlock()
+		if err := callCtx.Err(); err != nil {
+			return err
+		}
 		if cap.used >= cap.max {
 			cap.reached = true
 			return errAutopilotSearchFetchCap

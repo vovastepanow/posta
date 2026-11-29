@@ -688,6 +688,9 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		}
 	}
 	stats := jx.Unmarshal(job.Checkpoint)
+	if stats == nil {
+		stats = jx.M{}
+	}
 	stats["last_cached_feed_posts"] = cachedCount
 	job.Checkpoint = jx.Marshal(stats)
 	if !a.TopicIsRestricted(job.Topic) {

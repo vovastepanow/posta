@@ -1,6 +1,7 @@
 package posta
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 	"strings"
@@ -80,6 +81,9 @@ func (u *U) searchBackendCall(b SearchBackend, q string, page int) (posts []jx.M
 			posts, status = nil, "unavailable"
 		}
 	}()
+	if u.Ctx.Err() != nil {
+		return nil, "unavailable"
+	}
 	_, leased := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob)
 	key := searchBackendCacheKey(b.Name, q, page, leased)
 	var cached []jx.M
@@ -87,6 +91,9 @@ func (u *U) searchBackendCall(b SearchBackend, q string, page int) (posts []jx.M
 		return cached, searchBackendResultStatus(b.Name, cached, nil)
 	}
 	posts, _, err := b.Search(u, q, page)
+	if u.Ctx.Err() != nil {
+		return nil, "unavailable"
+	}
 	if err != nil {
 		u.Log("Поиск «%s»: %s — %s", q, b.Name, err)
 		return nil, "unavailable"
@@ -131,12 +138,21 @@ func (u *U) searchEngineRun(plan QueryPlan, off int, budget time.Duration, only 
 // Statuses are accumulated only by the receiving goroutine. Late workers
 // cannot mutate the discovery checkpoint after the search budget expires.
 func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duration, only map[string]bool) (map[string][]jx.M, map[string]int, map[string]string) {
+	var selected []SearchBackend
+	for _, b := range searchBackends() {
+		if u.TBool(b.Tunable) && (only == nil || only[b.Name]) {
+			selected = append(selected, b)
+		}
+	}
+	return u.searchEngineRunBackends(plan, off, budget, selected, (*U).searchBackendCall)
+}
+
+func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duration, backends []SearchBackend, call func(*U, SearchBackend, string, int) ([]jx.M, string)) (map[string][]jx.M, map[string]int, map[string]string) {
+	ctx, cancel := context.WithTimeout(u.Ctx, budget)
+	defer cancel()
 	groups := map[string][]SearchBackend{}
 	var order []string
-	for _, b := range searchBackends() {
-		if !u.TBool(b.Tunable) || (only != nil && !only[b.Name]) {
-			continue
-		}
+	for _, b := range backends {
 		// YouTube, news and vc/dtf share a result category, not a rate limit.
 		// Run them independently so a slow YouTube lookup cannot starve RSS.
 		group := b.Platform
@@ -152,13 +168,14 @@ func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duratio
 		plat, name, status string
 		posts              []jx.M
 	}
-	deadline := time.Now().Add(budget)
-	results := make(chan result, 256)
+	results := make(chan result, len(backends)*2+1)
 	var wg sync.WaitGroup
 	for _, plat := range order {
 		wg.Add(1)
 		go func(list []SearchBackend) {
 			defer wg.Done()
+			worker := u.App.User(ctx, u.ID, u.log)
+			worker.run = u.run
 			for _, b := range list {
 				terms := DiscoveryRotate(b.Terms(plan), off)
 				page := 1
@@ -166,10 +183,13 @@ func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duratio
 					page = 1 + off%searchPageRotate
 				}
 				for _, q := range searchTerms(terms, 2) {
-					if time.Now().After(deadline) || !u.Alive() {
+					if ctx.Err() != nil {
 						return
 					}
-					posts, status := u.searchBackendCall(b, q, page)
+					posts, status := call(worker, b, q, page)
+					if ctx.Err() != nil {
+						return
+					}
 					results <- result{b.Platform, b.Name, status, posts}
 				}
 			}
@@ -195,7 +215,7 @@ func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duratio
 			accept(r)
 		case <-done:
 			waiting = false
-		case <-time.After(time.Until(deadline)):
+		case <-ctx.Done():
 			timedOut, waiting = true, false
 		}
 	}
@@ -205,7 +225,12 @@ func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duratio
 		accept(r)
 	}
 	if timedOut {
-		u.Log("Поиск: истёк общий бюджет; поздние ответы площадок пропущены.")
+		for _, b := range backends {
+			if _, observed := counts[b.Name]; !observed && len(b.Terms(plan)) > 0 {
+				recordAutopilotBackendStatus(statuses, b.Name, "unavailable")
+			}
+		}
+		u.Log("Поиск: истёк общий бюджет; оставшиеся запросы отменены.")
 	}
 	u.Log("%s", searchCountsLine(plan, counts))
 	return got, counts, statuses
