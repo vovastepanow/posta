@@ -14,10 +14,24 @@ let running = 0;
 const queue = [];
 
 /** Даёт слот опроса (не больше MAX_AT_ONCE на страницу). */
-function slot() {
+function slot(signal) {
     return new Promise(resolve => {
-        const go = () => { running++; resolve(); };
-        if (running < MAX_AT_ONCE) go(); else queue.push(go);
+        if (signal.aborted) { resolve(false); return; }
+        const go = () => {
+            signal.removeEventListener('abort', cancel);
+            running++;
+            resolve(true);
+        };
+        const cancel = () => {
+            const index = queue.indexOf(go);
+            if (index >= 0) queue.splice(index, 1);
+            resolve(false);
+        };
+        if (running < MAX_AT_ONCE) go();
+        else {
+            queue.push(go);
+            signal.addEventListener('abort', cancel, { once: true });
+        }
     });
 }
 
@@ -26,37 +40,61 @@ function release() {
     queue.shift()?.();
 }
 
-/** Опрашивает check() до готовности или ошибки; возвращает {stop}. onReady(result), onFail(error), onProgress(progress|null). */
+function pause(ms, signal) {
+    return new Promise(resolve => {
+        if (signal.aborted) { resolve(); return; }
+        const finish = () => {
+            clearTimeout(timer);
+            signal.removeEventListener('abort', finish);
+            resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        signal.addEventListener('abort', finish, { once: true });
+    });
+}
+
+/** Опрашивает check(signal) до готовности или ошибки; возвращает {stop}. */
 export function watchVideo(check, { onReady, onFail, onProgress } = {}) {
-    let stopped = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     const started = Date.now();
+    let failures = 0;
     (async () => {
-        while (!stopped && Date.now() - started < LIMIT_MS) {
-            await slot();
+        while (!signal.aborted && Date.now() - started < LIMIT_MS) {
+            if (document.hidden) {
+                await pause(POLL_MS, signal);
+                continue;
+            }
+            if (!await slot(signal)) return;
             let result;
             try {
-                if (stopped) return;
-                result = document.hidden ? { state: 'pending' } : await check();
+                if (signal.aborted) return;
+                result = await check(signal);
+                failures = 0;
             } catch (error) {
-                result = { state: 'failed', error: error.message };
+                if (signal.aborted) return;
+                const transient = !error.status || error.status >= 500 || error.status === 429;
+                result = transient && ++failures <= 3
+                    ? { state: 'pending' }
+                    : { state: 'failed', error: error.message };
             } finally {
                 release();
             }
-            if (stopped) return;
+            if (signal.aborted) return;
             if (result.state === 'ready') return onReady?.(result);
             if (result.state === 'failed') return onFail?.(result.error || 'Видео не скачалось.');
             if ('progress' in result) onProgress?.(result.progress);
-            await new Promise(resolve => setTimeout(resolve, ACTIVE_STAGES.includes(result.progress?.stage) ? POLL_ACTIVE_MS : POLL_MS));
+            await pause(ACTIVE_STAGES.includes(result.progress?.stage) ? POLL_ACTIVE_MS : POLL_MS, signal);
         }
-        if (!stopped) onFail?.('Видео скачивается слишком долго: попробуйте позже.');
+        if (!signal.aborted) onFail?.('Видео скачивается слишком долго: попробуйте позже.');
     })();
-    return { stop() { stopped = true; } };
+    return { stop() { controller.abort(); } };
 }
 
 /** Проверка по адресу ролика (Telegram, TikTok, Shorts): состояние очереди. */
 export function pageCheck(page) {
-    return async () => {
-        const s = await api('video_status', { params: { url: page } });
+    return async signal => {
+        const s = await api('video_status', { params: { url: page }, signal });
         if (s.status === 'done' && s.local) return { state: 'ready', video: s.local };
         if (s.status === 'failed') return { state: 'failed', error: s.error || 'Видео не скачалось.' };
         if (s.status === 'none') return { state: 'failed', error: 'Задачи скачивания нет: запустите загрузку заново.' };
@@ -66,8 +104,8 @@ export function pageCheck(page) {
 
 /** Проверка по записи подборки: появился ли ролик в пуле (get_item_video). */
 export function itemCheck(image) {
-    return async () => {
-        const r = await api('get_item_video', { params: { image } });
+    return async signal => {
+        const r = await api('get_item_video', { params: { image }, signal });
         if (r.video_unavailable) return { state: 'failed', error: r.error || 'Видео не скачалось. Попробуйте повторить загрузку.' };
         if (r.video) return { state: 'ready', video: r.display_video || r.video, video_local: r.video_local };
         if (!r.progress) return { state: 'failed', error: r.error || 'Загрузка не поставлена в очередь. Попробуйте снова.' };

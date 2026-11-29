@@ -567,6 +567,30 @@ try{
         await new Promise(resolve=>setTimeout(resolve,30));
         if (calls!==6) throw Error('Cancelled queued watcher still requested status: '+calls);
         busy.forEach(w=>w.stop());
+        let aborted=false, callback=false, entered;
+        const entry=new Promise(resolve=>{entered=resolve;});
+        const active=watchVideo(signal=>new Promise((resolve,reject)=>{
+            entered();
+            signal.addEventListener('abort',()=>{aborted=true;reject(new Error('aborted'));},{once:true});
+        }),{onFail:()=>{callback=true;},onReady:()=>{callback=true;}});
+        await entry;
+        active.stop();
+        await new Promise(resolve=>setTimeout(resolve,30));
+        if (!aborted||callback) throw Error('Cancelled active watcher was not aborted cleanly');
+        let retries=0;
+        await new Promise((resolve,reject)=>{
+            watchVideo(async()=>{
+                if (++retries===1) throw Object.assign(new Error('Temporary error'),{status:503});
+                return {state:'ready'};
+            },{onReady:resolve,onFail:reject});
+        });
+        if (retries!==2) throw Error('Transient status failure was not retried');
+        let permanent=0;
+        await new Promise((resolve,reject)=>{
+            watchVideo(async()=>{permanent++;throw Object.assign(new Error('Gone'),{status:404});},
+                {onFail:resolve,onReady:()=>reject(Error('Gone video returned ready'))});
+        });
+        if (permanent!==1) throw Error('Permanent error was retried');
         const host=document.createElement('div'), img=document.createElement('img');
         host.append(img);document.body.append(host);
         const load=loadImage(img,'/cancelled-image.png',host);
