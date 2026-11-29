@@ -43,3 +43,30 @@ func TestCompletePostAlbumPreservesOrder(t *testing.T) {
 		t.Fatalf("valid mixed album deferred: %v", post)
 	}
 }
+
+func TestCompletePostAlbumSingleGalleryMustMatchPrimaryMedia(t *testing.T) {
+	photo := jx.M{"image": "one"}
+	video := jx.M{"image": "cover", "video": "two"}
+	for _, post := range []jx.M{
+		{"text": "caption", "gallery": []jx.M{photo}},
+		{"image": "other", "gallery": []jx.M{photo}},
+		{"image": "other", "images": []string{"other", "third"}, "gallery": []jx.M{photo}},
+		{"text": "caption", "gallery": []jx.M{video}},
+		{"image": "cover", "video": "different", "gallery": []jx.M{video}},
+		{"image": "other", "video": "two", "gallery": []jx.M{video}},
+		{"image": "one", "video": "two", "gallery": []jx.M{photo}},
+	} {
+		if _, ok := completePostAlbum(post); ok {
+			t.Fatalf("single gallery member lost during assessment: %v", post)
+		}
+	}
+	for _, post := range []jx.M{
+		{"image": "one", "gallery": []jx.M{photo}},
+		{"images": []string{"one"}, "gallery": []jx.M{photo}},
+		{"image": "cover", "video": "two", "gallery": []jx.M{video}},
+	} {
+		if album, ok := completePostAlbum(post); !ok || len(album) != 0 {
+			t.Fatalf("consistent single attachment rejected: %v", post)
+		}
+	}
+}

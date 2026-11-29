@@ -44,6 +44,18 @@ func completePostAlbum(post jx.M) ([]jx.M, bool) {
 			videoCount++
 		}
 	}
+	// Single-file analysis reads the primary fields, not gallery members.
+	// An adapter must not silently lose a file when it emits both forms.
+	if len(raw) == 1 {
+		image, video := jx.Str(raw[0], "image"), jx.Str(raw[0], "video")
+		if video != "" {
+			if video != jx.Str(post, "video") || (image != "" && image != ContentImageKey(post)) {
+				return nil, false
+			}
+		} else if image != ContentImageKey(post) || PostItemHasVideo(post) {
+			return nil, false
+		}
+	}
 	// A bare image list is supported only if there are no unrepresented videos.
 	if len(raw) <= 1 && !PostItemHasVideo(post) {
 		var ordered []string
