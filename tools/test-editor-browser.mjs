@@ -546,6 +546,29 @@ try{
             throw Error('Embedded sheet interfered with overlay');
     });
     await viewPage.close();
+    const pendingPage = await browser.newPage();
+    pendingPage.on('pageerror', e => errors.push(e.message));
+    await pendingPage.goto('http://127.0.0.1:' + server.address().port);
+    await pendingPage.evaluate(async () => {
+        const {watchVideo,loadImage} = await import('/js/video-pending.js');
+        let calls = 0, release;
+        const gate = new Promise(resolve => { release = resolve; });
+        const busy = Array.from({length:6},()=>watchVideo(async()=>{calls++;await gate;return {state:'ready'};}));
+        const queued = watchVideo(async()=>{calls++;return {state:'ready'};});
+        queued.stop();
+        await Promise.resolve();
+        release();
+        await new Promise(resolve=>setTimeout(resolve,30));
+        if (calls!==6) throw Error('Cancelled queued watcher still requested status: '+calls);
+        busy.forEach(w=>w.stop());
+        const host=document.createElement('div'), img=document.createElement('img');
+        host.append(img);document.body.append(host);
+        const load=loadImage(img,'/cancelled-image.png',host);
+        load.stop();
+        await new Promise(resolve=>setTimeout(resolve,30));
+        if (host.querySelector('.vp')||img.hasAttribute('src')) throw Error('Cancelled image started loading');
+    });
+    await pendingPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

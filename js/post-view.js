@@ -281,7 +281,7 @@ function openableTile(m, i, media, ctx) {
     if (m.kind === 'video') return videoTile(m, i, media, ctx, isFirstVideo(media, i) && !reducedMotion());
     const img = imageNode(m);
     const cell = el('button', { type: 'button', className: 'pv-cell', ariaLabel: `Картинка ${i + 1} из ${media.length}`, onclick: event => { event.stopPropagation(); openGallery(media, i, event.currentTarget, ctx); } }, img);
-    loadImage(img, m.src, cell);   // дольше двух секунд — полоса загрузки поверх плитки
+    ctx.lifecycle.track(loadImage(img, m.src, cell));   // дольше двух секунд — полоса загрузки поверх плитки
     return cell;
 }
 
@@ -314,10 +314,16 @@ function liveTile(m, i, media, ctx) {
     video.src = m.src;
     box._src = m.src;
     box._fallback = m.fallback || '';
+    let triedFallback = false;
     video.addEventListener('error', () => {
         if (!box.isConnected || !ctx.lifecycle.active) return;
-        if (m.fallback && video.src !== new URL(m.fallback, document.baseURI).href) { video.src = m.fallback; return; }
+        if (m.fallback && m.fallback !== m.src && !triedFallback) {
+            triedFallback = true;
+            video.src = m.fallback;
+            return;
+        }
         viewObservers.get(video)?.disconnect();
+        viewObservers.delete(video);
         box.replaceWith(plainTile(m.poster, 'Видео недоступно'));
     });
     box.append(video, videoMark());
@@ -439,9 +445,13 @@ function connectTelegramTile(m, note, retry) {
 /** Картинка плитки без адреса (его ставит loadImage); ошибка — запасной адрес, потом плашка «Файл недоступен». */
 function imageNode(m) {
     const img = el('img', { alt: '', decoding: 'async', referrerPolicy: 'no-referrer' });
+    let triedFallback = false;
     img.addEventListener('error', () => {
-        if (m.fallback && img.src !== m.fallback) img.src = m.fallback;   // запасной адрес картинки
-        else img.replaceWith(el('span', { className: 'pv-cell-plate', textContent: 'Файл недоступен' }));
+        if (!img.isConnected) return;
+        if (m.fallback && m.fallback !== m.src && !triedFallback) {
+            triedFallback = true;
+            img.src = m.fallback;
+        } else img.replaceWith(el('span', { className: 'pv-cell-plate', textContent: 'Файл недоступен' }));
     });
     return img;
 }

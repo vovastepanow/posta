@@ -35,6 +35,7 @@ export function watchVideo(check, { onReady, onFail, onProgress } = {}) {
             await slot();
             let result;
             try {
+                if (stopped) return;
                 result = document.hidden ? { state: 'pending' } : await check();
             } catch (error) {
                 result = { state: 'failed', error: error.message };
@@ -114,9 +115,33 @@ export function videoProgress(host, { compact = false, title = 'Видео за�
  * Ошибка — как у обычной картинки (событие error на img).
  */
 export function loadImage(img, src, host, { compact = false } = {}) {
+    let stopped = false, bar = null, seen = null, objectURL = '';
+    const controller = new AbortController();
+    const revoke = () => {
+        if (objectURL) URL.revokeObjectURL(objectURL);
+        objectURL = '';
+    };
+    const finish = () => { bar?.stop(); bar = null; revoke(); };
+    const handle = {
+        stop() {
+            if (stopped) return;
+            stopped = true;
+            seen?.disconnect();
+            controller.abort();
+            img.removeEventListener('load', finish);
+            img.removeEventListener('error', finish);
+            finish();
+        },
+    };
+    const active = () => !stopped && host.isConnected;
+    const showBlob = blob => {
+        if (!active()) return;
+        objectURL = URL.createObjectURL(blob);
+        img.src = objectURL;
+    };
     const start = () => {
-        let bar = videoProgress(host, { compact, title: 'Картинка загружается' });
-        const finish = () => { bar?.stop(); bar = null; };
+        if (stopped) return;
+        bar = videoProgress(host, { compact, title: 'Картинка загружается' });
         img.addEventListener('load', finish, { once: true });
         img.addEventListener('error', finish, { once: true });
         let own = false;
@@ -125,14 +150,9 @@ export function loadImage(img, src, host, { compact = false } = {}) {
         (async () => {
             try {
                 const cached = await cachedImage(src);
-                if (cached) {
-                    const url = URL.createObjectURL(cached);
-                    img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true });
-                    img.addEventListener('error', () => URL.revokeObjectURL(url), { once: true });
-                    img.src = url;
-                    return;
-                }
-                const response = await fetch(src);
+                if (!active()) { handle.stop(); return; }
+                if (cached) { showBlob(cached); return; }
+                const response = await fetch(src, { signal: controller.signal });
                 if (!response.ok || !response.body) throw new Error(String(response.status));
                 const total = Number(response.headers.get('Content-Length')) || 0;
                 const reader = response.body.getReader();
@@ -141,26 +161,29 @@ export function loadImage(img, src, host, { compact = false } = {}) {
                 for (;;) {
                     const part = await reader.read();
                     if (part.done) break;
+                    if (!active()) { handle.stop(); return; }
                     chunks.push(part.value);
                     done += part.value.length;
                     if (total) bar?.update({ label: 'Картинка загружается', percent: Math.min(99, done / total * 100) });
                 }
+                if (!active()) { handle.stop(); return; }
                 const blob = new Blob(chunks, { type: response.headers.get('Content-Type') || '' });
                 storeImage(src, blob);
-                const url = URL.createObjectURL(blob);
-                img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true });
-                img.addEventListener('error', () => URL.revokeObjectURL(url), { once: true });
-                img.src = url;
+                showBlob(blob);
             } catch {
-                img.src = src;   // не вышло потоком — обычная загрузка (и обычная обработка ошибки)
+                if (active()) img.src = src;
+                else handle.stop();
             }
         })();
     };
-    if (!window.IntersectionObserver) return start();
-    const seen = new IntersectionObserver(entries => {
-        if (!entries.some(e => e.isIntersecting)) return;
-        seen.disconnect();
-        start();
-    }, { rootMargin: '200px' });
-    seen.observe(host);
+    if (!window.IntersectionObserver) start();
+    else {
+        seen = new IntersectionObserver(entries => {
+            if (!entries.some(e => e.isIntersecting)) return;
+            seen.disconnect();
+            start();
+        }, { rootMargin: '200px' });
+        seen.observe(host);
+    }
+    return handle;
 }
