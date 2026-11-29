@@ -34,41 +34,7 @@ func autopilotBlueskyProfileDID(raw string) string {
 
 // Match a single original record blob to its full-size public CDN view.
 // Never use a thumbnail, quote, external card, or mismatched author/blob.
-var autopilotBlueskyImageCID = regexp.MustCompile(`^b[a-z2-7]{20,100}package posta
-
-import (
-	"context"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"net/http"
-	"net/url"
-	"regexp"
-	"sort"
-	"strings"
-	"sync"
-	"time"
-
-	"posta/internal/jx"
-)
-
-var autopilotBlueskyRecordKey = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-
-// The DID is stable when an account changes its handle. Bind the record URI
-// and the profile URL to the same DID before allowing source nomination.
-func autopilotBlueskyProfileDID(raw string) string {
-	p, err := url.Parse(raw)
-	if err != nil || p.Scheme != "https" || p.Host != "bsky.app" || p.User != nil || p.RawQuery != "" || p.Fragment != "" {
-		return ""
-	}
-	parts := strings.Split(strings.Trim(p.Path, "/"), "/")
-	if len(parts) != 2 || parts[0] != "profile" || !blueskyDID.MatchString(parts[1]) {
-		return ""
-	}
-	return parts[1]
-}
-
-)
+var autopilotBlueskyImageCID = regexp.MustCompile(`^b[a-z2-7]{20,100}$`)
 
 func autopilotBlueskySingleImage(record, view json.RawMessage, did string) string {
 	var r struct {
