@@ -129,3 +129,26 @@ func TestCollectorInventoryReserveUsesActualRankAndSourceDiversity(t *testing.T)
 		t.Fatalf("reserve ignored exclusion: %v", got)
 	}
 }
+
+func TestOpenCollectorKeepsCrossMediaPriorityAfterPrescreen(t *testing.T) {
+	batch := []jx.M{
+		{"id": "image-first", "image": "a"},
+		{"id": "text-first"},
+		{"id": "rejected-image", "image": "b"},
+		{"id": "video", "image": "c", "video": "v"},
+		{"id": "text-last"},
+	}
+	poster := []byte{1, 2, 3}
+	rows := collectorOrderedBatchRows(batch, []prescreenRow{
+		{Item: batch[3], Pos: 2, Poster: poster},
+		{Item: batch[0], Pos: 0, Poster: poster},
+	})
+	var got []string
+	for _, row := range rows {
+		got = append(got, jx.Str(row.Item, "id"))
+	}
+	want := []string{"image-first", "text-first", "video", "text-last"}
+	if !slices.Equal(got, want) || !slices.Equal(rows[2].Poster, poster) {
+		t.Fatalf("batch lost rank, prescreen evidence or rejection: %v", got)
+	}
+}

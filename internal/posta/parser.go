@@ -83,6 +83,28 @@ func shouldFastTopicSearch(hasQuery, discoveryEnabled, restricted bool, sources,
 		((requiredSources > 0 && sources < requiredSources) || available < max(1, (target+3)/4))
 }
 
+// Restore the ranked batch order after media prescreen. Pos is the index
+// in the media-only slice, not the original batch; rejected media stay out.
+func collectorOrderedBatchRows(batch []jx.M, passed []prescreenRow) []prescreenRow {
+	byMedia := make(map[int]prescreenRow, len(passed))
+	for _, row := range passed {
+		byMedia[row.Pos] = row
+	}
+	out := make([]prescreenRow, 0, len(batch))
+	mediaPos := 0
+	for _, item := range batch {
+		if jx.Str(item, "image") == "" {
+			out = append(out, prescreenRow{Item: item})
+			continue
+		}
+		if row, ok := byMedia[mediaPos]; ok {
+			out = append(out, row)
+		}
+		mediaPos++
+	}
+	return out
+}
+
 func (u *U) RunCollector() bool {
 	u.run = newRun(u.App)
 	started := time.Now()
@@ -282,9 +304,6 @@ outer:
 				media = append(media, it)
 			}
 		}
-		for _, t := range u.textCandidatesPriority(texts, key) {
-			queue = append(queue, prescreenRow{Item: t})
-		}
 		u.ParserStage("prescreen")
 		u.parserPhaseWithTopic("быстрая оценка", topic)
 		var passed []prescreenRow
@@ -295,7 +314,14 @@ outer:
 		pc.newCache = map[string]screenedEntry{}
 		done += len(batch) - len(passed) - len(texts)
 		u.ParserProgress(jx.M{"done": done, "funnel": funnel()}, false)
-		queue = append(queue, passed...)
+		if u.openProfilesEnabled() {
+			queue = append(queue, collectorOrderedBatchRows(batch, passed)...)
+		} else {
+			for _, t := range u.textCandidatesPriority(texts, key) {
+				queue = append(queue, prescreenRow{Item: t})
+			}
+			queue = append(queue, passed...)
+		}
 		if len(queue) < config.AnalyzeBlock && bi < nBatches-1 {
 			continue
 		}
