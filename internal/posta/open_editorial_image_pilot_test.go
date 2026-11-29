@@ -12,18 +12,6 @@ import (
 	"posta/internal/llm"
 )
 
-type openImagePilotCase struct {
-	ID, Topic, URL, Image, Caption, Note, Reference string
-	Want *bool
-}
-
-type openImagePilotRow struct {
-	openPilotRow
-	ImageHash string `json:"image_sha256"`
-	Safety []string `json:"safety,omitempty"`
-	Advertising *bool `json:"advertising"`
-}
-
 func loadOpenImagePilot(t *testing.T) ([]openImagePilotCase,map[string][]byte) {
 	t.Helper()
 	raw,err:=os.ReadFile("testdata/open_editorial_image_pilot.json")
@@ -103,29 +91,5 @@ func TestOpenEditorialImagePilot(t *testing.T) {
 		return
 	}
 	u:=openPilotUser(t,key,llm.RoleAnalysis,10,&attempts,&status)
-	status="completed"
-	for i,c:=range cases {
-		if u.Ctx.Err()!=nil || attempts>=10 {status="budget_or_time_limit";break}
-		row:=&rows[i]
-		item:=jx.M{"url":c.URL,"image":c.Image,"text":c.Caption,"text_post":false}
-		v,_,err:=u.analyzeCandidateVision([][]byte{data[c.Image]},item,EmptyHistory(),c.Topic,nil)
-		if err!=nil {
-			row.Outcome="model_or_response_unavailable"
-			status="model_or_response_unavailable"
-			break
-		}
-		row.Outcome="invalid_or_unverified_evidence"
-		if v==nil || jx.Bool(v,"tags_classification_pending") || jx.Str(v,"model")=="" || !validModelPercent(v["relevance"]) {continue}
-		match,matchOK:=v["topic_match"].(bool)
-		ad,adOK:=v["advertising"].(bool)
-		if !matchOK || !adOK {continue}
-		score:=jx.Int(v,"relevance")
-		row.TopicMatch,row.Relevance,row.Advertising=&match,&score,&ad
-		row.Model=jx.Str(v,"model")
-		row.Safety=contentSafetyLabels(v["tags"])
-		accepted:=len(row.Safety)==0 && u.contentAdmissionReason(v,item,c.Topic,AnalysisText(item))==""
-		row.Accepted=&accepted
-		row.Outcome="rejected"
-		if accepted {row.Outcome="accepted"}
-	}
+	status=runOpenEditorialImages(u,cases,data,rows,func()bool{return attempts>=10},func(){})
 }

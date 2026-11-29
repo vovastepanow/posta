@@ -531,6 +531,16 @@
       <div class="admin-action"><button id="admin-llm-save" class="primary-button" type="button">Сохранить модели</button></div>
       <p id="admin-llm-note" class="account-muted" role="status"></p>
     </div>
+    <div class="account-card">
+      <h3>Контроль качества подбора</h3>
+      <p class="account-muted">34 заранее размеченных пары: 24 текстовых и 10 визуальных. Проверка использует текущие бесплатные маршруты OpenRouter, не более 22 попыток из общей квоты. Платные модели и изменение подборок исключены.</p>
+      <div class="admin-action">
+        <button id="admin-editorial-start" class="primary-button" type="button">Запустить проверку</button>
+        <button id="admin-editorial-refresh" class="secondary-button" type="button">Обновить</button>
+        <button id="admin-editorial-copy" class="secondary-button" type="button" disabled>Скопировать отчёт</button>
+      </div>
+      <p id="admin-editorial-state" class="account-muted" role="status"></p>
+    </div>
   </section>
 
   <section class="admin-section" data-admin-section="behavior" hidden>

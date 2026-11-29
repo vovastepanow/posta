@@ -2,8 +2,6 @@ package posta
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"sort"
@@ -114,11 +112,6 @@ type openAuditCorpus struct {
 	ByKind     map[string]int          `json:"by_kind"`
 	ByPlatform map[string]int          `json:"by_platform"`
 	ByCohort   map[string]int          `json:"by_cohort"`
-}
-
-func auditSHA256(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:])
 }
 
 func openAuditMediaKind(p jx.M) string {

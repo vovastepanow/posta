@@ -147,6 +147,31 @@ function renderPrompts(prompts) {
 }
 const loadPrompts = () => api('admin_prompts').then(d => renderPrompts(d.prompts)).catch(e => { $('admin-prompts-note').textContent = `Ошибка: ${e.message}`; });
 
+let editorialReport = null;
+const auditPercent = n => n == null ? '—' : `${Math.round(n * 100)}%`;
+function renderEditorialAudit(report) {
+    editorialReport = report;
+    $('admin-editorial-start').disabled = report.status === 'running' || Number(report.retry_at || 0) > Date.now() / 1000;
+    $('admin-editorial-copy').disabled = !report.run_id;
+    const state = $('admin-editorial-state');
+    if (!report.run_id) { state.textContent = 'Проверка ещё не запускалась.'; return; }
+    const labels = { running: 'Выполняется', completed: 'Завершена', partial: 'Частично завершена', interrupted: 'Прервана' };
+    const summary = (label, m) => `${label}: ${m?.Judged || 0}/${m?.Total || 0} решений; precision ${auditPercent(m?.Precision)}, recall ${auditPercent(m?.Recall)}, F1 ${auditPercent(m?.F1)}`;
+    state.textContent = [labels[report.status] || report.status,
+        `версия ${report.server_revision}`, `попыток ${report.attempted_calls}/${report.max_calls}`,
+        summary('Текст', report.text_metrics), summary('Изображения', report.image_metrics),
+        'Неопределённые ответы не считаются отказами.'].join(' · ');
+}
+async function loadEditorialAudit() {
+    try { renderEditorialAudit(await api('admin_editorial_audit')); }
+    catch (e) { $('admin-editorial-state').textContent = `Ошибка: ${e.message}`; }
+}
+async function startEditorialAudit() {
+    $('admin-editorial-start').disabled = true;
+    try { renderEditorialAudit(await api('admin_editorial_audit_start', { body: {} })); }
+    catch (e) { $('admin-editorial-state').textContent = `Ошибка: ${e.message}`; $('admin-editorial-start').disabled = false; }
+}
+
 export function initializeAdminSettings() {
     $('admin-llm-save').onclick = saveCustom;
     $('admin-llm-free-only').onchange = () => llm && renderLLM(llm);
@@ -156,6 +181,13 @@ export function initializeAdminSettings() {
         saveTunables(values, `Сохранено параметров: ${Object.keys(values).length}. Действует для всех пользователей.`);
     };
     adminSections.prompts = loadPrompts;
-    adminSections.models = loadLLM;
+    $('admin-editorial-start').onclick = startEditorialAudit;
+    $('admin-editorial-refresh').onclick = loadEditorialAudit;
+    $('admin-editorial-copy').onclick = async () => {
+        if (!editorialReport?.run_id) return;
+        try { await navigator.clipboard.writeText(JSON.stringify(editorialReport, null, 2)); log('Отчёт качества скопирован.'); }
+        catch (e) { $('admin-editorial-state').textContent = `Ошибка копирования: ${e.message}`; }
+    };
+    adminSections.models = () => Promise.all([loadLLM(), loadEditorialAudit()]);
     adminSections.behavior = loadTunables;
 }

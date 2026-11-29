@@ -65,6 +65,14 @@ func init() {
 		}
 		return c.A.LLMPublic(c.R.Context()), nil
 	})
+	get("admin_editorial_audit", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil {return nil,err}
+		return c.A.OpenEditorialAuditStatus(c.R.Context()),nil
+	})
+	post("admin_editorial_audit_start", func(c *Ctx) (any,error) {
+		if err := ownerOnly(c); err != nil {return nil,err}
+		return c.A.StartOpenEditorialAudit(c.R.Context())
+	})
 	post("admin_llm_save", func(c *Ctx) (any, error) {
 		if err := ownerOnly(c); err != nil {
 			return nil, err

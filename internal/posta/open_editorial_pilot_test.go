@@ -14,66 +14,6 @@ import (
 	"posta/internal/llm"
 )
 
-type openPilotCase struct {
-	ID, Topic, URL, Text, Reference, Note string
-	Want *bool
-}
-
-type openPilotRow struct {
-	ID          string `json:"id"`
-	Topic       string `json:"topic"`
-	TextHash    string `json:"text_sha256"`
-	Expected    *bool  `json:"expected"`
-	Accepted    *bool  `json:"accepted"`
-	TopicMatch  *bool  `json:"topic_match"`
-	Relevance   *int64 `json:"relevance"`
-	Model       string `json:"model,omitempty"`
-	Outcome     string `json:"outcome"`
-}
-
-type openPilotMetrics struct {
-	Total, Labeled, Judged, TP, FP, TN, FN int
-	UnknownPositive, UnknownNegative, Unlabeled int
-	Coverage, Precision, Recall, F1, Accuracy, RecallIncludingUnknown *float64
-}
-
-func openPilotRatio(n,d int) *float64 {
-	if d==0 {return nil}
-	v:=float64(n)/float64(d)
-	return &v
-}
-
-// A provider failure is not a negative verdict. Conditional recall is
-// separately reported from conservative recall over all known positives.
-func scoreOpenPilot(rows []openPilotRow) (openPilotMetrics,error) {
-	m:=openPilotMetrics{Total:len(rows)}
-	seen:=map[string]bool{}
-	for _,r:=range rows {
-		if r.ID=="" || seen[r.ID] {return m,errors.New("missing or duplicate case ID")}
-		seen[r.ID]=true
-		if r.Expected==nil {m.Unlabeled++;continue}
-		m.Labeled++
-		if r.Accepted==nil {
-			if *r.Expected {m.UnknownPositive++} else {m.UnknownNegative++}
-			continue
-		}
-		m.Judged++
-		switch {
-		case *r.Expected && *r.Accepted:m.TP++
-		case !*r.Expected && *r.Accepted:m.FP++
-		case !*r.Expected && !*r.Accepted:m.TN++
-		default:m.FN++
-		}
-	}
-	m.Coverage=openPilotRatio(m.Judged,m.Labeled)
-	m.Precision=openPilotRatio(m.TP,m.TP+m.FP)
-	m.Recall=openPilotRatio(m.TP,m.TP+m.FN)
-	m.F1=openPilotRatio(2*m.TP,2*m.TP+m.FP+m.FN)
-	m.Accuracy=openPilotRatio(m.TP+m.TN,m.Judged)
-	m.RecallIncludingUnknown=openPilotRatio(m.TP,m.TP+m.FN+m.UnknownPositive)
-	return m,nil
-}
-
 func TestOpenPilotScoreSeparatesAbstentions(t *testing.T) {
 	yes,no:=true,false
 	rows:=[]openPilotRow{
@@ -196,36 +136,5 @@ func TestOpenEditorialSnapshotPilot(t *testing.T) {
 		return
 	}
 	u:=openPilotUser(t,key,llm.RoleText,12,&attempts,&status)
-	ctx:=u.Ctx
-	status="completed"
-	for off:=0;off<len(cases); {
-		if ctx.Err()!=nil || attempts>=12 {status="budget_or_time_limit";break}
-		end:=off+1
-		for end<len(cases) && cases[end].Topic==cases[off].Topic && end-off<6 {end++}
-		texts:=make([]string,end-off)
-		for i,c:=range cases[off:end] {texts[i]=c.Text}
-		got,err:=u.AnalyzeTextBatch(texts,cases[off].Topic,EmptyHistory())
-		if err!=nil {
-			for i:=off;i<end;i++ {rows[i].Outcome="model_unavailable"}
-			status="model_unavailable"
-			break // avoid retry storms
-		}
-		for i,c:=range cases[off:end] {
-			row:=&rows[off+i]
-			row.Outcome="invalid_or_unverified_evidence"
-			if i>=len(got) || got[i]==nil || !collectorTextEvidenceValid(got[i],c.Text) {continue}
-			v:=got[i]
-			if _,ok:=v["topic_match"].(bool);!ok {continue}
-			match:=jx.Bool(v,"topic_match")
-			score:=jx.Int(v,"relevance")
-			item:=jx.M{"url":c.URL,"text":c.Text,"text_post":true}
-			reason:=u.contentAdmissionReason(v,item,c.Topic,c.Text)
-			accepted:=reason==""
-			row.TopicMatch,row.Relevance,row.Accepted=&match,&score,&accepted
-			row.Model=jx.Str(v,"model")
-			row.Outcome="rejected"
-			if accepted {row.Outcome="accepted"}
-		}
-		off=end
-	}
+	status=runOpenEditorialText(u,cases,rows,func()bool{return attempts>=12},func(){})
 }
