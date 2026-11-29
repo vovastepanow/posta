@@ -142,6 +142,16 @@ func TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres(t *testing.T)
 	if err=d.Pool.QueryRow(ctx,`SELECT content_hash FROM source_autopilot_post_evidence WHERE topic_key=$1 AND source_id=$2 AND eligible`,key,source).Scan(&reusedHash);err!=nil || reusedHash!="image:"+autopilotMediaDigest(data) {t.Fatalf("feed evidence: %q %v",reusedHash,err)}
 	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM source_autopilot_content_results WHERE topic_key=$1 AND source_id=$2`,key,source).Scan(&count);err!=nil || count!=1 {t.Fatalf("reused content: %d %v",count,err)}
 	if reused,err:=a.reuseDirectFeedAssessment(ctx,job,source,jx.Merge(post,jx.M{"text":"changed caption"}));err!=nil || reused {t.Fatalf("edited post reused: %v %v",reused,err)}
+	revision,err:=autopilotInputRevision(ctx,d.Pool,post)
+	if err!=nil {t.Fatal(err)}
+	if ready,err:=a.autopilotFeedResultReady(ctx,job,source,post,revision);err!=nil || !ready {t.Fatalf("feed result not reusable: %v %v",ready,err)}
+	// Simulate an expired/absent independent search record. A matching
+	// accepted feed result still prevents spending another model call.
+	if _,err=d.Pool.Exec(ctx,`UPDATE source_autopilot_direct_results SET assessed_at=0 WHERE topic_key=$1 AND source_id=$2`,key,source);err!=nil {t.Fatal(err)}
+	if err=a.autopilotAssessDirectImagesWith(ctx,job,candidates,fetch,model);err!=nil {t.Fatal(err)}
+	if fetches!=1 || models!=1 {t.Fatal("feed result did not avoid repeated model call")}
+	if _,err=d.Pool.Exec(ctx,`UPDATE source_autopilot_direct_results SET assessed_at=$3 WHERE topic_key=$1 AND source_id=$2`,key,source,time.Now().Unix());err!=nil {t.Fatal(err)}
+
 	if _,err=d.Pool.Exec(ctx,`UPDATE source_autopilot_sources SET evidence=jsonb_build_object('full_recheck_at',$3::bigint) WHERE topic_key=$1 AND source_id=$2`,key,source,time.Now().Add(time.Hour).Unix());err!=nil {t.Fatal(err)}
 	if reused,err:=a.reuseDirectFeedAssessment(ctx,job,source,post);err!=nil || reused {t.Fatalf("old generation reused: %v %v",reused,err)}
 	if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(post));err!=nil {t.Fatal(err)}

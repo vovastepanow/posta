@@ -168,6 +168,9 @@ func (a *App) autopilotAssessDirectImagesWith(ctx context.Context,job *autopilot
 			(posta_autopilot_input_revision(p.data)=$4 AND `+publicEmbeddingSafeSQL+`))`,job.TopicKey,source,key,revision).Scan(&skip)
 		if err!=nil{return err}
 		if skip {continue}
+		ready,err:=a.autopilotFeedResultReady(ctx,job,source,post,revision)
+		if err!=nil {return err}
+		if ready {continue}
 		var oldPost,oldAnalysis []byte
 		err=a.DB.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results
 			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5

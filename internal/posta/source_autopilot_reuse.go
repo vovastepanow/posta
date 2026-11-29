@@ -111,3 +111,42 @@ func (a *App) reuseDirectFeedAssessment(ctx context.Context, job *autopilotJob, 
 	})
 	return reused && err==nil,err
 }
+
+
+// An independently discovered candidate from an already productive source
+// needs no second model call if the exact feed verdict is still deliverable.
+// Unlike the direct-to-feed transfer, this is only a read optimisation:
+// it neither creates a direct result nor nominates the source.
+func (a *App) autopilotFeedResultReady(ctx context.Context, job *autopilotJob, source string, input jx.M, revision string) (bool,error) {
+	if !validAutopilotPublicJob(job) || job.Scope!=autopilotAutoScope || job.Kind!=autopilotAutoKind || a.LLM==nil {
+		return false,nil
+	}
+	u:=a.User(ctx,"",nil)
+	if !autopilotPostMatchesSource(source,input) || !postMediaInventoryComplete(input) ||
+		u.analysisPrivate(job.Topic,input) || a.publicContentExcluded(input) || sourceReviewSensitive(input) {
+		return false,nil
+	}
+	var raw, proof []byte
+	err:=a.DB.Pool.QueryRow(ctx,`SELECT r.post,r.analysis
+		FROM source_autopilot_content_results r
+		JOIN source_autopilot_sources s USING(scope,topic_key,source_id)
+		WHERE r.scope=$1 AND r.topic_key=$2 AND r.source_id=$3 AND r.post_hash=$4 AND r.policy_version=$5
+		AND r.input_revision=$6 AND r.assessed_at >= `+autopilotFullRecheckEpochSQL+`
+		AND r.published_at >= $7 AND s.state IN ('probation','active')
+		AND `+autopilotCurrentContentRevisionSQL+`
+		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
+			WHERE o.scope=$1 AND o.topic_key=$2 AND o.source_id=$3 AND o.owner_id='' AND o.decision='excluded')`,
+		job.Scope,job.TopicKey,source,repeatDigest(CandidatePostKey(input)),TopicProfileVersion,revision,
+		time.Now().Add(-autopilotDirectMaxAge).Unix()).Scan(&raw,&proof)
+	if errors.Is(err,pgx.ErrNoRows) { return false,nil }
+	if err!=nil { return false,err }
+	post,analysis:=jx.Unmarshal(raw),jx.Unmarshal(proof)
+	if post==nil || analysis==nil || CandidatePostKey(post)!=CandidatePostKey(input) ||
+		PostItemHasMedia(post)!=PostItemHasMedia(input) ||
+		jx.Bool(analysis,"tags_classification_pending") || jx.Str(analysis,"model")=="" ||
+		a.publicContentExcluded(post) || len(contentSafetyLabels(analysis["tags"]))>0 {
+		return false,nil
+	}
+	return autopilotSavedMediaReady(post,analysis,a.MediaExisting) &&
+		u.contentAdmissionReason(analysis,post,job.Topic,AnalysisText(post))=="",nil
+}
