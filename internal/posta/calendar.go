@@ -276,8 +276,35 @@ func (a *App) calendarImageHash(src string, cache map[string]string) string {
 	return h
 }
 
+type calendarRepeatRecord struct {
+	textKey string
+	media   []string
+	at      int64
+	url     string
+}
+
+type calendarRepeatIndex map[string][]calendarRepeatRecord
+
+func indexCalendarRepeats(published []jx.M) calendarRepeatIndex {
+	index := calendarRepeatIndex{}
+	for _, p := range published {
+		channel := jx.Str(p, "channel")
+		index[channel] = append(index[channel], calendarRepeatRecord{
+			textKey: CalendarTextKey(jx.Str(p, "text")),
+			media:   jx.Strs(p, "media_src"),
+			at:      jx.Int(p, "at"),
+			url:     jx.Str(p, "url"),
+		})
+	}
+	return index
+}
+
 // CalendarDuplicateOf — в этом канале за 60 дней уже выходил пост с тем же текстом или той же/близкой картинкой: {at, url} или nil.
 func (a *App) CalendarDuplicateOf(item jx.M, channelID string, published []jx.M, hashes map[string]string) jx.M {
+	return a.calendarDuplicateIndexed(item, indexCalendarRepeats(published)[channelID], hashes)
+}
+
+func (a *App) calendarDuplicateIndexed(item jx.M, published []calendarRepeatRecord, hashes map[string]string) jx.M {
 	text := jx.Str(item, "text")
 	if text == "" {
 		text = jx.Str(item, "full_text")
@@ -292,20 +319,17 @@ func (a *App) CalendarDuplicateOf(item jx.M, channelID string, published []jx.M,
 		hash = a.calendarImageHash(image, hashes)
 	}
 	for _, p := range published {
-		if jx.Str(p, "channel") != channelID {
-			continue
+		hit := func() jx.M { return jx.M{"at": p.at, "url": p.url} }
+		if key != "" && key == p.textKey {
+			return hit()
 		}
-		hit := jx.M{"at": jx.Int(p, "at"), "url": jx.Str(p, "url")}
-		if key != "" && key == CalendarTextKey(jx.Str(p, "text")) {
-			return hit
-		}
-		for _, src := range jx.Strs(p, "media_src") {
+		for _, src := range p.media {
 			if image != "" && src == image {
-				return hit
+				return hit()
 			}
 			if hash != "" {
 				if other := a.calendarImageHash(src, hashes); other != "" && PhashDistance(hash, other) <= config.PhashSameDistance {
-					return hit
+					return hit()
 				}
 			}
 		}
@@ -441,6 +465,7 @@ func CalendarFreeSlots(c *Channel, queue []jx.M, from, to, nowTS int64) []int64 
 			taken = append(taken, jx.Int(p, "publish_at"))
 		}
 	}
+	sort.Slice(taken, func(i, j int) bool { return taken[i] < taken[j] })
 	earliest := max(from, nowTS+minSecondsAhead)
 	var out []int64
 	d := time.Unix(from, 0).In(loc)
@@ -454,19 +479,19 @@ func CalendarFreeSlots(c *Channel, queue []jx.M, from, to, nowTS int64) []int64 
 			if at < earliest || at >= to {
 				continue
 			}
-			busy := false
-			for _, t := range taken {
-				if t-at <= 60 && at-t <= 60 {
-					busy = true
-				}
-			}
-			if !busy {
+			if !calendarSlotOccupied(taken, at) {
 				out = append(out, at)
 			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
+}
+
+// taken is sorted; occupied includes both ends of the one-minute window.
+func calendarSlotOccupied(taken []int64, at int64) bool {
+	i := sort.Search(len(taken), func(i int) bool { return taken[i] >= at-60 })
+	return i < len(taken) && taken[i] <= at+60
 }
 
 func fmtSscanHM(s string, h, m *int) (int, error) {
@@ -495,6 +520,15 @@ func (a *App) CalendarPlanPick(slots []FillSlot, candidates, history []jx.M, lim
 	used := map[string]bool{}
 	videoRun := map[string]int{}
 	hashes := map[string]string{}
+	repeats := indexCalendarRepeats(history)
+	// Cache expensive readiness checks only for the lifetime of this plan.
+	// CalendarFillApply still validates media before submitting.
+	type candidateCheck struct {
+		checked, valid, video bool
+		key, image           string
+		duplicate            map[string]bool
+	}
+	checks := make([]candidateCheck, len(cands))
 	plan := []jx.M{}
 	for _, slot := range slots {
 		if len(plan) >= limit {
@@ -505,25 +539,33 @@ func (a *App) CalendarPlanPick(slots []FillSlot, candidates, history []jx.M, lim
 			if c == nil {
 				continue
 			}
-			key := jx.Str(c, "item_key")
-			if key == "" {
-				key = ContentItemKey(c)
+			check := &checks[i]
+			if !check.checked {
+				check.checked = true
+				check.key = jx.Str(c, "item_key")
+				if check.key == "" {
+					check.key = ContentItemKey(c)
+				}
+				if check.key != "" && !calendarRequiresEditor(c) {
+					_, err := a.calendarRecordMedia(c)
+					check.valid = err == nil
+				}
+				if check.valid {
+					check.image = ContentImageKey(c)
+					check.video = PostItemHasVideo(c)
+					check.duplicate = map[string]bool{}
+				}
 			}
-			if key == "" || used[key] {
+			key, image, video := check.key, check.image, check.video
+			if !check.valid || used[key] || video && videoRun[cid] >= fillMaxVideoRun {
 				continue
 			}
-			if calendarRequiresEditor(c) {
-				continue
+			duplicate, known := check.duplicate[cid]
+			if !known {
+				duplicate = a.calendarDuplicateIndexed(c, repeats[cid], hashes) != nil
+				check.duplicate[cid] = duplicate
 			}
-			if _, err := a.calendarRecordMedia(c); err != nil {
-				continue
-			}
-			image := ContentImageKey(c)
-			video := PostItemHasVideo(c)
-			if video && videoRun[cid] >= fillMaxVideoRun {
-				continue
-			}
-			if a.CalendarDuplicateOf(c, cid, history, hashes) != nil {
+			if duplicate {
 				continue
 			}
 			used[key] = true
