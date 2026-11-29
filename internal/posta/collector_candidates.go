@@ -467,10 +467,10 @@ func (u *U) hotShortlist(all []jx.M, rates map[string][2]int, topic string) []jx
 		if ImageboardItem(it) {
 			text = ""
 		}
-		// Profile exclusions are model-generated prose, not user bans.
-		// A single word can appear in a comparison, negation or quotation;
-		// postpone to full analysis instead of discarding the publication.
-		if collectorExcludeHint(text, exclude) {
+		// Open requests use semantic evaluation for exclusions. Mentioning an
+		// excluded word can be perfectly relevant (e.g. how to avoid ads).
+		// The bounded queue must not starve these candidates.
+		if collectorExcludeHint(text, exclude, u.openProfilesEnabled()) {
 			softTail = append(softTail, it)
 			continue
 		}
@@ -579,8 +579,8 @@ func (u *U) hotShortlist(all []jx.M, rates map[string][2]int, topic string) []jx
 	return append(append(append(first, InterleaveBySource(hot)...), InterleaveBySource(tailItems)...), InterleaveBySource(softTail)...)
 }
 
-func collectorExcludeHint(text string, exclude []string) bool {
-	return len(exclude) > 0 && hotHasWord(text, exclude)
+func collectorExcludeHint(text string, exclude []string, open bool) bool {
+	return !open && len(exclude) > 0 && hotHasWord(text, exclude)
 }
 
 // A caption is incomplete evidence when the post also contains media.

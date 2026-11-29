@@ -41,8 +41,11 @@ func TestCollectorExclusionHintsAreNotProofOfIrrelevance(t *testing.T) {
 	// Both a relevant comparison and an irrelevant post contain the same
 	// keyword. The shortlist may prioritize them but only analysis decides.
 	for _, text := range []string{"Разбор маркетинга в игровой индустрии: кейс казино", "Казино"} {
-		if !collectorExcludeHint(text, []string{"казино"}) {
+		if !collectorExcludeHint(text, []string{"казино"}, false) {
 			t.Fatalf("hint not recognized: %s", text)
+		}
+		if collectorExcludeHint(text, []string{"казино"}, true) {
+			t.Fatalf("generated exclusion starved open-query candidate: %s", text)
 		}
 	}
 }
