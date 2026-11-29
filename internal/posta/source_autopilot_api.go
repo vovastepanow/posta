@@ -392,7 +392,7 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 			for _, key := range []string{"pipeline_phase", "last_search_outcome"} {
 				row[key] = jx.Str(stats, key)
 			}
-			for _, key := range []string{"pipeline_phase_at", "last_search_at", "last_source_candidates", "last_direct_sources", "last_search_backends", "last_backends_ok", "last_backends_empty", "last_backends_unavailable"} {
+			for _, key := range []string{"pipeline_phase_at", "last_search_at", "last_source_candidates", "last_direct_sources", "last_search_backends", "last_backends_ok", "last_backends_empty", "last_backends_unavailable", "last_cached_feed_posts"} {
 				row[key] = jx.Int(stats, key)
 			}
 			if d.Mode == "auto" {

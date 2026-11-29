@@ -680,12 +680,16 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	}
 	// A recently read publisher is a source of independent post
 	// candidates, not an already approved source or a new network pass.
+	cachedCount := 0
 	for platform, items := range cached {
 		if len(items) > 0 {
 			posts[platform] = append(posts[platform], items...)
-			recordAutopilotBackendStatus(statuses, "posts:cached-feed", "ok")
+			cachedCount += len(items)
 		}
 	}
+	stats := jx.Unmarshal(job.Checkpoint)
+	stats["last_cached_feed_posts"] = cachedCount
+	job.Checkpoint = jx.Marshal(stats)
 	if !a.TopicIsRestricted(job.Topic) {
 		indexed := u.searchPublicInventory(job.Topic, func(string) bool { return true }, query)
 		for platform, items := range indexed {

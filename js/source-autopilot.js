@@ -350,7 +350,7 @@ function renderAutopilot(data) {
                 phase('1. Поиск', topic.last_search_at ? number(found) + ' кандидатов' : 'Нет данных',
                     topic.last_search_at ? 'Последний поиск: ' + dateTime(topic.last_search_at) +
                         ' · площадки: ' + number(topic.last_backends_ok) + ' с результатами, ' +
-                        number(topic.last_backends_empty) + ' пустых, ' + number(topic.last_backends_unavailable) + ' недоступны'
+                        number(topic.last_backends_empty) + ' пустых, ' + number(topic.last_backends_unavailable) + ' недоступны · ' + number(topic.last_cached_feed_posts) + ' постов из ранее прочитанных лент'
                         : 'Поиск ещё не проводился', activePhase === 'search' ? 'active' : topic.last_search_at ? 'done' : 'waiting'),
                 phase('2. Проверка источников', number(sourceCandidates) + ' в очереди · ' + number(sourcesReview) + ' на испытании',
                     'Источник подключается после проверки качества; найденный кандидат ещё не одобрен.',
@@ -613,6 +613,7 @@ function autopilotDiagnosticReport(data) {
             last_source_candidates: topic.last_source_candidates, last_direct_sources: topic.last_direct_sources,
             last_search_backends: topic.last_search_backends, last_backends_ok: topic.last_backends_ok,
             last_backends_empty: topic.last_backends_empty, last_backends_unavailable: topic.last_backends_unavailable,
+            last_cached_feed_posts: topic.last_cached_feed_posts,
             direct_reviewed_total: topic.direct_reviewed_total, direct_accepted_total: topic.direct_accepted_total,
             direct_rejected_total: topic.direct_rejected_total, available: topic.available, target: topic.target,
             delivery: topic.delivery,

@@ -66,8 +66,8 @@ func TestAutopilotCachedDiscoveryPostgres(t *testing.T) {
 		a.rememberAutopilotListing(source,FetchResultURL{URL:"https://t.me/s/"+id,FetchResult:FetchResult{OK:true,Status:200,Bytes:[]byte(page)}},1)
 	}
 	defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_overrides WHERE scope='public' AND topic_key=$1`,key)
-	if _,err=d.Pool.Exec(ctx,`INSERT INTO source_autopilot_overrides(scope,topic_key,source_id,owner_id,decision)
-		VALUES('public',$1,'telegram:cached_excluded_channel','','excluded')`,key);err!=nil {t.Fatal(err)}
+	if _,err=d.Pool.Exec(ctx,`INSERT INTO source_autopilot_overrides(scope,topic_key,source_id,owner_id,decision,updated_at)
+		VALUES('public',$1,'telegram:cached_excluded_channel','','excluded',extract(epoch from now())::bigint)`,key);err!=nil {t.Fatal(err)}
 	got,err:=a.autopilotCachedDiscoveryPosts(ctx,job)
 	if err!=nil || len(got[PlatformTelegram])!=1 || !autopilotPostMatchesSource("telegram:cached_good_channel",got[PlatformTelegram][0]) {t.Fatalf("cached discovery=%v %v",got,err)}
 	var count int
