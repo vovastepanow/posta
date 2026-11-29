@@ -211,7 +211,8 @@ func (u *U) QuerySearchCollect(key string) map[string][]jx.M {
 	if !u.TopicIsRestricted(topic) && !u.TopicIsRestricted(query) && !u.TopicIsRestricted(retrievalQuery) {
 		if policy, err := u.collectorSourcePolicy(key); err == nil {
 			allowed := func(id string) bool { return policy(jx.M{"source_key": id}) == "" }
-			for platform, posts := range u.searchPublicInventory(retrievalQuery, allowed, queryPlanInventoryVariants(plan)...) {
+			variants := topicInventoryVariants(retrievalQuery, plan, u.TopicProfileForPrompts(retrievalQuery))
+			for platform, posts := range u.searchPublicInventory(retrievalQuery, allowed, variants...) {
 				ranked[platform] = mergePublicPosts(ranked[platform], posts)
 			}
 		}
