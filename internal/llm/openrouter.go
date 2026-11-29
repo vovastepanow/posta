@@ -381,8 +381,10 @@ func (o *OpenRouter) Embed(ctx context.Context, model string, texts []string) ([
 }
 
 // embedSource caps provider prices and validates the ordering of a batch.
-func (o *OpenRouter) embedSource(ctx context.Context, model string, texts []string) ([][]float64, error) {
-	if model != "nvidia/nemotron-3.5-embed-1b:free" || len(texts) == 0 || len(texts) > 11 {
+func (o *OpenRouter) embedSource(ctx context.Context, model string, texts []string, inputType string) ([][]float64, error) {
+	if model != "nvidia/nemotron-3.5-embed-1b:free" || len(texts) == 0 || len(texts) > 11 ||
+		(inputType != "search_document" && inputType != "search_query") ||
+		(inputType == "search_query" && len(texts) != 1) {
 		return nil, fmt.Errorf("invalid source embedding request")
 	}
 	total := 0
@@ -393,7 +395,7 @@ func (o *OpenRouter) embedSource(ctx context.Context, model string, texts []stri
 		return nil, fmt.Errorf("source embedding input too large")
 	}
 	raw, status, err := o.do(ctx, "/embeddings", map[string]any{
-		"model": model, "input": texts, "encoding_format": "float", "input_type": "search_document",
+		"model": model, "input": texts, "encoding_format": "float", "input_type": inputType,
 		"provider": map[string]any{
 			"max_price":       map[string]any{"prompt": 0, "request": 0},
 			"allow_fallbacks": false,

@@ -207,7 +207,7 @@ func (u *U) publicQueryEmbedding(query string) (string, []float32) {
 	model := target.String() + publicEmbeddingVersion
 	// Query caches are owner-scoped; no profile text is stored in the shared
 	// public document cache. The existing restricted-topic guard applies.
-	key := "public_inventory_query:v1:" + repeatDigest(u.ID+"\x00"+model+"\x00"+query)
+	key := "public_inventory_query:v2:search_query:" + repeatDigest(u.ID+"\x00"+model+"\x00"+query)
 	var raw []byte
 	if u.CacheGet(u.Ctx, key, &raw) {
 		if v := publicEmbeddingArray(unpackSourceEmbedding(raw)); v != nil {
@@ -224,16 +224,16 @@ func (u *U) publicQueryEmbedding(query string) (string, []float32) {
 	}
 	ctx, cancel := context.WithTimeout(u.Ctx, 5*time.Second)
 	defer cancel()
-	got, err := u.LLM.EmbedSource(ctx, target, []string{query})
-	if err != nil || len(got) != 1 {
+	got, err := u.LLM.EmbedSearchQuery(ctx, target, query)
+	if err != nil {
 		if u.Mem != nil && u.Ctx.Err() == nil {
 			u.Mem.Set("public_embedding_unavailable", true, 10*time.Minute)
 		}
 		return "", nil
 	}
-	v := publicEmbeddingArray(got[0])
+	v := publicEmbeddingArray(got)
 	if v != nil {
-		u.CacheSet(u.Ctx, key, packSourceEmbedding(got[0]), sourceEmbeddingTTL)
+		u.CacheSet(u.Ctx, key, packSourceEmbedding(got), sourceEmbeddingTTL)
 	}
 	return model, v
 }
