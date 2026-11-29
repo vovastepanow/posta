@@ -523,6 +523,29 @@ try{
         if (!document.getElementById('privacy-server-note').textContent) throw Error('Restricted storage broke privacy view');
     });
     await privacyPage.close();
+    // A delayed pagination result from a previously opened post list must
+    // not be appended to the next list or mutate the caller's array.
+    const viewPage = await browser.newPage();
+    viewPage.on('pageerror', e => errors.push(e.message));
+    await viewPage.goto('http://127.0.0.1:' + server.address().port);
+    await viewPage.evaluate(async () => {
+        const {openPostView,renderPostSheet} = await import('/js/post-view.js');
+        const post = text => ({text,media:[],source:{name:'Fixture'}});
+        const first = [post('First')], second = [post('Second')];
+        let finish;
+        openPostView(first,0,{loadMore:()=>new Promise(resolve=>{finish=resolve;})});
+        await Promise.resolve();
+        openPostView(second);
+        finish([post('Stale result')]);
+        await new Promise(resolve=>setTimeout(resolve,30));
+        if (document.querySelector('.pv-counter').textContent!=='1 / 1'||second.length!==1)
+            throw Error('Stale pagination changed replacement list');
+        const embedded=document.createElement('div');document.body.append(embedded);
+        renderPostSheet(embedded,post('Embedded'),{stats:false});
+        if (!document.querySelector('.pv-body').textContent.includes('Second')||!embedded.textContent.includes('Embedded'))
+            throw Error('Embedded sheet interfered with overlay');
+    });
+    await viewPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

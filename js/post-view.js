@@ -12,7 +12,7 @@ export const BIG_VIDEO_NOTE = 'Большое видео: Telegram не пока
 const TEXT_BIG = 280;        // короткий текст (до 280 символов) — крупно
 const TOKEN = /(https?:\/\/[^\s<>"']*[^\s<>"'.,;:!?)\]]|#[\p{L}\p{N}_]+|@[A-Za-z0-9_]{3,})/u;
 
-const view = { posts: [], index: 0, actions: () => [], loadMore: null, onClose: null, opener: null, scrollY: 0, watches: [], scrollTimer: 0, zoomTile: null,
+const view = { posts: [], index: 0, actions: () => [], loadMore: null, onClose: null, opener: null, scrollY: 0, revision: 0, scrollTimer: 0, zoomTile: null,
     loading: false, root: null, refs: null };
 
 /** Просмотрщик открыт. */
@@ -22,17 +22,22 @@ export const postViewOpen = () => Boolean(view.root && !view.root.hidden);
 export function openPostView(posts, index = 0, { actions = () => [], loadMore = null, onClose = null, title = '', translate = false } = {}) {
     if (!posts?.length) return;
     ensureRoot();
-    view.posts = posts;
+    const alreadyOpen = postViewOpen();
+    view.revision++;
+    view.loading = false;
+    view.posts = [...posts];
     view.actions = actions;
     view.loadMore = loadMore;
     view.onClose = onClose;
     view.translate = translate;
     view.refs.title.textContent = title;
-    view.opener = document.activeElement;
-    view.scrollY = window.scrollY;
+    if (!alreadyOpen) {
+        view.opener = document.activeElement;
+        view.scrollY = window.scrollY;
+    }
     view.root.hidden = false;
     document.body.classList.add('pv-open');
-    history.pushState({ postView: true }, '');
+    if (!alreadyOpen) history.pushState({ postView: true }, '');
     showPost(Math.min(Math.max(0, index), posts.length - 1));
     view.refs.close.focus({ preventScroll: true });
 }
@@ -40,7 +45,9 @@ export function openPostView(posts, index = 0, { actions = () => [], loadMore = 
 /** Закрыть просмотрщик; фокус — на элемент, с которого открыли; fromHistory — закрытие кнопкой «назад». */
 export function closePostView(fromHistory = false) {
     if (!postViewOpen()) return;
-    stopWatches();
+    view.revision++;
+    view.loading = false;
+    releaseSheet(view.refs.body);
     view.root.hidden = true;
     document.body.classList.remove('pv-open');
     if (!fromHistory && history.state?.postView) history.back();
@@ -138,7 +145,6 @@ function stepPost(delta) {
 /** Показать пост index (границы — без перехода). Соседние картинки — заранее; у последнего — подгрузка. */
 function showPost(index) {
     if (index < 0 || index >= view.posts.length) return;
-    stopWatches();
     view.index = index;
     renderPost(view.posts[index]);
     translatePost(view.posts[index]);
@@ -161,10 +167,15 @@ function refreshNav() {
 function requestMore() {
     if (!view.loadMore || view.loading) return;
     view.loading = true;
-    Promise.resolve().then(() => view.loadMore()).then(more => {
-        if (more?.length && postViewOpen()) view.posts.push(...more);
+    const revision = view.revision;
+    const loadMore = view.loadMore;
+    Promise.resolve().then(loadMore).then(more => {
+        if (revision !== view.revision || !postViewOpen()) return;
+        if (more?.length) view.posts.push(...more);
         refreshNav();
-    }).catch(() => {}).finally(() => { view.loading = false; });
+    }).catch(() => {}).finally(() => {
+        if (revision === view.revision) view.loading = false;
+    });
 }
 
 /** Автоперевод текста поста (источники): ответ приходит позже — текст в открытом листе заменяется на месте; настройка «Автоперевод» — на сервере. */
@@ -192,9 +203,10 @@ function preload(post) {
 /** Тело просмотрщика под раскладку поста: одна колонка; статья — макет читалки. */
 function renderPost(post) {
     const body = view.refs.body;
+    const lifecycle = beginSheet(body);
     const layout = layoutOf(post);
     body.setAttribute('data-layout', layout);
-    const ctx = overlayContext(post);
+    const ctx = { ...overlayContext(post), lifecycle };
     if (layout === 'article') body.replaceChildren(articleBlock(post, ctx));
     else body.replaceChildren(el('article', { className: 'pv-read' }, ...sideBlocks(post, { big: layout === 'text' && (post.text || '').length <= TEXT_BIG, ctx })));
 }
@@ -208,9 +220,8 @@ function overlayContext(post) {
  *  opts: actions(post) — кнопки; zoom: {onPost, postCheck} — зум картинок и видео с кнопкой редактора как в «Подборе»;
  *  watchPending — докачка видео ведётся здесь (иначе место вызова следит само); link, stats — ссылка и статистика, если их показывает место вызова. */
 export function renderPostSheet(container, post, { actions = () => [], zoom = null, watchPending = true, link = true, stats = true, big = false, onVideoRetry = null } = {}) {
-    stopWatches();
-    releaseVideos(container);
-    const ctx = { actions, zoom, watchPending, link, stats, sourceUrl: post.url || '', onVideoRetry };
+    const lifecycle = beginSheet(container);
+    const ctx = { actions, zoom, watchPending, link, stats, sourceUrl: post.url || '', onVideoRetry, lifecycle };
     container.classList.add('is-embedded');
     if (layoutOf(post) === 'article') container.replaceChildren(articleBlock(post, ctx));
     else container.replaceChildren(el('article', { className: 'pv-read pv-embedded' }, ...sideBlocks(post, { big, ctx })));
@@ -304,7 +315,9 @@ function liveTile(m, i, media, ctx) {
     box._src = m.src;
     box._fallback = m.fallback || '';
     video.addEventListener('error', () => {
-        if (m.fallback && video.src !== m.fallback) { video.src = m.fallback; return; }   // запасной адрес
+        if (!box.isConnected || !ctx.lifecycle.active) return;
+        if (m.fallback && video.src !== new URL(m.fallback, document.baseURI).href) { video.src = m.fallback; return; }
+        viewObservers.get(video)?.disconnect();
         box.replaceWith(plainTile(m.poster, 'Видео недоступно'));
     });
     box.append(video, videoMark());
@@ -345,6 +358,7 @@ function bindVisibility() {
 function releaseVideos(root) {
     for (const video of root?.querySelectorAll(VIDEO_SELECTOR) || []) {
         viewObservers.get(video)?.disconnect();
+        viewObservers.delete(video);
         video.pause();
         video.removeAttribute('src');
         video.load();
@@ -359,7 +373,8 @@ function pendingTile(m, i, media, ctx) {
     // Пост открыт — его ролик ждут: сервер поднимет его в начало очереди (уже стоящий в очереди не дублируется)
     if (videoPageFor(m.page)) api('video_fetch', { body: { url: m.page } }).catch(() => {});
     const bar = videoProgress(box);
-    view.watches.push(watchVideo(pageCheck(videoPageFor(m.page) || m.page), {
+    ctx.lifecycle.track(bar);
+    ctx.lifecycle.track(watchVideo(pageCheck(videoPageFor(m.page) || m.page), {
         onProgress: p => bar.update(p),
         onReady: result => {
             bar.stop();
@@ -381,20 +396,24 @@ function fetchTile(m, i, media, ctx) {
     const show = next => { if (node?.isConnected) node.replaceWith(next); node = next; };
     const ready = local => { Object.assign(m, { src: local, pending: false }); show(tileNode(m, i, media, ctx)); };
     const start = async () => {
+        if (!ctx.lifecycle.active) return;
         const box = plainTile(m.poster, 'Видео загружается…');
         show(box);
         const bar = videoProgress(box);   // через две секунды ожидания — полоса со стадией и процентом
+        ctx.lifecycle.track(bar);
         try {
             const info = await api('video_fetch', { body: { url: m.page } });
+            if (!ctx.lifecycle.active || !box.isConnected) { bar.stop(); return; }
             if (info.status === 'done' && info.local) { bar.stop(); return ready(info.local); }
             if (info.status === 'failed') { bar.stop(); return show(retryTile(m, info.error || 'Видео не скачалось.', start)); }
-            view.watches.push(watchVideo(pageCheck(videoPageFor(m.page)), {
+            ctx.lifecycle.track(watchVideo(pageCheck(videoPageFor(m.page)), {
                 onProgress: p => bar.update(p),
                 onReady: result => { bar.stop(); ready(result.video); },
                 onFail: message => { bar.stop(); show(retryTile(m, message, start)); },
             }));
         } catch (error) {
             bar.stop();
+            if (!ctx.lifecycle.active || !box.isConnected) return;
             if (error.status === 409) return show(connectTelegramTile(m, error.message, start));
             show(retryTile(m, error.message, start));
         }
@@ -667,9 +686,32 @@ function articleFallback(post) {
         post.url ? el('a', { className: 'pv-link', href: post.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Читать на сайте ↗' }) : null);
 }
 
-/** Остановить докачку и видео (при листании и закрытии). */
-function stopWatches() {
-    for (const watch of view.watches) watch.stop();
-    view.watches = [];
-    releaseVideos(view.refs?.body);
+// Each rendered sheet owns its video polling and cleanup independently.
+const sheetLifecycles = new WeakMap();
+
+function releaseSheet(container) {
+    sheetLifecycles.get(container)?.stop();
+    sheetLifecycles.delete(container);
+    releaseVideos(container);
+    // A hidden overlay must not keep an embedded YouTube player running.
+    for (const frame of container.querySelectorAll('iframe.pv-youtube')) frame.remove();
+}
+
+function beginSheet(container) {
+    releaseSheet(container);
+    const resources = new Set();
+    const lifecycle = {
+        active: true,
+        track(resource) {
+            if (this.active) resources.add(resource);
+            else resource.stop();
+        },
+        stop() {
+            this.active = false;
+            for (const resource of resources) resource.stop();
+            resources.clear();
+        },
+    };
+    sheetLifecycles.set(container, lifecycle);
+    return lifecycle;
 }
