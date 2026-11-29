@@ -190,6 +190,27 @@ type preparedAutopilotMedia struct {
 	observation string
 }
 
+// Validate the full correspondence between attachments and editorial frames.
+func preparedAutopilotMediaValid(members []jx.M, p preparedAutopilotMedia) bool {
+ if len(members)==0 || len(p.files)!=len(members) || len(p.counts)!=len(members) || len(p.observation)>60000 {return false}
+ offset,total:=0,0
+ for i,m:=range members {
+  f,n:=p.files[i],p.counts[i]
+  if n<1 || n>2 || offset+n>len(p.frames) || !bytes.Equal(f.image,p.frames[offset]) {return false}
+  if jx.Str(m,"video")=="" {
+   if n!=1 || len(f.video)!=0 {return false}
+  } else {
+   if strings.TrimSpace(p.observation)=="" || len(f.video)==0 || len(f.video)>publicClassificationVideoMaxBytes {return false}
+   if mime:=http.DetectContentType(f.video);mime!="video/mp4" && mime!="video/webm" {return false}
+  }
+  for _,frame:=range p.frames[offset:offset+n] {if imgx.ValidateStatic(frame)!=nil {return false}}
+  offset+=n
+  total+=len(f.image)+len(f.video)
+  if total>autopilotAlbumMaxBytes {return false}
+ }
+ return offset==len(p.frames)
+}
+
 // Both ordinary feed and direct media review use one exhaustive loader.
 // Failure of even one member never yields a partial editorial verdict.
 func prepareAutopilotMedia(ctx context.Context, post jx.M, members []jx.M,
@@ -237,7 +258,7 @@ func (a *App) saveAutopilotDirectComplexResult(ctx context.Context, job *autopil
 		return false,nil
 	}
 	members,_:=autopilotDirectComplexMembers(source,input,time.Now().Unix())
-	if len(prepared.files)!=len(members) || len(prepared.counts)!=len(members) {return false,nil}
+	if !preparedAutopilotMediaValid(members,prepared) {return false,nil}
 	post:=jx.Copy(input)
 	analysis=jx.Copy(analysis)
 	analysis["media_evidence_complete"]=true
@@ -355,7 +376,7 @@ func (a *App) autopilotAssessDirectComplexWith(ctx context.Context, job *autopil
 		attempts++
 		prepared,err:=prepare(post,members)
 		if err!=nil {firstErr=errors.Join(firstErr,err);continue}
-		if len(prepared.files)!=len(members) || len(prepared.counts)!=len(members) || len(prepared.frames)==0 {continue}
+		if !preparedAutopilotMediaValid(members,prepared) {continue}
 		var hashes []string
 		for _,file:=range prepared.files {
 			data:=file.image
