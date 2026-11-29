@@ -260,3 +260,25 @@ func recordAutopilotQuerySource(ctx context.Context, a *App, job *autopilotJob, 
 		return err
 	})
 }
+
+// Reuse already generated short search expressions during cache-only
+// nomination and direct post retrieval. Keep the currently explored query
+// first, rotate the remaining alternatives, and never call the model here.
+// The original job topic is still the editorial intent and first index term.
+func autopilotInventoryVariants(job *autopilotJob, preferred string) []string {
+	checkpoint := jx.Unmarshal(job.Checkpoint)
+	generated := jx.Strs(checkpoint, "generated_queries")
+	var variants []string
+	if preferred != "" {
+		variants = append(variants, preferred)
+	}
+	if len(generated) > 0 {
+		offset := int(max(int64(0), jx.Int(checkpoint, "query_turn")) % int64(len(generated)))
+		for i := 0; i < len(generated); i++ {
+			if q := autopilotCleanQuery(generated[(offset+i)%len(generated)]); q != "" && !TextIsUkrainian(q) {
+				variants = append(variants, q)
+			}
+		}
+	}
+	return variants
+}

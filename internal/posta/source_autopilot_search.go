@@ -741,7 +741,7 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	stats["last_cached_feed_posts"] = cachedCount
 	job.Checkpoint = jx.Marshal(stats)
 	if !a.TopicIsRestricted(job.Topic) {
-		indexed := u.searchPublicInventory(job.Topic, func(string) bool { return true }, query)
+		indexed := u.searchPublicInventory(job.Topic, func(string) bool { return true }, autopilotInventoryVariants(job, query)...)
 		for platform, items := range indexed {
 			posts[platform] = append(posts[platform], items...)
 		}

@@ -271,3 +271,18 @@ func TestAutopilotQueryBudgetFailurePreservesAttempt(t *testing.T) {
 		t.Fatalf("generation retried during backoff: gates=%d err=%v", gates, err)
 	}
 }
+
+func TestAutopilotIndexReusesGeneratedQueries(t *testing.T) {
+	job := &autopilotJob{Topic: "Новости о морских судах без рекламы", Checkpoint: jx.Marshal(jx.M{
+		"query_turn": 2, "generated_queries": []string{"судостроение", "морские суда", "shipbuilding", "maritime vessels"},
+	})}
+	got := publicInventoryTerms(job.Topic, autopilotInventoryVariants(job, "морские суда"))
+	want := []string{job.Topic, "морские суда", "shipbuilding", "maritime vessels"}
+	if !jx.Equal(got, want) {
+		t.Fatalf("variants=%v want %v", got, want)
+	}
+	job.Checkpoint = nil
+	if got := publicInventoryTerms(job.Topic, autopilotInventoryVariants(job, "")); !jx.Equal(got, []string{job.Topic}) {
+		t.Fatalf("empty checkpoint changed intent: %v", got)
+	}
+}

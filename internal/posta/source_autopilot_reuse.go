@@ -89,7 +89,7 @@ func (a *App) autopilotNominateIndexedSources(ctx context.Context, job *autopilo
 		return err
 	}
 	u := a.User(ctx, "", nil)
-	by := u.searchPublicInventory(job.Topic, func(source string) bool { return !known[source] })
+	by := u.searchPublicInventory(job.Topic, func(source string) bool { return !known[source] }, autopilotInventoryVariants(job, job.SearchQuery)...)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
