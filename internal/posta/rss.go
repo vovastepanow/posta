@@ -32,18 +32,7 @@ type FetchResultURL struct {
 
 // RSSGet — загрузка с переходами по перенаправлениям (до 3); каждый адрес проверяется FetchPublic.
 func (a *App) RSSGet(raw string, maxBytes int64, timeout time.Duration, ua string) FetchResultURL {
-	for hop := 0; hop <= 3; hop++ {
-		r, err := a.FetchPublic(raw, FetchOpts{MaxBytes: maxBytes, Timeout: timeout, UserAgent: ua})
-		if err != nil {
-			return FetchResultURL{FetchResult{Error: err.Error()}, raw}
-		}
-		if (r.Status == 301 || r.Status == 302 || r.Status == 303 || r.Status == 307 || r.Status == 308) && r.Location != "" {
-			raw = RSSAbsoluteURL(raw, r.Location)
-			continue
-		}
-		return FetchResultURL{r, raw}
-	}
-	return FetchResultURL{FetchResult{Error: "слишком много перенаправлений"}, raw}
+	return rssGetRedirects(raw, FetchOpts{MaxBytes: maxBytes, Timeout: timeout, UserAgent: ua}, a.FetchPublic)
 }
 
 // RSSGet preserves the caller's cancellation and applies the autopilot
@@ -52,14 +41,21 @@ func (u *U) RSSGet(raw string, maxBytes int64, timeout time.Duration, ua string)
 	if u.Ctx == nil {
 		return u.App.RSSGet(raw, maxBytes, timeout, ua)
 	}
+	return rssGetRedirects(raw, FetchOpts{MaxBytes: maxBytes, Timeout: timeout, UserAgent: ua}, u.FetchPublic)
+}
+
+func rssGetRedirects(raw string, opts FetchOpts, fetch func(string, FetchOpts) (FetchResult, error)) FetchResultURL {
 	for hop := 0; hop <= 3; hop++ {
-		r, err := u.FetchPublic(raw, FetchOpts{MaxBytes: maxBytes, Timeout: timeout, UserAgent: ua})
+		r, err := fetch(raw, opts)
 		if err != nil {
 			return FetchResultURL{FetchResult: FetchResult{Error: err.Error()}, URL: raw}
 		}
-		if (r.Status == 301 || r.Status == 302 || r.Status == 303 || r.Status == 307 || r.Status == 308) && r.Location != "" {
-			raw = RSSAbsoluteURL(raw, r.Location)
-			continue
+		switch r.Status {
+		case 301, 302, 303, 307, 308:
+			if r.Location != "" {
+				raw = RSSAbsoluteURL(raw, r.Location)
+				continue
+			}
 		}
 		return FetchResultURL{FetchResult: r, URL: raw}
 	}
@@ -439,21 +435,26 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 		for _, tag := range []string{"content:encoded", "content", "description", "summary", "media:description"} {
 			body = append(body, item.kid(tag).html())
 		}
+		// Every body is needed for the audiovisual inventory. Parse its
+		// attachment HTML only once and reuse it for both fallback paths.
+		inline := make([][]rssFile, len(body))
+		for i, h := range body {
+			inline[i] = rssHTMLAttachments(h)
+		}
 		files := rssItemMedia(item)
 		explicit := false
 		for _, f := range files { if f.Medium!="thumbnail" {explicit=true;break} }
 		if !explicit {
 			// Inline HTML is an alternate source only when the feed did
 			// not supply explicit attachments.
-			for _, h := range body {
-				inline := rssHTMLAttachments(h)
-				if len(inline)>0 { files=append(files,inline...);break }
+			for _, attachments := range inline {
+				if len(attachments)>0 { files=append(files,attachments...);break }
 			}
 		}
 		// Explicit photos do not prove that inline audio is absent.
 		// Keep any declared audio even if the body and enclosures overlap.
-		for _, h := range body {
-			for _, f := range rssHTMLAttachments(h) {
+		for _, attachments := range inline {
+			for _, f := range attachments {
 				if rssIsAudio(f) || f.Medium == "video" || strings.HasPrefix(f.Type, "video/") {
 					files = append(files, f)
 				}
@@ -505,8 +506,8 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 			}
 		}
 		if len(images) == 0 {
-			for _, h := range body {
-				for _, f := range rssHTMLAttachments(h) {
+			for _, attachments := range inline {
+				for _, f := range attachments {
 					if rssIsImage(f) {
 						addImage(f.URL)
 					}
@@ -583,8 +584,7 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 			p["feed_format"]="json_feed"
 			if author:=item.kid("author").text();author!="" {p["author_name"]=author}
 		}
-		feed, _ := url.Parse(feedURL)
-		if kind == "RSS" && video == "" && !incomplete && feed != nil && !strings.HasPrefix(feed.Path, "/feeds/c/") && !strings.HasPrefix(feed.Path, "/@") {
+		if kind == "RSS" && video == "" && !incomplete && feedErr == nil && feed != nil && !strings.HasPrefix(feed.Path, "/feeds/c/") && !strings.HasPrefix(feed.Path, "/@") {
 			p["article_source"] = true
 			// Distinguish a substantive published body from a headline or
 			// description; only the former can independently stand alone
