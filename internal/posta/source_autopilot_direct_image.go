@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 
-	"github.com/jackc/pgx/v5"
 	"image"
 	"path/filepath"
 	"time"
@@ -100,6 +99,8 @@ func (a *App) saveAutopilotDirectImageResult(ctx context.Context, job *autopilot
 	post["phash"] = ImagePhash(image)
 	post["repeat_file_hashes"] = []string{hash}
 	analysis = jx.Copy(analysis)
+	delete(analysis, "direct_video_assessed")
+	delete(analysis, "direct_album_assessed")
 	analysis["direct_image_assessed"], analysis["media_evidence_complete"] = true, true
 	u := a.User(ctx, "", nil)
 	if !autopilotDirectPostEligible(u, source, job.Topic, post, analysis, time.Now().Unix()) {
@@ -159,30 +160,11 @@ func (a *App) autopilotAssessDirectImagesWith(ctx context.Context,job *autopilot
 		if ctx.Err()!=nil { return ctx.Err() }
 		if err:=autopilotBudgetError(ctx);err!=nil { firstErr=errors.Join(firstErr,err);break }
 		post,source:=c.post,c.source
-		if !autopilotDirectImageInput(source,post,time.Now().Unix()) || u.analysisPrivate(job.Topic,post) || a.publicContentExcluded(post) { continue }
-		key:=CandidatePostKey(post)
-		hash:=repeatDigest(key)
-		revision,err:=autopilotInputRevision(ctx,a.DB.Pool,post)
+		if !autopilotDirectImageInput(source,post,time.Now().Unix()) {continue}
+		revision,eligible,err:=a.directCandidateRevision(ctx,u,job,source,post)
 		if err!=nil {return err}
-		var skip bool
-		err=a.DB.Pool.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM source_autopilot_overrides
-			WHERE scope='public' AND topic_key=$1 AND source_id=$2 AND owner_id='' AND decision='excluded')
-			OR EXISTS(SELECT 1 FROM public_posts p WHERE source_key=$2 AND post_key=$3 AND NOT
-			(posta_autopilot_input_revision(p.data)=$4 AND `+publicEmbeddingSafeSQL+`))`,job.TopicKey,source,key,revision).Scan(&skip)
-		if err!=nil{return err}
-		if skip {continue}
-		ready,err:=a.autopilotFeedResultReady(ctx,job,source,post,revision)
-		if err!=nil {return err}
-		if ready {continue}
-		var oldPost,oldAnalysis []byte
-		err=a.DB.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results r
-			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
-			AND assessed_at >= $6 AND `+autopilotDirectRevisionSQL+`=$7`,job.Scope,job.TopicKey,source,hash,TopicProfileVersion,time.Now().Add(-autopilotDirectMaxAge).Unix(),revision).Scan(&oldPost,&oldAnalysis)
-		if err!=nil && !errors.Is(err,pgx.ErrNoRows){return err}
-		if err==nil {
-			p,v:=jx.Unmarshal(oldPost),jx.Unmarshal(oldAnalysis)
-			if autopilotDirectPostProof(source,p,v,time.Now().Unix()) && autopilotSavedMediaReady(p,v,a.MediaExisting){continue}
-		}
+		if !eligible {continue}
+		hash:=repeatDigest(CandidatePostKey(post))
 		attempts++
 		data,err:=fetch(post)
 		if err!=nil { firstErr=errors.Join(firstErr,err);continue }
@@ -193,7 +175,7 @@ func (a *App) autopilotAssessDirectImagesWith(ctx context.Context,job *autopilot
 		analysis,err:=analyze(post,data)
 		if err!=nil {firstErr=errors.Join(firstErr,err);continue}
 		if err:=autopilotBudgetError(ctx);err!=nil {firstErr=errors.Join(firstErr,err);break}
-		if analysis==nil || jx.Bool(analysis,"tags_classification_pending") || jx.Str(analysis,"model")=="" || analysis["relevance"]==nil {continue}
+		if analysis==nil || jx.Bool(analysis,"tags_classification_pending") || jx.Str(analysis,"model")=="" || !validModelPercent(analysis["relevance"]) {continue}
 		if _,ok:=analysis["advertising"].(bool);!ok {continue}
 		if len(contentSafetyLabels(analysis["tags"]))==0 && u.contentAdmissionReason(analysis,post,job.Topic,AnalysisText(post))=="" {
 			saved,err:=a.saveAutopilotDirectImageResult(ctx,job,source,post,analysis,data)

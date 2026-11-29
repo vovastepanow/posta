@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"posta/internal/imgx"
 	"posta/internal/jx"
 )
@@ -351,32 +349,12 @@ func (a *App) autopilotAssessDirectComplexWith(ctx context.Context, job *autopil
 		if err:=ctx.Err();err!=nil {return err}
 		if err:=autopilotBudgetError(ctx);err!=nil {firstErr=errors.Join(firstErr,err);break}
 		post,source:=c.post,c.source
-		if !autopilotDirectComplexInput(source,post,time.Now().Unix()) ||
-			u.analysisPrivate(job.Topic,post) || a.publicContentExcluded(post) {continue}
+		if !autopilotDirectComplexInput(source,post,time.Now().Unix()) {continue}
 		members,_:=autopilotDirectComplexMembers(source,post,time.Now().Unix())
+		revision,eligible,err:=a.directCandidateRevision(ctx,u,job,source,post)
+		if err!=nil {return err}
+		if !eligible {continue}
 		key:=CandidatePostKey(post)
-		revision,err:=autopilotInputRevision(ctx,a.DB.Pool,post)
-		if err!=nil {return err}
-		var skip bool
-		err=a.DB.Pool.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM source_autopilot_overrides
-			WHERE scope='public' AND topic_key=$1 AND source_id=$2 AND owner_id='' AND decision='excluded')
-			OR EXISTS(SELECT 1 FROM public_posts p WHERE source_key=$2 AND post_key=$3 AND NOT
-			(posta_autopilot_input_revision(p.data)=$4 AND `+publicEmbeddingSafeSQL+`))`,job.TopicKey,source,key,revision).Scan(&skip)
-		if err!=nil {return err}
-		if skip {continue}
-		ready,err:=a.autopilotFeedResultReady(ctx,job,source,post,revision)
-		if err!=nil {return err}
-		if ready {continue}
-		var raw,proof []byte
-		err=a.DB.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results r
-			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
-			AND assessed_at >= $6 AND `+autopilotDirectRevisionSQL+`=$7`,
-			job.Scope,job.TopicKey,source,repeatDigest(key),TopicProfileVersion,time.Now().Add(-autopilotDirectMaxAge).Unix(),revision).Scan(&raw,&proof)
-		if err!=nil && !errors.Is(err,pgx.ErrNoRows) {return err}
-		if err==nil {
-			p,v:=jx.Unmarshal(raw),jx.Unmarshal(proof)
-			if autopilotDirectComplexProof(source,p,v,time.Now().Unix()) && autopilotSavedMediaReady(p,v,a.MediaExisting) {continue}
-		}
 		attempts++
 		prepared,err:=prepare(post,members)
 		if err!=nil {firstErr=errors.Join(firstErr,err);continue}

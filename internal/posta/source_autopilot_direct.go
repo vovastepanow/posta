@@ -2,6 +2,7 @@ package posta
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -114,6 +115,52 @@ func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJo
 	return saved && err == nil, err
 }
 
+// All direct discovery lanes use the same revision, privacy, source
+// exclusion and existing-proof checks before spending a model request.
+func (a *App) directCandidateRevision(ctx context.Context, u *U, job *autopilotJob, source string, post jx.M) (string, bool, error) {
+	if u.analysisPrivate(job.Topic, post) || a.publicContentExcluded(post) {
+		return "", false, nil
+	}
+	key := CandidatePostKey(post)
+	if key == "" {
+		return "", false, nil
+	}
+	revision, err := autopilotInputRevision(ctx, a.DB.Pool, post)
+	if err != nil {
+		return "", false, err
+	}
+	var skip bool
+	err = a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_overrides
+		WHERE scope='public' AND topic_key=$1 AND source_id=$2 AND owner_id='' AND decision='excluded')
+		OR EXISTS(SELECT 1 FROM public_posts p WHERE source_key=$2 AND post_key=$3 AND NOT
+		(posta_autopilot_input_revision(p.data)=$4 AND `+publicEmbeddingSafeSQL+`))`,
+		job.TopicKey, source, key, revision).Scan(&skip)
+	if err != nil || skip {
+		return "", false, err
+	}
+	ready, err := a.autopilotFeedResultReady(ctx, job, source, post, revision)
+	if err != nil || ready {
+		return "", false, err
+	}
+	var raw, proof []byte
+	err = a.DB.Pool.QueryRow(ctx, `SELECT post,analysis FROM source_autopilot_direct_results r
+		WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
+		AND assessed_at >= $6 AND `+autopilotDirectRevisionSQL+`=$7`,
+		job.Scope, job.TopicKey, source, repeatDigest(key), TopicProfileVersion,
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), revision).Scan(&raw, &proof)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, err
+	}
+	if err == nil {
+		p, v := jx.Unmarshal(raw), jx.Unmarshal(proof)
+		if autopilotDirectPostEligible(u, source, job.Topic, p, v, time.Now().Unix()) &&
+			autopilotSavedMediaReady(p, v, a.MediaExisting) {
+			return "", false, nil
+		}
+	}
+	return revision, true, nil
+}
+
 type autopilotDirectCandidate struct {
 	source string
 	post   jx.M
@@ -206,30 +253,11 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		}
 		post, source := candidate.post, candidate.source
 		postHash := repeatDigest(CandidatePostKey(post))
-		revision, err := autopilotInputRevision(ctx, a.DB.Pool, post)
+		revision, eligible, err := a.directCandidateRevision(ctx, u, job, source, post)
 		if err != nil {
 			return err
 		}
-		var saved, outdated bool
-		err = a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(
-			SELECT 1 FROM source_autopilot_direct_results r
-			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4
-			AND policy_version=$5 AND assessed_at >= $6 AND `+autopilotDirectRevisionSQL+`=$7),
-			EXISTS(SELECT 1 FROM public_posts p WHERE source_key=$3 AND post_key=$8
-			AND NOT (posta_autopilot_input_revision(p.data)=$7 AND `+publicEmbeddingSafeSQL+`))`,
-			job.Scope, job.TopicKey, source, postHash, TopicProfileVersion,
-			time.Now().Add(-autopilotDirectMaxAge).Unix(), revision, CandidatePostKey(post)).Scan(&saved, &outdated)
-		if err != nil {
-			return err
-		}
-		if saved || outdated {
-			continue
-		}
-		ready, err := a.autopilotFeedResultReady(ctx, job, source, post, revision)
-		if err != nil {
-			return err
-		}
-		if ready {
+		if !eligible {
 			continue
 		}
 		var assessed bool
@@ -260,7 +288,7 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 			// Incomplete model results remain eligible for retry.
 			continue
 		}
-		if _, ok := analyses[i]["advertising"].(bool); !ok || jx.Str(analyses[i], "model") == "" || analyses[i]["relevance"] == nil {
+		if _, ok := analyses[i]["advertising"].(bool); !ok || jx.Str(analyses[i], "model") == "" || !validModelPercent(analyses[i]["relevance"]) {
 			// Do not cache a transient schema or model failure as a rejection.
 			continue
 		}
