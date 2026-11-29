@@ -55,8 +55,8 @@ func (u *U) fetchCandidatePoster(item jx.M) []byte {
 		u.Log("-> Превью не скачалось, пропуск.")
 		return nil
 	}
-	if err := imgx.Validate(b); err != nil {
-		u.Log("-> Пропуск: %s", err)
+	if err := imgx.ValidateStatic(b); err != nil {
+		u.Log("-> Анимированное или неполное превью; оценка отложена: %s", err)
 		return nil
 	}
 	return b
