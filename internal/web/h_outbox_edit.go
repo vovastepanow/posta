@@ -81,13 +81,10 @@ func saveOutboxEdit(c *Ctx) (any, error) {
 	if err := json.Unmarshal([]byte(c.R.FormValue("media")), &raw); err != nil || len(raw) > config.TelegramMaxMedia {
 		return nil, fail(400, "Некорректный список медиа.")
 	}
-	var poll jx.M
-	if value := c.R.FormValue("poll"); value != "" {
-		poll = jx.Unmarshal([]byte(value))
-		if poll == nil {
-			return nil, fail(400, "Некорректный опрос.")
-		}
- 	}
+	poll, err := publishOptionalObject(c.R.FormValue("poll"), "Некорректный опрос.")
+	if err != nil {
+		return nil, err
+	}
 	text := posta.PostCaptionClean(c.R.FormValue("text"))
 	ch := c.U.Channel(jx.Str(post, "channel"))
 	if ch == nil {
@@ -100,9 +97,11 @@ func saveOutboxEdit(c *Ctx) (any, error) {
 		text,err=posta.PollContentText(ch.Platform,text,len(raw),poll)
 		if err!=nil{return nil,fail(422,err.Error())}
 	}
-	var rawExtras jx.M
-	if value:=c.R.FormValue("extras");value!=""{rawExtras=jx.Unmarshal([]byte(value));if rawExtras==nil{return nil,fail(400,"Некорректные дополнения поста.")}}
-	rawKinds:=[]string{};for _,m:=range raw{rawKinds=append(rawKinds,jx.Str(m,"kind"))}
+	rawExtras, err := publishOptionalObject(c.R.FormValue("extras"), "Некорректные дополнения поста.")
+	if err != nil {
+		return nil, err
+	}
+	rawKinds := publishMediaKinds(raw)
 	checkedExtras,err:=posta.PublishExtrasForChannel(ch,text,rawKinds,poll,rawExtras)
 	if err!=nil{return nil,fail(422,err.Error())}
 	if poll == nil && !posta.PostExtrasStandalone(checkedExtras) {
@@ -159,11 +158,7 @@ func saveOutboxEdit(c *Ctx) (any, error) {
 		return nil, fail(422, err.Error())
 	}
 	if ch.Platform != "telegram" && !posta.PostExtrasStandalone(checkedExtras) {
-		kinds := []string{}
-		for _, m := range raw {
-			kinds = append(kinds, jx.Str(m, "kind"))
-		}
-		if err := c.A.NetworkDeliveryPreflight(ch.Platform, posta.PollPreflightText(text,poll), kinds); err != nil {
+		if err := c.A.NetworkDeliveryPreflight(ch.Platform, posta.PollPreflightText(text,poll), rawKinds); err != nil {
 			return nil, err
 		}
 		if err := c.A.NetworkPreparedPreflight(ch.Platform, posta.PollPreflightText(text,poll), prepared); err != nil {

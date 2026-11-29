@@ -73,15 +73,14 @@ func publish(c *Ctx) (any, error) {
 	if d := u.PublishMediaDenied(rawItems); d != "" {
 		return nil, fail(422, d)
 	}
-	var items []posta.MediaItem
-	var kinds []string
+	items := make([]posta.MediaItem, 0, len(rawItems))
+	kinds := publishMediaKinds(rawItems)
 	for _, it := range rawItems {
 		up := ""
 		if v, has := it["upload"]; has && v != nil {
 			up = jx.ToStr(v)
 		}
 		items = append(items, posta.MediaItem{Kind: jx.Str(it, "kind"), Src: jx.Str(it, "src"), Name: jx.Str(it, "name"), Upload: up, CoverUpload:jx.ToStr(it["cover_upload"])})
-		kinds = append(kinds, jx.Str(it, "kind"))
 	}
 	at := jx.Int(fields, "scheduled_ts")
 	mode := jx.Str(fields, "mode")
@@ -94,16 +93,9 @@ func publish(c *Ctx) (any, error) {
 	if !contains([]string{"now", "native", "queue", "slot"}, mode) {
 		return nil, fail(400, "Неизвестный режим публикации.")
 	}
-	var poll jx.M
-	switch p := fields["poll"].(type) {
-	case string:
-		if p != "" {
-			if poll = jx.Unmarshal([]byte(p)); poll == nil {
-				return nil, fail(400, "Некорректный опрос.")
-			}
-		}
-	case map[string]any:
-		poll = p
+	poll, err := publishOptionalObject(fields["poll"], "Некорректный опрос.")
+	if err != nil {
+		return nil, err
 	}
 	var record jx.M
 	switch r := fields["record"].(type) {
@@ -138,10 +130,9 @@ func publish(c *Ctx) (any, error) {
 		poll,err=u.ChannelPollCheck(ch,poll);if err!=nil{return nil,fail(422,err.Error())}
 		text,err=posta.PollContentText(platform,text,len(items),poll);if err!=nil{return nil,fail(422,err.Error())}
 	}
-	var rawExtras jx.M
-	switch e:=fields["extras"].(type){
-	case string:if e!=""{rawExtras=jx.Unmarshal([]byte(e));if rawExtras==nil{return nil,fail(400,"Некорректные дополнения поста.")}}
-	case map[string]any:rawExtras=e
+	rawExtras, err := publishOptionalObject(fields["extras"], "Некорректные дополнения поста.")
+	if err != nil {
+		return nil, err
 	}
 	extras,err:=posta.PublishExtrasForChannel(ch,text,kinds,poll,rawExtras)
 	if err!=nil{return nil,fail(422,err.Error())}
