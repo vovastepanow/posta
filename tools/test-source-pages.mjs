@@ -14,3 +14,19 @@ await assert.rejects(collectSourcePages(async () => ({ next_after: '1' }), { max
 const controller = new AbortController();
 await assert.rejects(collectSourcePages(async () => { controller.abort(); return { sources: [] }; }, { signal: controller.signal }), { name: 'AbortError' });
 console.log('Source pagination checks passed.');
+
+import { autopilotSourceIdentity, autopilotExportSafeValue, autopilotExportSourcesForTopic } from '../js/source-autopilot-model.js';
+assert.equal(autopilotSourceIdentity('telegram:sample_channel').url, 'https://t.me/sample_channel');
+assert.equal(autopilotSourceIdentity('vk:invalid/name').url, '');
+assert.equal(autopilotSourceIdentity('rss:https://api.vc.ru/feed?subsitesids=123').display, 'Раздел vc.ru · #123');
+assert.equal(autopilotExportSafeValue('https://user:pass@example.com/feed?token=secret&x=1'), 'https://[redacted]@example.com/feed?token=[redacted]&x=1');
+const exported = await autopilotExportSourcesForTopic({topic:'SMM',mode:'auto'}, async ({state}) => ({
+    sources: state === 'candidate' ? [{source_id:'a',state:'candidate'}] :
+        state === 'active' ? [{source_id:'a',state:'active',review_evidence:{review_samples:[{text:'fixture'}]}},{source_id:'b',state:'active'}] : [],
+}));
+assert.equal(exported.count, 2);
+assert.equal(exported.counts.candidate, 0);
+assert.equal(exported.counts.active, 2);
+assert.equal(exported.with_post_evidence, 1);
+assert.equal(exported.without_post_evidence, 1);
+console.log('Autopilot source identity and export snapshot checks passed');
