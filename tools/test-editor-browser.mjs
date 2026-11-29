@@ -454,6 +454,32 @@ try{
         if (node.value !== 'Old style') throw Error('Style save retry not completed');
     });
     await stylePage.close();
+    const draftPage = await browser.newPage();
+    draftPage.on('pageerror', e => errors.push(e.message));
+    await draftPage.goto('http://127.0.0.1:' + server.address().port);
+    await draftPage.evaluate(async () => {
+        const {readFutureDraft,saveFutureDraft,clearFutureDraft} = await import('/js/future-draft.js');
+        const key = 'draft-read-test';
+        await saveFutureDraft(key,{text:'original',media:[]});
+        const open = indexedDB.open.bind(indexedDB);
+        let reads = 0;
+        indexedDB.open = (...args) => { reads++; return open(...args); };
+        const copies = await Promise.all(Array.from({length:20},()=>readFutureDraft(key)));
+        if (reads !== 1) throw Error('Concurrent draft reads were not coalesced: '+reads);
+        copies[0].text = 'changed';
+        if (copies[1].text !== 'original') throw Error('Draft reads shared mutable data');
+        const previous = readFutureDraft(key);
+        const write = saveFutureDraft(key,{text:'updated'});
+        const latest = readFutureDraft(key);
+        await Promise.all([previous,write,latest]);
+        if ((await latest).text !== 'updated') throw Error('Read returned stale draft after queued save');
+        try { await saveFutureDraft(undefined,{text:'bad key'}); throw Error('Invalid key accepted'); }
+        catch (error) { if (error.message === 'Invalid key accepted') throw error; }
+        if ((await readFutureDraft(key)).text !== 'updated') throw Error('Failed write poisoned subsequent reads');
+        await clearFutureDraft(key);
+        if (await readFutureDraft(key) !== undefined) throw Error('Cleared draft was returned');
+    });
+    await draftPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
