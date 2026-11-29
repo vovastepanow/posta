@@ -168,3 +168,30 @@ func TestCollectorSourcePolicyAppliesAcrossAllCandidatePaths(t *testing.T) {
 		}
 	}
 }
+
+
+func TestSourceOverridesForIntentPreservesIndependentRequests(t *testing.T) {
+	const primary = "C++"
+	const refined = "C++ ? без рекламы"
+	const source = "rss:https://example.org/feed"
+	settings := jx.M{"source_overrides_v2": jx.M{
+		autopilotTopicKey(primary): jx.M{source: "off"},
+		autopilotTopicKey(refined): jx.M{source: "on", "rss:other": "off"},
+	}}
+	for _, tc := range []struct {
+		topic, source string
+		excluded      bool
+	}{
+		{primary, source, true},
+		{refined, source, false},
+		{"C++ ? для новичков", source, true},
+		{"C#", source, false},
+		{"C", source, false},
+		{refined, "rss:other", true},
+		{primary, "rss:other", false},
+	} {
+		if got := sourceExcludedByOverride(sourceOverridesForIntent(settings, tc.topic), tc.source); got != tc.excluded {
+			t.Fatalf("topic=%q source=%q excluded=%t want=%t", tc.topic, tc.source, got, tc.excluded)
+		}
+	}
+}

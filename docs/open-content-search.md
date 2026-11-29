@@ -346,3 +346,7 @@ Open query planning treats lexical keywords as retrieval hints, not mandatory co
 Historical model rejections in the old source registry cannot suppress a different literal request. Open-mode registry lookups require an exact intent key; global availability/safety blocks and explicit owner overrides are retained. The optional imageboard thread cache also uses a versioned literal-intent key.
 
 Automatic catalog projections and personal source pins retain the full request, including refinements. Collector and leased delivery share the same literal manual-source membership check; exact exclusions win. Historical manual primary-subject selections remain compatible as candidate sources for refinements, not as evidence of editorial approval.
+
+Сгенерированные критерии поясняют, но не заменяют полный запрос. Поздний ответ модели не перезаписывает готовый профиль другого процесса: сохраняются только критерии актуальной записи каталога. Отрицательные слова из сгенерированных пояснений не вытесняют кандидатов из ограниченной очереди. Запреты источников в UI, поиске и транзакции доставки используют единое правило: историческая настройка основной темы служит совместимым значением по умолчанию, явный выбор полного запроса имеет приоритет.
+
+Регрессионные проверки включают полный текстовый запрос через HTTP-заглушку модели и PostgreSQL, разные оценки одного текста для C++ и C#, независимый кэш и доставку только подписчикам точного запроса. Подставной ответ модели проверяет интеграцию, но не измеряет качество реального классификатора.

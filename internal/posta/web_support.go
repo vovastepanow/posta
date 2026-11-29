@@ -144,7 +144,22 @@ func sourceExcludedByOverride(overrides jx.M, sourceID string) bool {
 }
 
 func (u *U) sourceOverridesForTopic(topic string) jx.M {
-	settings := u.Settings()
+	return sourceOverridesForIntent(u.Settings(), topic)
+}
+
+// Keep the primary selection as a compatibility default for refinements,
+// then apply explicit full-intent choices. Delivery under a database lock
+// must use exactly the same rule as collection and pool visibility.
+func sourceOverridesForIntent(settings jx.M, topic string) jx.M {
+	primary := collectorPolicyTopic(topic)
+	overrides := sourceOverridesForExactTopic(settings, primary)
+	if literalIntentKey(primary) != literalIntentKey(topic) {
+		overrides = jx.Merge(overrides, sourceOverridesForExactTopic(settings, topic))
+	}
+	return overrides
+}
+
+func sourceOverridesForExactTopic(settings jx.M, topic string) jx.M {
 	legacy := jx.Map(jx.Map(settings, "source_overrides"), TopicNorm(topic))
 	exact := jx.Map(jx.Map(settings, "source_overrides_v2"), autopilotTopicKey(topic))
 	combined := jx.M{}

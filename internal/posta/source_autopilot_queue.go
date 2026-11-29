@@ -205,16 +205,7 @@ func autopilotEffectTx(ctx context.Context, database *db.DB, fn func(pgx.Tx) err
 					return err
 				}
 				settings := jx.Unmarshal(settingsRaw)
-				legacy := jx.Map(jx.Map(settings, "source_overrides"), TopicNorm(job.Topic))
-				exact := jx.Map(jx.Map(settings, "source_overrides_v2"), job.TopicKey)
-				combined := jx.M{}
-				for key, value := range legacy {
-					combined[key] = value
-				}
-				for key, value := range exact {
-					combined[key] = value
-				}
-				if sourceExcludedByOverride(combined, guard.source) {
+				if sourceExcludedByOverride(sourceOverridesForIntent(settings, job.Topic), guard.source) {
 					return errAutopilotSourceOverride
 				}
 			}
