@@ -40,3 +40,16 @@ func TestAutopilotPostAuditDetailLimit(t *testing.T) {
 		t.Fatalf("bad bounded audit: %+v", evidence)
 	}
 }
+
+func TestAutopilotPostAuditDistinguishesAudioAndIncompleteMedia(t *testing.T) {
+	posts := []jx.M{
+		{"url":"https://example.org/1","text":"caption","audio_declared":true,"image":"https://example.org/cover.jpg"},
+		{"url":"https://example.org/2","text":"caption","attachment_inventory_incomplete":true},
+		{"url":"https://example.org/3","text":"plain text"},
+	}
+	_, trace := newAutopilotPostAudit(context.Background(), posts)
+	if len(trace.entries)!=3 || jx.Str(trace.entries[0],"kind")!="audio" ||
+		jx.Str(trace.entries[1],"kind")!="incomplete" || jx.Str(trace.entries[2],"kind")!="text" {
+		t.Fatalf("misleading audit media types: %v", trace.entries)
+	}
+}

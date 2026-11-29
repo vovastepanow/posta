@@ -219,6 +219,10 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			post = textArticle
 			entry["representation"] = "article_text_without_unverified_media"
 		}
+		if postHasStandaloneAudio(post) {
+			entry["outcome"] = "audio_requires_full_analysis"
+			continue
+		}
 		if u.openProfilesEnabled() && !postMediaInventoryComplete(post) {
 			entry["outcome"] = "complete_media_deferred"
 			continue
@@ -439,6 +443,9 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 		loaded = true
 	} else {
 		for hop := 0; hop <= 3; hop++ {
+			if !autopilotPublicPostURL(raw, true) {
+				break
+			}
 			res, err := u.FetchPublic(raw, FetchOpts{MaxBytes: publicClassificationVideoMaxBytes, Timeout: 90 * time.Second, Dest: path})
 			if err != nil {
 				return autopilotBudgetError(ctx)
@@ -447,7 +454,7 @@ func (a *App) assessAutopilotVideoPost(ctx context.Context, job *autopilotJob, s
 				raw = RSSAbsoluteURL(raw, res.Location)
 				continue
 			}
-			loaded = res.OK
+			loaded = res.OK && res.Status != http.StatusPartialContent
 			break
 		}
 	}

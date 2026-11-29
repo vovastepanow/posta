@@ -501,7 +501,7 @@ func autopilotPublicSourceReviewEvidence(raw []byte) jx.M {
 	}
 	if probe := jx.Map(original, "preliminary_post_probe"); len(probe) > 0 {
 		safe := jx.M{}
-		for _, key := range []string{"at", "fresh_sample", "media_excluded", "local_excluded", "submitted", "completed", "eligible"} {
+		for _, key := range []string{"at", "fresh_sample", "media_excluded", "local_excluded", "submitted", "completed", "eligible", "direct_saved"} {
 			if jx.Has(probe, key) {
 				safe[key] = jx.Int(probe, key)
 			}

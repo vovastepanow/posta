@@ -32,10 +32,17 @@ func newAutopilotPostAudit(ctx context.Context, posts []jx.M) (context.Context, 
 			continue
 		}
 		kind := "text"
-		if PostItemHasVideo(post) {
+		switch {
+		case postHasStandaloneAudio(post):
+			kind = "audio"
+		case !postMediaInventoryComplete(post):
+			kind = "incomplete"
+		case PostItemHasVideo(post):
 			kind = "video"
-		} else if ContentImageKey(post) != "" {
+		case ContentImageKey(post) != "":
 			kind = "image"
+		case PostItemHasMedia(post):
+			kind = "other_media"
 		}
 		entry := jx.M{"post_hash": hash, "kind": kind, "outcome": "not_attempted",
 			"normalized_text_runes": len([]rune(AnalysisText(post))), "published_at": jx.Int(post, "posted_at")}
