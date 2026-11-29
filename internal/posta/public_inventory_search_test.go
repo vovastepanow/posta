@@ -41,9 +41,9 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 	a.storePublicPosts(ctx, PlatformRSS, blocked, []jx.M{
 		{"url": "https://example.com/inventory/blocked", "text": "Продвижение социальных сетей"},
 	})
-	find := func(query string) []string {
+	findWith := func(sql string, args ...any) []string {
 		t.Helper()
-		rows, err := d.Pool.Query(ctx, publicInventorySearchSQL, query, []string{source}, 240)
+		rows, err := d.Pool.Query(ctx, sql, args...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,6 +61,10 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		return urls
+	}
+	find := func(query string) []string {
+		t.Helper()
+		return findWith(publicInventorySearchSQL, query, []string{source}, 240)
 	}
 	// The relevant post has no topic label at all. Inflection must not hide it.
 	if got := find("социальные сети"); len(got) != 1 || got[0] != matching {
@@ -93,5 +97,38 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 	}
 	if got := find("Древний Рим"); len(got) != 1 || got[0] != matching {
 		t.Fatalf("updated post missing: %v", got)
+	}
+
+	at := now()
+	cutoff := at - 86400
+	fresh := jx.M{"url": "https://example.com/inventory/fresh", "text": "судостроение", "posted_at": at - 3600}
+	stale := jx.M{"url": "https://example.com/inventory/stale", "text": "судостроение судостроение", "posted_at": cutoff - 1}
+	undated := jx.M{"url": "https://example.com/inventory/undated", "text": "судостроение"}
+	a.storePublicPosts(ctx, PlatformRSS, source, []jx.M{fresh, stale, undated})
+	if got := find("судостроение"); len(got) != 3 {
+		t.Fatalf("historical search lost records: %v", got)
+	}
+	got := findWith(publicInventoryFreshSearchSQL, "судостроение", []string{source}, 240, cutoff)
+	if len(got) != 2 {
+		t.Fatalf("freshness filter must retain fresh and undated records: %v", got)
+	}
+	for _, raw := range got {
+		if raw == jx.Str(stale, "url") {
+			t.Fatal("stale post consumed lexical search budget")
+		}
+	}
+
+	model := "inventory-window-test"
+	vector := make([]float32, 512)
+	vector[0] = 1
+	for _, p := range []jx.M{fresh, stale} {
+		tag, err := d.Pool.Exec(ctx, publicEmbeddingSaveSQL, source, CandidatePostKey(p), jx.Marshal(p), model, vector, at)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("save fixture vector: %v", err)
+		}
+	}
+	got = findWith(publicEmbeddingFreshExactSQL, model, []string{source}, vector, 1, cutoff)
+	if len(got) != 1 || got[0] != jx.Str(fresh, "url") {
+		t.Fatalf("stale vector consumed search budget: %v", got)
 	}
 }

@@ -262,10 +262,16 @@ func (u *U) publicQueryEmbedding(query string) (string, []float32) {
 const publicEmbeddingSearchBase = `SELECT p.platform,p.data
 FROM public_post_embeddings e JOIN public_posts p USING(source_key,post_key)
 WHERE e.model=$1 AND p.source_key=ANY($2::text[]) AND ` + publicEmbeddingSafeSQL
-const publicEmbeddingExactSQL = publicEmbeddingSearchBase + `
+const publicEmbeddingExactOrderSQL = `
 ORDER BY posta_public_embedding_dot(e.embedding,$3::real[]) DESC,p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
-const publicEmbeddingVectorSQL = publicEmbeddingSearchBase + `
+const publicEmbeddingVectorOrderSQL = `
 ORDER BY e.embedding::vector(512) <=> $3::real[]::vector(512) LIMIT $4`
+
+const publicEmbeddingExactSQL = publicEmbeddingSearchBase + publicEmbeddingExactOrderSQL
+const publicEmbeddingVectorSQL = publicEmbeddingSearchBase + publicEmbeddingVectorOrderSQL
+const publicEmbeddingFreshBaseSQL = publicEmbeddingSearchBase + ` AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($5::bigint-1)`
+const publicEmbeddingFreshExactSQL = publicEmbeddingFreshBaseSQL + publicEmbeddingExactOrderSQL
+const publicEmbeddingFreshVectorSQL = publicEmbeddingFreshBaseSQL + publicEmbeddingVectorOrderSQL
 
 // Separate exact ranking keeps the unapproved-source window bounded and
 // checks proof, age, exclusion and the actual post revision at query time.
@@ -324,22 +330,22 @@ func (u *U) searchPublicEmbeddingVector(model string, vector []float32, allowed 
 	// The optional visual space is still sparse. Exact retrieval prevents
 	// its nearest neighbors from being lost in a mixed-model HNSW graph.
 	if indexed && !isLocalVisualModel(model) {
-		candidates := u.readPublicVectorCandidates(ctx, publicEmbeddingVectorSQL, model, allowed, vector, limit)
+		candidates := u.readPublicVectorCandidates(ctx, publicEmbeddingFreshVectorSQL, model, allowed, vector, limit)
 		if len(candidates) >= limit || ctx.Err() != nil {
 			return candidates
 		}
 		// Approximate indexes apply source/model filters after candidate
 		// retrieval. Recover sparse filtered matches with an exact query.
-		if exact := u.readPublicVectorCandidates(ctx, publicEmbeddingExactSQL, model, allowed, vector, limit); len(exact) > len(candidates) {
+		if exact := u.readPublicVectorCandidates(ctx, publicEmbeddingFreshExactSQL, model, allowed, vector, limit); len(exact) > len(candidates) {
 			return exact
 		}
 		return candidates
 	}
-	return u.readPublicVectorCandidates(ctx, publicEmbeddingExactSQL, model, allowed, vector, limit)
+	return u.readPublicVectorCandidates(ctx, publicEmbeddingFreshExactSQL, model, allowed, vector, limit)
 }
 
 func (u *U) readPublicVectorCandidates(ctx context.Context, sql, model string, allowed []string, vector []float32, limit int) []publicInventoryCandidate {
-	rows, err := u.DB.Pool.Query(ctx, sql, model, allowed, vector, limit)
+	rows, err := u.DB.Pool.Query(ctx, sql, model, allowed, vector, limit, u.publicInventoryCutoff())
 	if err != nil {
 		return nil
 	}

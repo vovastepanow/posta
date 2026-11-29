@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"posta/internal/config"
 	"posta/internal/jx"
 )
 
@@ -132,7 +133,7 @@ func publicInventoryTerms(query string, variants []string) []string {
 }
 
 func (u *U) searchPublicLexical(ctx context.Context, query string, allowed []string) []publicInventoryCandidate {
-	rows, err := u.DB.Pool.Query(ctx, publicInventorySearchSQL, query, allowed, 240)
+	rows, err := u.DB.Pool.Query(ctx, publicInventoryFreshSearchSQL, query, allowed, 240, u.publicInventoryCutoff())
 	var lexical []publicInventoryCandidate
 	if err == nil {
 		for rows.Next() {
@@ -156,7 +157,9 @@ func (u *U) searchPublicLexical(ctx context.Context, query string, allowed []str
 	return lexical
 }
 
-const publicInventorySearchSQL = `WITH q AS (
+// Filter known expired dates before LIMIT. Unknown dates remain eligible,
+// matching IsPostOutdated, and malformed historic JSON cannot abort a search.
+const publicInventoryDateSQL = `(CASE WHEN coalesce(p.data->>'posted_at','') ~ '^[0-9]{1,18}`WITH q AS (
 	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
 		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
 		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
@@ -165,10 +168,122 @@ SELECT p.platform,p.data
 FROM public_posts p CROSS JOIN q
 WHERE p.source_key = ANY($2::text[])
 	AND posta_public_search_vector(p.data) @@ q.terms
-	AND ` + publicEmbeddingSafeSQL + `
+	AND ` + publicEmbeddingSafeSQL
+const publicInventorySearchOrderSQL = `
 ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
 	p.last_seen DESC,p.source_key,p.post_key
 LIMIT $3`
+const publicInventorySearchSQL = publicInventorySearchBaseSQL + publicInventorySearchOrderSQL
+const publicInventoryFreshSearchSQL = publicInventorySearchBaseSQL + ` AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($4::bigint-1)` + publicInventorySearchOrderSQL
+
+// A verified direct result is permission to discover this exact public post,
+// not permission to search the entire source. An edit, expiration, or a
+// public exclusion removes that proof immediately.
+const publicDirectInventoryProofSQL = `NOT (p.source_key=ANY($5::text[]))
+	AND ` + publicEmbeddingSafeSQL + `
+	AND EXISTS (SELECT 1 FROM source_autopilot_direct_results r
+		WHERE r.scope='public' AND r.source_id=p.source_key
+		AND r.post_hash=encode(sha256(convert_to(p.post_key,'UTF8')),'hex')
+		AND r.policy_version=$2 AND r.published_at >= $3 AND r.assessed_at >= $3
+		AND posta_autopilot_input_revision(p.data)=` + autopilotDirectRevisionSQL + `
+		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
+			WHERE o.scope='public' AND o.owner_id='' AND o.topic_key=r.topic_key
+			AND o.source_id=r.source_id AND o.decision='excluded'))`
+
+const publicDirectInventorySearchSQL = `WITH q AS (
+	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
+)
+SELECT p.source_key,p.platform,p.data
+FROM public_posts p CROSS JOIN q
+WHERE posta_public_search_vector(p.data) @@ q.terms
+	AND ` + publicDirectInventoryProofSQL + `
+ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
+	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
+
+const publicDirectMediaSearchSQL = `WITH q AS (
+	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
+)
+SELECT p.source_key,p.platform,p.data
+FROM public_post_media_observations m JOIN public_posts p USING(source_key,post_key) CROSS JOIN q
+WHERE posta_public_media_vector(m.description) @@ q.terms
+	AND ` + publicDirectInventoryProofSQL + `
+ORDER BY ts_rank_cd(posta_public_media_vector(m.description),q.terms) DESC,
+	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
+
+func (u *U) directInventoryBlockedSources() []string {
+	blocked := []string{}
+	catalog := u.Catalog()
+	for _, kind := range CatalogKinds {
+		for _, entry := range *catalog.List(kind.Kind) {
+			if IsSourceFrozen(entry, 0) || sourceReviewSensitive(entry) || jx.Str(entry, "query") != "" {
+				blocked = append(blocked, SourceIDFor(kind.Platform, strings.TrimLeft(strings.TrimSpace(jx.Str(entry, "id")), "@")))
+			}
+		}
+	}
+	return blocked
+}
+
+func (u *U) searchDirectPublicLexical(ctx context.Context, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+	return u.searchDirectPublicIndex(ctx, publicDirectInventorySearchSQL, query, blocked, allowed)
+}
+
+func (u *U) searchDirectPublicMedia(ctx context.Context, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+	return u.searchDirectPublicIndex(ctx, publicDirectMediaSearchSQL, query, blocked, allowed)
+}
+
+func (u *U) searchDirectPublicIndex(ctx context.Context, sql, query string, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+	rows, err := u.DB.Pool.Query(ctx, sql, query, TopicProfileVersion,
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, blocked)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []publicInventoryCandidate
+	for rows.Next() {
+		var source, platform string
+		var raw []byte
+		if err := rows.Scan(&source, &platform, &raw); err != nil {
+			return nil
+		}
+		if allowed(source) && u.UASourceBlocked(source, nil) == "" {
+			if post := jx.Unmarshal(raw); post != nil {
+				out = append(out, publicInventoryCandidate{platform, post})
+			}
+		}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return out
+}
+
+ THEN (p.data->>'posted_at')::bigint ELSE 0 END)`
+
+func (u *U) publicInventoryCutoff() int64 {
+	return now() - int64(u.TInt("content_max_age"))*config.DaySeconds
+}
+
+// Unwindowed SQL is also used by the frozen historical audit.
+const publicInventorySearchBaseSQL = `WITH q AS (
+	SELECT plainto_tsquery('pg_catalog.simple'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.russian'::regconfig,$1)
+		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
+)
+SELECT p.platform,p.data
+FROM public_posts p CROSS JOIN q
+WHERE p.source_key = ANY($2::text[])
+	AND posta_public_search_vector(p.data) @@ q.terms
+	AND ` + publicEmbeddingSafeSQL
+const publicInventorySearchOrderSQL = `
+ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
+	p.last_seen DESC,p.source_key,p.post_key
+LIMIT $3`
+const publicInventorySearchSQL = publicInventorySearchBaseSQL + publicInventorySearchOrderSQL
+const publicInventoryFreshSearchSQL = publicInventorySearchBaseSQL + ` AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($4::bigint-1)` + publicInventorySearchOrderSQL
 
 // A verified direct result is permission to discover this exact public post,
 // not permission to search the entire source. An edit, expiration, or a
