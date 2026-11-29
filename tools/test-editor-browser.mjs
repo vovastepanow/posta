@@ -182,7 +182,8 @@ try{
             ]},
             account_info:{user_id:'test-home',auth:{login:'Test'}},
             topic_sources:{counts:{Telegram:3,RSS:2}},
-            studio_live:{items:[],pool:3,running:false},
+            studio_live:{items:[{item_key:'recent',key:'recent',text:'Краткая карточка',source:'Telegram | Example'}],pool:3,running:false},
+            get_current_item:{item_key:'recent',text:'Полная публикация из пула',text_post:true},
             billing_info:{plan:{title:'Тест'}},
         };
         return route.fulfill({json:fixtures[url.searchParams.get('action')]||{}});
@@ -222,6 +223,11 @@ try{
     await homePage.locator('#grid .tile b').click();
     await homePage.locator('.pv').waitFor({state:'visible'});
     assert.ok((await homePage.locator('.pv-body').textContent()).includes('Почему отобран: Соответствует теме'));
+    await homePage.keyboard.press('Escape');
+    await homePage.locator('.pv').waitFor({state:'hidden'});
+    await homePage.locator('#feed li').filter({hasText:'Краткая карточка'}).click();
+    await homePage.locator('.pv').waitFor({state:'visible'});
+    assert.ok((await homePage.locator('.pv-body').textContent()).includes('Полная публикация из пула'));
     await homePage.keyboard.press('Escape');
     await homePage.locator('.pv').waitFor({state:'hidden'});
     await homePage.close();

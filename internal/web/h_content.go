@@ -452,7 +452,7 @@ func studioLive(c *Ctx) (any, error) {
 				vid = jx.Str(it, "video")
 			}
 		}
-		items = append(items, jx.M{"key": posta.ContentImageKey(it), "display_image": img, "display_video": vid, "text": jx.Str(it, "text"),
+		items = append(items, jx.M{"key": posta.ContentItemKey(it), "item_key": posta.ContentItemKey(it), "display_image": img, "display_video": vid, "text": jx.Str(it, "text"),
 			"description": jx.Str(it, "description"), "why_relevant": jx.Str(it, "why_relevant"), "source": jx.Str(it, "source"),
 			"source_key": jx.Str(it, "source_key"), "source_url": jx.Str(it, "source_url"), "topic": jx.Str(it, "topic"), "board": jx.Str(it, "board"),
 			"posted_at": jx.Int(it, "posted_at"), "timestamp": jx.Int(it, "timestamp"), "relevance": jx.Int(it, "relevance")})

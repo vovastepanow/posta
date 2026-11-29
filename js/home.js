@@ -154,7 +154,24 @@ const live = { timer: 0, controller: null, gen: 0, feedSignature: null };
 
 // строка «Только что отобрано» в правой панели: миниатюра, первая строка текста, источник · балл
 function feedItem(i) {
-    const open = e => { if (e.type === 'click' && e.target.closest('img')) return; e.stopPropagation(); openPreview(i); };
+    let loading = false;
+    const open = async e => {
+        e.stopPropagation();
+        if (loading) return;
+        const key = i.item_key || i.key;
+        if (!key) return log('Запись недоступна. Обновите подборку.');
+        loading = true;
+        try {
+            // The live feed is deliberately a compact preview. Never pass it
+            // to publishing: it omits album members and completeness flags.
+            const item = await api('get_current_item', { params: { item_key: key } });
+            if (item.status === 'empty' || item.status === 'loading' || item.item_key !== key)
+                throw new Error('Запись больше не доступна. Обновите подборку.');
+            openPreview(item);
+        } catch (error) {
+            log('Не удалось открыть публикацию: ' + error.message);
+        } finally { loading = false; }
+    };
     return el('li', { tabIndex: 0, title: firstLine(i), onclick: open, onkeydown: e => { if (e.key === 'Enter') open(); } },
         el('span', { className: 'th' }, i.display_image ? el('img', { src: i.display_image, alt: '', loading: 'lazy' }) : null),
         el('span', {}, el('span', { className: 'fline', textContent: firstLine(i) }),
