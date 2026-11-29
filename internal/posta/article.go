@@ -7,7 +7,7 @@ import (
 	"io"
 	"net/url"
 	"regexp"
-	"strconv"
+	"sort"
 	"strings"
 	"time"
 
@@ -31,12 +31,29 @@ const (
 var articleStripTags = map[string]bool{"script": true, "style": true, "noscript": true, "nav": true, "header": true, "footer": true, "aside": true,
 	"form": true, "figure": true, "figcaption": true, "iframe": true, "button": true, "svg": true}
 
-func articleMeta(page, property string) string {
+// The frequently used metadata properties have a bounded, immutable regexp cache.
+func articleMetaPatterns(property string) [2]*regexp.Regexp {
 	q := regexp.QuoteMeta(property)
-	for _, re := range []*regexp.Regexp{
+	return [2]*regexp.Regexp{
 		regexp.MustCompile(`(?i)<meta[^>]+(?:property|name)=["']` + q + `["'][^>]*content=["']([^"']*)["']`),
 		regexp.MustCompile(`(?i)<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']` + q + `["']`),
-	} {
+	}
+}
+
+var articleMetaCache = func() map[string][2]*regexp.Regexp {
+	cache := make(map[string][2]*regexp.Regexp)
+	for _, property := range []string{"og:image", "twitter:image", "article:published_time", "og:description", "description", "og:title", "title"} {
+		cache[property] = articleMetaPatterns(property)
+	}
+	return cache
+}()
+
+func articleMeta(page, property string) string {
+	patterns, ok := articleMetaCache[property]
+	if !ok {
+		patterns = articleMetaPatterns(property)
+	}
+	for _, re := range patterns {
 		if m := re.FindStringSubmatch(page); m != nil {
 			return strings.TrimSpace(html.UnescapeString(m[1]))
 		}
@@ -72,6 +89,7 @@ func articlePublished(page string) int64 {
 }
 
 var blockClassRe = regexp.MustCompile(`(?i)(text|content|body|article|paragraph)`)
+var articleSpaceRe = regexp.MustCompile(`[ \t\r\f\v]+`)
 
 // articleSemanticText preserves short paragraphs, headings and lists inside an article.
 func articleSemanticText(page string) string {
@@ -213,7 +231,7 @@ func articleMainText(page string) string {
 				if !o.keep || o.hasChild {
 					continue
 				}
-				t := strings.TrimSpace(regexp.MustCompile(`[ \t\r\f\v]+`).ReplaceAllString(o.text.String(), " "))
+				t := strings.TrimSpace(articleSpaceRe.ReplaceAllString(o.text.String(), " "))
 				if runeLen(t) < 40 {
 					continue
 				}
@@ -351,9 +369,9 @@ type articleData struct {
 func articleParse(page string) articleData {
 	_, body, ldImage := articleJSONLD(page)
 	body = articleCleanPromotions(body)
-	text := articleCleanPromotions(articleMainText(page))
-	if semantic := articleCleanPromotions(articleSemanticText(page)); semantic != "" {
-		text = semantic
+	text := articleCleanPromotions(articleSemanticText(page))
+	if text == "" {
+		text = articleCleanPromotions(articleMainText(page))
 	}
 	if runeLen(body) > runeLen(text) {
 		text = body
@@ -398,9 +416,11 @@ func articleBodyText(blocks []jx.M) string {
 	return strings.TrimSpace(strings.Join(parts, "\n\n"))
 }
 
+var articleParagraphRe = regexp.MustCompile(`\n{2,}`)
+
 func articlePlainBlocks(text string) []jx.M {
 	out := []jx.M{}
-	for _, p := range regexp.MustCompile(`\n{2,}`).Split(text, -1) {
+	for _, p := range articleParagraphRe.Split(text, -1) {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, jx.M{"type": "p", "text": p, "links": []any{}})
 		}
@@ -840,18 +860,16 @@ func NewsSimilar(x, y []string) bool {
 	if len(a) == 0 || len(b) == 0 {
 		return false
 	}
+	if len(a) > len(b) {
+		a, b = b, a
+	}
 	common := 0
-	union := map[string]bool{}
 	for k := range a {
-		union[k] = true
 		if b[k] {
 			common++
 		}
 	}
-	for k := range b {
-		union[k] = true
-	}
-	return float64(common)/float64(len(union)) >= newsDuplicateShare
+	return float64(common)/float64(len(a)+len(b)-common) >= newsDuplicateShare
 }
 
 func newsNeedsArticle(p jx.M) bool {
@@ -1037,11 +1055,8 @@ func (a *App) NewsSitesSeed() (jx.M, error) {
 }
 
 func sortByPostedDesc(posts []jx.M) {
-	for i := 1; i < len(posts); i++ {
-		for j := i; j > 0 && jx.Int(posts[j], "posted_at") > jx.Int(posts[j-1], "posted_at"); j-- {
-			posts[j], posts[j-1] = posts[j-1], posts[j]
-		}
-	}
+	sort.SliceStable(posts, func(i, j int) bool {
+		return jx.Int(posts[i], "posted_at") > jx.Int(posts[j], "posted_at")
+	})
 }
 
-var _ = strconv.Itoa
