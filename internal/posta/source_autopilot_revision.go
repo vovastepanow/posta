@@ -55,10 +55,14 @@ func (a *App) autopilotCachedPostEvidence(ctx context.Context, job *autopilotJob
 	return err == nil, eligible, err
 }
 
+// Compatibility for older writers and fixture inserts that omit the new
+// column. New direct assessments always bind the original explicitly.
+const autopilotDirectRevisionSQL = `COALESCE(NULLIF(r.input_revision,''),posta_autopilot_input_revision(r.post))`
+
 const autopilotCurrentDirectRevisionSQL = `EXISTS (
 	SELECT 1 FROM public_posts p WHERE p.source_key=r.source_id
 	AND posta_public_post_hash(p.post_key)=r.post_hash
-	AND posta_autopilot_input_revision(p.data)=posta_autopilot_input_revision(r.post)
+	AND posta_autopilot_input_revision(p.data)=` + autopilotDirectRevisionSQL + `
 	AND ` + publicEmbeddingSafeSQL + `)`
 
 func autopilotDeliveryRevisionCurrent(ctx context.Context, tx pgx.Tx, job *autopilotJob, guard autopilotDeliveryGuard) error {
@@ -69,7 +73,12 @@ func autopilotDeliveryRevisionCurrent(ctx context.Context, tx pgx.Tx, job *autop
 	var revision string
 	var err error
 	if guard.direct {
-		revision, err = autopilotInputRevision(ctx, tx, guard.post)
+		err = tx.QueryRow(ctx, `SELECT `+autopilotDirectRevisionSQL+` FROM source_autopilot_direct_results r
+			WHERE r.scope=$1 AND r.topic_key=$2 AND r.source_id=$3 AND r.post_hash=$4
+			AND r.policy_version=$5 AND r.published_at >= $6 AND r.assessed_at >= $6
+			AND r.post=$7::jsonb AND r.analysis=$8::jsonb FOR SHARE`,
+			job.Scope, job.TopicKey, guard.source, repeatDigest(key), TopicProfileVersion,
+			time.Now().Add(-autopilotDirectMaxAge).Unix(), jx.Marshal(guard.post), jx.Marshal(guard.analysis)).Scan(&revision)
 	} else {
 		err = tx.QueryRow(ctx, `SELECT input_revision FROM source_autopilot_content_results
 			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4

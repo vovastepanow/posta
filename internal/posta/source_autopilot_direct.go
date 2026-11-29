@@ -85,17 +85,17 @@ func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJo
 		}
 		// No source promotion: this is a single independently accepted item.
 		tag, err := tx.Exec(ctx, `INSERT INTO source_autopilot_direct_results
-			(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version,input_revision)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
 			ON CONFLICT(scope,topic_key,source_id,post_hash) DO UPDATE SET
 			post=EXCLUDED.post,analysis=EXCLUDED.analysis,published_at=EXCLUDED.published_at,
-			assessed_at=EXCLUDED.assessed_at,policy_version=EXCLUDED.policy_version
+			assessed_at=EXCLUDED.assessed_at,policy_version=EXCLUDED.policy_version,input_revision=EXCLUDED.input_revision
 			WHERE source_autopilot_direct_results.policy_version<>EXCLUDED.policy_version
 			   OR source_autopilot_direct_results.assessed_at < EXCLUDED.assessed_at - 172800
-			   OR posta_autopilot_input_revision(source_autopilot_direct_results.post)<>posta_autopilot_input_revision(EXCLUDED.post)
+			   OR COALESCE(NULLIF(source_autopilot_direct_results.input_revision,''),posta_autopilot_input_revision(source_autopilot_direct_results.post))<>EXCLUDED.input_revision
 			   OR EXCLUDED.analysis @> '{"direct_image_assessed":true}'`,
 			job.Scope, job.TopicKey, source, repeatDigest(CandidatePostKey(post)), jx.Marshal(post),
-			jx.Marshal(analysis), jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion)
+			jx.Marshal(analysis), jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion, revision)
 		saved = err == nil && tag.RowsAffected() == 1
 		return err
 	})
@@ -200,9 +200,9 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		}
 		var saved, outdated bool
 		err = a.DB.Pool.QueryRow(ctx, `SELECT EXISTS(
-			SELECT 1 FROM source_autopilot_direct_results
+			SELECT 1 FROM source_autopilot_direct_results r
 			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4
-			AND policy_version=$5 AND assessed_at >= $6 AND posta_autopilot_input_revision(post)=$7),
+			AND policy_version=$5 AND assessed_at >= $6 AND `+autopilotDirectRevisionSQL+`=$7),
 			EXISTS(SELECT 1 FROM public_posts p WHERE source_key=$3 AND post_key=$8
 			AND NOT (posta_autopilot_input_revision(p.data)=$7 AND `+publicEmbeddingSafeSQL+`))`,
 			job.Scope, job.TopicKey, source, postHash, TopicProfileVersion,

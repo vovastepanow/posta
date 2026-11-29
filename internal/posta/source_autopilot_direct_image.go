@@ -172,9 +172,9 @@ func (a *App) autopilotAssessDirectImagesWith(ctx context.Context,job *autopilot
 		if err!=nil {return err}
 		if ready {continue}
 		var oldPost,oldAnalysis []byte
-		err=a.DB.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results
+		err=a.DB.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results r
 			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
-			AND assessed_at >= $6 AND posta_autopilot_input_revision(post)=$7`,job.Scope,job.TopicKey,source,hash,TopicProfileVersion,time.Now().Add(-autopilotDirectMaxAge).Unix(),revision).Scan(&oldPost,&oldAnalysis)
+			AND assessed_at >= $6 AND `+autopilotDirectRevisionSQL+`=$7`,job.Scope,job.TopicKey,source,hash,TopicProfileVersion,time.Now().Add(-autopilotDirectMaxAge).Unix(),revision).Scan(&oldPost,&oldAnalysis)
 		if err!=nil && !errors.Is(err,pgx.ErrNoRows){return err}
 		if err==nil {
 			p,v:=jx.Unmarshal(oldPost),jx.Unmarshal(oldAnalysis)

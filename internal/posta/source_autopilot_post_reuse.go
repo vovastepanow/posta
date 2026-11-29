@@ -63,7 +63,7 @@ func (a *App) reuseDirectFeedAssessment(ctx context.Context, job *autopilotJob, 
 			AND r.policy_version=$5 AND r.published_at >= $6 AND r.assessed_at >= $6
 			AND r.assessed_at >= `+autopilotFullRecheckEpochSQL+`
 			AND s.state IN ('probation','active')
-			AND posta_autopilot_input_revision(r.post)=$7
+			AND `+autopilotDirectRevisionSQL+`=$7
 			AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
 				WHERE o.scope=$1 AND o.topic_key=$2 AND o.source_id=$3 AND o.owner_id='' AND o.decision='excluded')
 			AND NOT EXISTS (SELECT 1 FROM source_autopilot_post_evidence e
