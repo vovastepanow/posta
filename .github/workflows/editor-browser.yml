@@ -1,13 +1,6 @@
 name: Editor browser
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'js/**'
-      - 'css/**'
-      - 'index.html'
-      - 'tools/test-editor-browser.mjs'
-      - '.github/workflows/editor-browser.yml'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

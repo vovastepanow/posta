@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 jobs:
+  browser:
+    uses: ./.github/workflows/editor-browser.yml
+
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -60,6 +63,7 @@ jobs:
       - name: Check autopilot interface JavaScript
         run: |
           for file in js/*.js; do node --check "$file"; done
+          for file in tools/test-*.mjs; do node --check "$file"; done
       - name: Verify post adapters
         run: |
           test_dir=$(mktemp -d)
