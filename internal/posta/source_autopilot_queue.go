@@ -118,8 +118,7 @@ func autopilotEffectTx(ctx context.Context, database *db.DB, fn func(pgx.Tx) err
 					return errAutopilotLeaseLost
 				}
 				if guard.direct {
-					if !autopilotPostMatchesSource(guard.source, guard.post) ||
-						PostItemHasMedia(guard.post) {
+					if !autopilotDirectPostProof(guard.source, guard.post, guard.analysis, time.Now().Unix()) {
 						return errAutopilotSourceOverride
 					}
 					var verified bool

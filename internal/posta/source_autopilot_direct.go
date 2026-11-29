@@ -23,9 +23,10 @@ func autopilotDirectSeenKey(topicKey, source, postHash string, revision ...strin
 func autopilotDirectPostEligible(u *U, source, topic string, post, analysis jx.M, at int64) bool {
 	if u == nil || u.LLM == nil || post == nil || analysis == nil ||
 		!autopilotPostMatchesSource(source, post) ||
-		len(autopilotSafePostHints(source, []jx.M{post}, at)) != 1 ||
+		!autopilotDirectPostProof(source, post, analysis, at) ||
 		jx.Bool(analysis, "tags_classification_pending") ||
-		jx.Str(analysis, "model") == "" {
+		jx.Str(analysis, "model") == "" || u.analysisPrivate(topic, post) ||
+		len(contentSafetyLabels(analysis["tags"])) > 0 {
 		return false
 	}
 	if _, ok := analysis["advertising"].(bool); !ok {
@@ -34,32 +35,56 @@ func autopilotDirectPostEligible(u *U, source, topic string, post, analysis jx.M
 	return u.contentAdmissionReason(analysis, post, topic, AnalysisText(post)) == ""
 }
 
-func (a *App) saveAutopilotDirectResult(ctx context.Context, job *autopilotJob, source string, post, analysis jx.M) error {
-	if job == nil || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind {
-		return nil
+func (a *App) saveAutopilotDirectResult(ctx context.Context, job *autopilotJob, source string, post, analysis jx.M) (bool, error) {
+	if job == nil || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || PostItemHasMedia(post) {
+		return false, nil
 	}
 	u := a.User(ctx, "", nil)
 	if !autopilotDirectPostEligible(u, source, job.Topic, post, analysis, time.Now().Unix()) {
-		return nil
+		return false, nil
 	}
-	return withAutopilotLease(ctx, a.DB, job, func(tx pgx.Tx) error {
+	return a.persistAutopilotDirectResult(ctx, job, source, post, post, analysis, nil)
+}
+
+// Preserve the raw public observation separately from the verified display
+// snapshot. Only the leased worker can attach newly analyzed public bytes.
+func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJob, source string, input, post, analysis jx.M, writeMedia func() error) (bool, error) {
+	saved := false
+	err := withAutopilotLease(ctx, a.DB, job, func(tx pgx.Tx) error {
 		if err := ensureAutopilotShadowDemand(ctx, tx, job); err != nil {
 			return err
 		}
-		if err := storeAssessedPublicPost(ctx, tx, source, post); err != nil {
+		if err := lockAutopilotSource(ctx, tx, job.Scope, job.TopicKey, source); err != nil {
 			return err
 		}
-		revision, err := autopilotInputRevision(ctx, tx, post)
+		var excluded bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_overrides
+			WHERE scope='public' AND topic_key=$1 AND source_id=$2 AND owner_id='' AND decision='excluded')`,
+			job.TopicKey, source).Scan(&excluded); err != nil || excluded {
+			return err
+		}
+		if err := storeAssessedPublicPost(ctx, tx, source, input); err != nil {
+			return err
+		}
+		revision, err := autopilotInputRevision(ctx, tx, input)
 		if err != nil {
 			return err
 		}
-		current, err := autopilotPublicRevisionCurrent(ctx, tx, source, CandidatePostKey(post), revision, true)
+		verifiedRevision, err := autopilotInputRevision(ctx, tx, post)
+		if err != nil || verifiedRevision != revision || CandidatePostKey(input) != CandidatePostKey(post) {
+			return err
+		}
+		current, err := autopilotPublicRevisionCurrent(ctx, tx, source, CandidatePostKey(input), revision, true)
 		if err != nil || !current {
 			return err
 		}
-		// No source promotion: this is a single accepted text item, not
-		// evidence that other content from the author may be delivered.
-		_, err = tx.Exec(ctx, `INSERT INTO source_autopilot_direct_results
+		if writeMedia != nil {
+			if err := writeMedia(); err != nil {
+				return err
+			}
+		}
+		// No source promotion: this is a single independently accepted item.
+		tag, err := tx.Exec(ctx, `INSERT INTO source_autopilot_direct_results
 			(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version)
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
 			ON CONFLICT(scope,topic_key,source_id,post_hash) DO UPDATE SET
@@ -67,11 +92,14 @@ func (a *App) saveAutopilotDirectResult(ctx context.Context, job *autopilotJob, 
 			assessed_at=EXCLUDED.assessed_at,policy_version=EXCLUDED.policy_version
 			WHERE source_autopilot_direct_results.policy_version<>EXCLUDED.policy_version
 			   OR source_autopilot_direct_results.assessed_at < EXCLUDED.assessed_at - 172800
-			   OR posta_autopilot_input_revision(source_autopilot_direct_results.post)<>posta_autopilot_input_revision(EXCLUDED.post)`,
+			   OR posta_autopilot_input_revision(source_autopilot_direct_results.post)<>posta_autopilot_input_revision(EXCLUDED.post)
+			   OR EXCLUDED.analysis @> '{"direct_image_assessed":true}'`,
 			job.Scope, job.TopicKey, source, repeatDigest(CandidatePostKey(post)), jx.Marshal(post),
 			jx.Marshal(analysis), jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion)
+		saved = err == nil && tag.RowsAffected() == 1
 		return err
 	})
+	return saved && err == nil, err
 }
 
 type autopilotDirectCandidate struct {
@@ -219,8 +247,14 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		}
 		eligible := autopilotDirectPostEligible(u, sources[i], job.Topic, post, analyses[i], time.Now().Unix())
 		if eligible {
-			if err := a.saveAutopilotDirectResult(ctx, job, sources[i], post, analyses[i]); err != nil {
+			saved, err := a.saveAutopilotDirectResult(ctx, job, sources[i], post, analyses[i])
+			if err != nil {
 				return err
+			}
+			if !saved {
+				// A changed revision, exclusion or concurrent save is not
+				// proof that this assessment was accepted or rejected.
+				continue
 			}
 			accepted++
 		} else {
