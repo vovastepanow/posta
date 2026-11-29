@@ -411,11 +411,8 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 				rec["phash"], rec["image"], rec["images"], rec["captions"] = "", "", []any{}, []any{text}
 			} else if album, _ := completePostAlbum(post); len(album) > 1 {
 				rec = autopilotLocalAlbumRecord(rec, album)
-			} else if isVideo {
-				// Do not fall back to a mutable remote URL if the cache disappears.
-				rec["video"] = jx.Str(post, "video_local")
 			} else {
-				rec["image"] = jx.Str(post, "image_local")
+				rec = autopilotLocalSingleRecord(rec, isVideo)
 			}
 			if !u.PoolItemInTopic(rec, s.topic, s.topic, u.AdultAllowed()) {
 				count("personal_topic_or_safety_filter", 1)

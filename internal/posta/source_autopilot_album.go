@@ -97,6 +97,29 @@ func autopilotLocalAlbumRecord(rec jx.M, album []jx.M) jx.M {
 	return out
 }
 
+// Single-file delivery must update every redundant media field together.
+// Otherwise the old remote image in images becomes a phantom second
+// attachment after the primary image is replaced with the immutable cache.
+func autopilotLocalSingleRecord(rec jx.M, video bool) jx.M {
+	out := jx.Copy(rec)
+	if video {
+		out["video"] = jx.Str(out, "video_local")
+		if local := jx.Str(out, "image_local"); local != "" {
+			out["image"] = local
+		}
+	} else {
+		out["image"] = jx.Str(out, "image_local")
+	}
+	images := []string{}
+	if image := ContentImageKey(out); image != "" {
+		images = append(images, image)
+	}
+	out["images"], out["gallery"] = images, []jx.M{}
+	// The delivery guard retains the original, assessed inventory.
+	delete(out, "source_attachments")
+	return out
+}
+
 func (u *U) readAutopilotAlbumVideo(raw, caption string) ([]byte, [][]byte, string, error) {
 	if !u.HasFFmpeg() {
 		return nil, nil, "", nil
