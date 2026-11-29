@@ -116,6 +116,17 @@ func TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres(t *testing.T)
 	if p:=jx.Unmarshal(indexed);jx.Str(p,"image")!=jx.Str(post,"image") || jx.Str(p,"image_local")!="" || p["relevance"]!=nil {t.Fatalf("inventory is not raw: %s",indexed)}
 	var count int
 	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM source_autopilot_sources WHERE topic_key=$1`,key).Scan(&count);err!=nil || count!=0 {t.Fatalf("publisher auto-approved: %d %v",count,err)}
+	// The starter buffer must count the same accepted item without requiring
+	// an approved source, but never count a missing local file.
+	if _,err=d.Pool.Exec(ctx,`INSERT INTO public_warm_profiles(topic_key,query,target) VALUES($1,$2,100)`,key,topic);err!=nil {t.Fatal(err)}
+	defer d.Pool.Exec(ctx,`DELETE FROM public_warm_profiles WHERE topic_key=$1`,key)
+	stats,err:=a.refreshPublicWarmSupply(ctx,job)
+	if err!=nil || stats.Ready!=1 || stats.MissingMedia!=0 {t.Fatalf("direct image absent from ready supply: %+v %v",stats,err)}
+	if err=os.Remove(a.MediaPath(local));err!=nil {t.Fatal(err)}
+	stats,err=a.refreshPublicWarmSupply(ctx,job)
+	if err!=nil || stats.Ready!=0 || stats.MissingMedia!=1 {t.Fatalf("missing image counted in ready supply: %+v %v",stats,err)}
+	if _,err=a.MediaWrite(MediaCacheName("autopilot:image:"+autopilotMediaDigest(data),"png"),data);err!=nil {t.Fatal(err)}
+
 	for i:=0;i<2;i++ {if err=a.deliverAutopilotDirectTopicContent(ctx,job);err!=nil {t.Fatal(err)}}
 	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM pool_items WHERE user_id=$1 AND data->>'image_local'=$2`,owner,local).Scan(&count);err!=nil || count!=1 {t.Fatalf("direct image delivery: %d %v",count,err)}
 	if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(post));err!=nil {t.Fatal(err)}
