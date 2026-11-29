@@ -160,6 +160,7 @@ function renderEditorialAudit(report) {
     state.textContent = [labels[report.status] || report.status,
         `версия ${report.server_revision}`, `попыток ${report.attempted_calls}/${report.max_calls}`,
         summary('Текст', report.text_metrics), summary('Изображения', report.image_metrics),
+        `Статусы: ${report.text_status || '—'} / ${report.image_status || '—'}`,
         'Неопределённые ответы не считаются отказами.'].join(' · ');
 }
 async function loadEditorialAudit() {

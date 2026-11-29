@@ -101,6 +101,7 @@ const (
 	openEditorialAuditKey = "admin:open_editorial_audit:v1"
 	openEditorialAuditTimeout = 6*time.Minute
 	openEditorialAuditCooldown = time.Hour
+	openEditorialAuditRetention = 7*24*time.Hour
 	openEditorialTextLimit = 12
 	openEditorialImageLimit = 10
 )
@@ -302,7 +303,7 @@ func (a *App) claimOpenEditorialAudit(ctx context.Context,r openEditorialAuditRe
 	tag,err:=a.DB.Pool.Exec(ctx,`INSERT INTO kv(key,value,expires_at,updated_at)
 		VALUES($1,$2,$3,now()) ON CONFLICT(key) DO UPDATE
 		SET value=EXCLUDED.value,expires_at=EXCLUDED.expires_at,updated_at=now()
-		WHERE kv.expires_at>0 AND kv.expires_at<=$4`,openEditorialAuditKey,jx.Marshal(r),r.RetryAt,r.Started)
+		WHERE kv.expires_at>0 AND (kv.expires_at<=$4 OR (kv.value->>'retry_at')::bigint<=$4)`,openEditorialAuditKey,jx.Marshal(r),r.Started+int64(openEditorialAuditRetention/time.Second),r.Started)
 	return err==nil && tag.RowsAffected()==1,err
 }
 
@@ -313,7 +314,7 @@ func (a *App) saveOpenEditorialAudit(ctx context.Context,r openEditorialAuditRep
 }
 
 func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditReport,error) {
-	if a.ctx==nil || a.ctx.Err()!=nil || a.LLM==nil || a.LLM.ReserveFree==nil {
+	if a.DB==nil || a.ctx==nil || a.ctx.Err()!=nil || a.LLM==nil || a.LLM.ReserveFree==nil {
 		return openEditorialAuditReport{},Bad("Диагностика недоступна на сервере.")
 	}
 	if !openEditorialFreeRole(a.LLM,llm.RoleText) && !openEditorialFreeRole(a.LLM,llm.RoleAnalysis) {
@@ -356,8 +357,10 @@ func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditRe
 			u:=a.User(llm.WithCallGate(runCtx,openEditorialAuditGate(&imageCalls,openEditorialImageLimit)),"",nil)
 			report.ImageStatus=runOpenEditorialImages(u,images,data,report.ImageRows,func()bool{return imageCalls>=openEditorialImageLimit},persist)
 		} else {report.ImageStatus="free_route_or_time_unavailable"}
+		report.score()
 		report.Status="completed"
-		if report.TextStatus!="completed" || report.ImageStatus!="completed" {report.Status="partial"}
+		if report.TextStatus!="completed" || report.ImageStatus!="completed" ||
+			report.TextMetrics.Judged!=report.TextMetrics.Labeled || report.ImageMetrics.Judged!=report.ImageMetrics.Labeled {report.Status="partial"}
 	})
 	return initial,nil
 }
