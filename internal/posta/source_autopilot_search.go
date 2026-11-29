@@ -506,7 +506,13 @@ func autopilotRunSearchBackends(ctx context.Context, turn int64, backends []func
 // posts cannot be delivered until the source has passed probation and each
 // post has been assessed by the normal public pipeline.
 func autopilotCandidatesFromPosts(by map[string][]jx.M, at int64, limit int) []DiscoveryCandidate {
-	if limit <= 0 {
+	return autopilotCandidatesFromPostsWithin(by, at, limit, config.ContentMaxAgeDays)
+}
+
+// Directory discovery may use older evidence to nominate a publisher,
+// never to authorize delivery of that historical publication.
+func autopilotCandidatesFromPostsWithin(by map[string][]jx.M, at int64, limit, days int) []DiscoveryCandidate {
+	if limit <= 0 || days <= 0 {
 		return nil
 	}
 	var out []DiscoveryCandidate
@@ -520,7 +526,7 @@ func autopilotCandidatesFromPosts(by map[string][]jx.M, at int64, limit int) []D
 	visitInterleaved(groups, func(post jx.M) bool {
 		published := jx.Int(post, "posted_at")
 		if !autopilotPublicPostURL(jx.Str(post, "url"), false) ||
-			published <= 0 || published > at+300 || IsPostOutdated(published, at, config.ContentMaxAgeDays) ||
+			published <= 0 || published > at+300 || IsPostOutdated(published, at, days) ||
 			jx.Bool(post, "source_sensitive") || jx.Bool(post, "nsfw") || len(jx.ToStrs(post["safety"])) > 0 ||
 			jx.Bool(post, "advertising") || PostIsAdvertisement(post) || PostSearchIsAd(post) {
 			return true

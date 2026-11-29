@@ -19,7 +19,7 @@ var autopilotSearchRegistry = []autopilotSearchBackend{
 		return u.autopilotFindYouTube(query)
 	}},
 	{"Rutube", "search_rutube", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
-		return u.autopilotFindRutube(query)
+		return u.autopilotFindRutube(query, turn)
 	}},
 	{"TikTok", "autopilot_search_tiktok", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
 		return u.autopilotFindPublicSocial(query, PlatformTikTok)
