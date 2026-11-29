@@ -180,6 +180,7 @@ func TestAutopilotScopedRSSCannotMoveToDifferentPublisherOnSameHost(t *testing.T
 func TestEditorialFeedTrackingDoesNotEraseArticleIdentity(t *testing.T) {
 	for _,tc:=range []struct{feed,raw,want string}{
 		{"https://feeds.bbci.co.uk/news/technology/rss.xml","https://www.bbc.co.uk/news/articles/c123?at_medium=RSS&at_campaign=rss","https://www.bbc.co.uk/news/articles/c123"},
+		{"https://feeds.bbci.co.uk/sport/rss.xml","https://www.bbc.co.uk/sport/boxing/articles/c123?at_medium=RSS&at_campaign=rss","https://www.bbc.co.uk/sport/boxing/articles/c123"},
 		{"https://habr.com/ru/rss/all/all/","https://habr.com/ru/articles/123/?utm_source=habrahabr&utm_medium=rss&utm_campaign=123","https://habr.com/ru/articles/123/"},
 		{"https://dtf.ru/rss","https://dtf.ru/games/123-article?from=rss","https://dtf.ru/games/123-article"},
 		{"https://vc.ru/rss","https://vc.ru/marketing/123-article?from=rss","https://vc.ru/marketing/123-article"},
@@ -202,4 +203,11 @@ func TestEditorialFeedTrackingDoesNotEraseArticleIdentity(t *testing.T) {
 		markAutopilotEditorialListing(feed,feed,[]jx.M{p})
 		if jx.Str(p,"url")!=raw || jx.Str(p,"public_rss_listing")!="" {t.Fatal("unverified publisher normalized")}
 	}
+}
+
+func TestBBCSportListingCannotClaimNonSportArticle(t *testing.T) {
+	const feed="https://feeds.bbci.co.uk/sport/rss.xml"
+	p:=jx.M{"article_source":true,"url":"https://www.bbc.co.uk/news/articles/c123?at_medium=RSS"}
+	markAutopilotEditorialListing(feed,feed,[]jx.M{p})
+	if jx.Str(p,"public_rss_listing")!="" {t.Fatal("unrelated BBC article attributed to sport feed")}
 }

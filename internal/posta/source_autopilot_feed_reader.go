@@ -196,9 +196,9 @@ func autopilotEditorialFeedIdentity(feed string, post jx.M) bool {
 // documented first-party article domains, not arbitrary bbc subdomains.
 func editorialFeedArticleHostMatches(feed,link *url.URL) bool {
 	if strings.EqualFold(strings.TrimPrefix(feed.Hostname(),"www."),strings.TrimPrefix(link.Hostname(),"www.")) {return true}
-	return feed.Host=="feeds.bbci.co.uk" && strings.HasPrefix(feed.Path,"/news/") &&
-		(link.Host=="www.bbc.co.uk" || link.Host=="www.bbc.com") &&
-		(strings.HasPrefix(link.Path,"/news/") || strings.HasPrefix(link.Path,"/sport/"))
+	if feed.Host!="feeds.bbci.co.uk" || (link.Host!="www.bbc.co.uk" && link.Host!="www.bbc.com") {return false}
+	if feed.Path=="/sport/rss.xml" {return strings.HasPrefix(link.Path,"/sport/")}
+	return strings.HasPrefix(feed.Path,"/news/") && (strings.HasPrefix(link.Path,"/news/") || strings.HasPrefix(link.Path,"/sport/"))
 }
 
 // Remove only observed publisher tracking arguments from an already verified

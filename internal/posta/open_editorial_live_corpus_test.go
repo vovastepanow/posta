@@ -284,6 +284,7 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 }
 
 // Only structural metadata: never print CDN query values or full media URLs.
+// Keep this independent of the production CDN validator so unknown shapes remain visible.
 func openAuditURLShapes(raws []string) []string {
 	var out []string
 	for _,raw:=range raws {
