@@ -569,6 +569,39 @@ try{
         if (host.querySelector('.vp')||img.hasAttribute('src')) throw Error('Cancelled image started loading');
     });
     await pendingPage.close();
+    const sourcePage = await browser.newPage({viewport:{width:1440,height:900}});
+    sourcePage.on('pageerror', e => errors.push(e.message));
+    let sourceReads=0;
+    await sourcePage.route('**/*', route => {
+        const url=new URL(route.request().url());
+        if (url.hostname!=='127.0.0.1') return route.abort();
+        if (url.pathname==='/index.php' && url.searchParams.get('action')==='source_autopilot_sources') {
+            sourceReads++;
+            return route.fulfill({json:{sources:[
+                {source_id:'telegram:first',name:'First',state:'active'},
+                {source_id:'telegram:second',name:sourceReads<3?'Second':'Updated',state:'active'},
+            ]}});
+        }
+        return route.continue();
+    });
+    await sourcePage.goto('http://127.0.0.1:' + server.address().port);
+    await sourcePage.evaluate(async()=>{
+        const {openAutopilotSourceDialog}=await import('/js/source-autopilot-sources.js');
+        openAutopilotSourceDialog({topic:'SMM',mode:'auto'},'active',2);
+    });
+    const sourceCards=sourcePage.locator('.autopilot-source-card');
+    await sourceCards.first().waitFor();
+    await sourceCards.first().evaluate(node=>node.dataset.preserved='yes');
+    await sourcePage.getByRole('button',{name:'Обновить список'}).click();
+    await sourcePage.waitForFunction(()=>!document.querySelector('.autopilot-sources-footer button').disabled);
+    assert.equal(await sourceCards.first().getAttribute('data-preserved'),'yes');
+    await sourcePage.getByRole('button',{name:'Обновить список'}).click();
+    await sourcePage.waitForFunction(()=>!document.querySelector('.autopilot-sources-footer button').disabled);
+    assert.equal(await sourceCards.first().getAttribute('data-preserved'),'yes');
+    assert.ok((await sourceCards.nth(1).textContent()).includes('Updated'));
+    await sourcePage.mouse.click(1,1);
+    await sourcePage.locator('.autopilot-sources-modal').waitFor({state:'detached'});
+    await sourcePage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

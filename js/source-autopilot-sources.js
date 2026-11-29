@@ -95,10 +95,33 @@ export function openAutopilotSourceDialog(topic, state, count) {
     autopilotSourceDialog = context;
     let version = 0;
     let controller;
+    let cards = new Map();
+
+    function renderSources(sources) {
+        const next = new Map();
+        for (const item of sources) {
+            // Audit evidence can be large; only fields that affect the
+            // displayed card participate in the presentation signature.
+            const signature = JSON.stringify([
+                item.source_id, item.url, item.name, item.platform_label,
+                item.source_kind, item.state, item.reason, item.personal_blog,
+                item.checked_at, item.next_check_at,
+            ]);
+            const old = cards.get(item.source_id);
+            next.set(item.source_id, old?.signature === signature ? old :
+                {signature, node: autopilotSourceCard(item)});
+        }
+        const nodes = [...next.values()].map(entry => entry.node);
+        const unchanged = list.children.length === nodes.length &&
+            nodes.every((node, i) => list.children[i] === node);
+        if (!unchanged) list.replaceChildren(...nodes);
+        cards = next;
+    }
     const loadAllSources = async () => {
         const current = ++version;
         controller?.abort();
         controller = new AbortController();
+        const signal = controller.signal;
         reload.disabled = true;
         status.textContent = 'Загрузка…';
         // Keep the current cards visible during refresh, including on errors.
@@ -107,17 +130,17 @@ export function openAutopilotSourceDialog(topic, state, count) {
             const { sources, snapshotAvailable } = await collectSourcePages(
                 after => api('source_autopilot_sources', {
                     params: { topic: topic.topic, mode: topic.mode, state, after, limit: 500 },
-                    signal: controller.signal
-                }), { state, signal: controller.signal });
+                    signal
+                }), { state, signal });
             if (current !== version || !dialog.open) return;
-            list.replaceChildren();
-            if (!snapshotAvailable) {
-                list.append(el('p', { className: 'autopilot-source-empty',
-                    textContent: 'Список последнего поиска появится после следующего прохода: раньше сохранялось только количество.' }));
-            } else if (!sources.length) {
-                list.append(el('p', { className: 'autopilot-source-empty', textContent: 'В этой секции сейчас нет источников.' }));
+            if (!snapshotAvailable || !sources.length) {
+                cards.clear();
+                list.replaceChildren(el('p', { className: 'autopilot-source-empty',
+                    textContent: !snapshotAvailable
+                        ? 'Список последнего поиска появится после следующего прохода: раньше сохранялось только количество.'
+                        : 'В этой секции сейчас нет источников.' }));
             } else {
-                list.append(...sources.map(autopilotSourceCard));
+                renderSources(sources);
             }
             status.textContent = 'Всего показано: ' + sources.length.toLocaleString('ru-RU');
         } catch (error) {
@@ -137,6 +160,20 @@ export function openAutopilotSourceDialog(topic, state, count) {
         dialog.remove();
     };
     close.addEventListener('click', () => dialog.close());
+    // Native dialog sends backdrop pointer events to the dialog itself.
+    // Clicks in its padding or a drag starting inside must not dismiss it.
+    const outside = event => {
+        if (event.target !== dialog) return false;
+        const bounds = dialog.getBoundingClientRect();
+        return event.clientX < bounds.left || event.clientX > bounds.right ||
+            event.clientY < bounds.top || event.clientY > bounds.bottom;
+    };
+    let backdropDown = false;
+    dialog.addEventListener('pointerdown', event => { backdropDown = outside(event); });
+    dialog.addEventListener('click', event => {
+        if (backdropDown && outside(event)) dialog.close();
+        backdropDown = false;
+    });
     dialog.addEventListener('close', dismiss, { once: true });
     reload.addEventListener('click', loadAllSources);
     close.setAttribute('aria-label', 'Закрыть окно источников');
