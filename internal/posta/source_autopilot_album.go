@@ -250,7 +250,7 @@ func (a *App) assessAutopilotAlbum(ctx context.Context, job *autopilotJob, sourc
 			samples = [][]byte{samples[0], samples[len(samples)-1]}
 		}
 		for _, frame := range samples {
-			if imgx.Validate(frame) != nil {
+			if imgx.ValidateStatic(frame) != nil {
 				return nil
 			}
 		}

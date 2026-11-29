@@ -43,3 +43,13 @@ func TestAutopilotMediaReaderRedirectAndFallback(t *testing.T) {
 		t.Fatalf("access restriction bypassed: calls=%d err=%v",calls,err)
 	}
 }
+
+func TestAutopilotMediaReaderRejectsPartialContent(t *testing.T) {
+	post := jx.M{"image":"https://example.org/a.jpg","image_fallback":"https://example.org/b.jpg"}
+	calls:=0
+	_,_,err:=autopilotReadPostImage(post,func(string,FetchOpts)(FetchResult,error){
+		calls++
+		return FetchResult{OK:true,Status:206,Type:"image/jpeg",Bytes:[]byte("partial")},nil
+	})
+	if err==nil || calls!=1 { t.Fatalf("partial response accepted or fallback used: %v %d",err,calls) }
+}

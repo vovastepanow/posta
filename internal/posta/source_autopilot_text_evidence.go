@@ -579,6 +579,10 @@ func (a *App) assessAutopilotImagePost(ctx context.Context, job *autopilotJob, s
 	if err != nil {
 		return autopilotBudgetError(ctx)
 	}
+	if imgx.ValidateStatic(image) != nil {
+		entry["outcome"] = "complete_media_deferred"
+		return nil
+	}
 	entry["outcome"] = "vision_model_pending"
 	entry["media_frames_prepared"] = 1
 	analysis, _, err := u.analyzeCandidateVision([][]byte{image}, post, EmptyHistory(), job.Topic, nil)

@@ -175,7 +175,7 @@ func (a *App) backfillPublicVisual(ctx context.Context) {
 		call, cancel := context.WithTimeout(ctx, 40*time.Second)
 		u := a.User(call, "", nil)
 		raw, _, err := u.autopilotReadPostImage(post)
-		if err == nil && imgx.Validate(raw) == nil {
+		if err == nil && imgx.ValidateStatic(raw) == nil {
 			image, decodeErr := imgx.Decode(raw)
 			if decodeErr == nil {
 				// Rescale in-process. No original EXIF, path, or URL reaches Python.

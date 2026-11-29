@@ -471,6 +471,12 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 	} else if !isVideo {
 		frames, galleryBytes = galleryVisionFrames(item, poster, u.discoveryImageBytes)
 	}
+	for _, frame := range frames {
+		if imgx.ValidateStatic(frame) != nil {
+			u.Log("-> Анимированное или неполное изображение; оценка отложена.")
+			return false
+		}
+	}
 	storyboard := video != nil && len(frames) > 1
 	observation := ""
 	if isVideo && u.openProfilesEnabled() {

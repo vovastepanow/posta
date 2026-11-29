@@ -25,7 +25,7 @@ func autopilotReadPostImage(post jx.M, fetch func(string, FetchOpts) (FetchResul
 			if err!=nil {
 				return nil,"",err
 			}
-			if r.Status==http.StatusUnauthorized || r.Status==http.StatusForbidden || r.Status==http.StatusTooManyRequests || r.Status==http.StatusServiceUnavailable {
+			if r.Status==http.StatusPartialContent || r.Status==http.StatusUnauthorized || r.Status==http.StatusForbidden || r.Status==http.StatusTooManyRequests || r.Status==http.StatusServiceUnavailable {
 				return nil,"",errors.New("public image access unavailable")
 			}
 			if r.Status>=300 && r.Status<400 && r.Location!="" {

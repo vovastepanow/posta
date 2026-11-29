@@ -165,7 +165,7 @@ func (u *U) classifyPublicImage(imageURL, caption string) ([]string, bool) {
 }
 
 func (u *U) classifyPublicImageBytes(image []byte, caption string) ([]string, bool) {
-	if len(image) == 0 || imgx.Validate(image) != nil {
+	if len(image) == 0 || imgx.ValidateStatic(image) != nil {
 		u.classificationReason = "media_unavailable_or_invalid"
 		return nil, false
 	}

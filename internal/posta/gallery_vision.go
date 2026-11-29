@@ -83,7 +83,7 @@ func mixedAlbumVisionFrames(gallery []jx.M, image func(jx.M) []byte, video func(
 			return nil, nil, false
 		}
 		for _, frame := range sample {
-			if len(frame) == 0 || imgx.Validate(frame) != nil {
+			if len(frame) == 0 || imgx.ValidateStatic(frame) != nil {
 				return nil, nil, false
 			}
 		}

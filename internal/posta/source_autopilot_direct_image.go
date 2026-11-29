@@ -46,15 +46,11 @@ func autopilotDirectImageInput(source string, post jx.M, at int64) bool {
 // Only actual fully decoded static JPEG/PNG bytes qualify. In particular,
 // animated GIF/WebP/APNG cannot be assessed from their first frame.
 func autopilotDirectImageExtension(data []byte) string {
-	if imgx.Validate(data) != nil {
+	if imgx.ValidateStatic(data) != nil {
 		return ""
 	}
 	_, format, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || (format != "jpeg" && format != "png") ||
-		(format == "png" && bytes.Contains(data, []byte("acTL"))) {
-		return ""
-	}
-	if _, err := imgx.Decode(data); err != nil {
+	if err != nil || (format != "jpeg" && format != "png") {
 		return ""
 	}
 	if format == "jpeg" {
