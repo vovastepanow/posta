@@ -77,7 +77,7 @@ func saveTopic(c *Ctx) (any, error) {
 	if d := u.TopicSaveDenied(typed); d != "" {
 		return nil, fail(409, d)
 	}
-	previous, previousKey := u.CurrentTopic(), u.SearchTopicKey()
+	previous := u.CurrentTopic()
 	stopped := !u.TopicSame(typed, previous) && c.A.StopParser(u.ID)
 	res := u.TopicResolve(typed, jx.Bool(c.In, "force_new"))
 	if res.Topic == nil {
@@ -94,27 +94,16 @@ func saveTopic(c *Ctx) (any, error) {
 	}
 	topic := res.Topic.Title
 	if err := u.SaveSettings(jx.M{"topic": topic}); err != nil {
+		if stopped {
+			u.StartParser(true)
+		}
 		return nil, err
 	}
 	lacks := u.TopicLacksSources(c.A.Catalog(), topic)
 	parser := "unchanged"
 	changed := !u.TopicSame(topic, previous)
-	if changed {
-		before := u.Pool()
-		after, err := u.PoolUpdate(func(pool []jx.M) []jx.M {
-			out := []jx.M{}
-			for _, i := range pool {
-				if !u.TopicSame(jx.Str(i, "topic"), previousKey) {
-					out = append(out, i)
-				}
-			}
-			return out
-		})
-		if err != nil {
-			return nil, err
-		}
-		c.A.MediaReleaseRemoved(c.R.Context(), before, after)
-	}
+	// Each exact profile has its own visibility filter and quota. Switching
+	// the active query must not delete another profile's saved supply.
 	if (changed || stopped) && u.ContentPoolNeedsFill(u.SearchTopicKey()) {
 		parser = u.StartParser(true)
 	}
@@ -148,10 +137,7 @@ func saveSecondTopic(c *Ctx) (any, error) {
 	if err := u.SaveSettings(jx.M{"topic2": topic2}); err != nil {
 		return nil, err
 	}
-	if _, err := u.PoolUpdate(func([]jx.M) []jx.M { return []jx.M{} }); err != nil {
-		return nil, err
-	}
-	return ok(jx.M{"topic2": topic2, "parser": u.StartParser(true)}), nil
+	return ok(jx.M{"topic2": topic2, "parser": u.RestartParser()}), nil
 }
 
 func saveQuery(c *Ctx) (any, error) {
