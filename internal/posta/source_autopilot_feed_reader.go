@@ -170,6 +170,47 @@ func autopilotNativeListingMatches(feed, final string) bool {
 	return false
 }
 
+// A verified ordinary editorial feed is a publisher listing, not a search
+// response. Preserve the exact nominated feed separately from source_url,
+// which older collectors overwrite with the article URL. Do not assign this
+// provenance to social profiles, aggregator posts on other domains, or
+// raw RSSParse calls (which also parse search-engine result feeds).
+func autopilotEditorialFeedIdentity(feed string, post jx.M) bool {
+	if !jx.Bool(post, "article_source") || RSSFeedKind(feed) != "RSS" ||
+		!sharedSourceEligible(PlatformRSS, jx.M{"id": feed}) {
+		return false
+	}
+	u, err := url.Parse(feed)
+	link, linkErr := url.Parse(jx.Str(post, "url"))
+	if err != nil || linkErr != nil || u.RawQuery != "" || u.Port() != "" ||
+		link.Scheme != "https" || link.User != nil || link.Port() != "" || link.RawQuery != "" || link.Fragment != "" ||
+		link.Path == "" || link.Path == "/" || strings.HasPrefix(u.Path, "/@") ||
+		strings.HasPrefix(u.Path, "/feeds/c/") || u.Hostname() == "bsky.app" ||
+		osnovaFeedLikeHost(u.Hostname()) {
+		return false
+	}
+	return strings.EqualFold(strings.TrimPrefix(u.Hostname(), "www."), strings.TrimPrefix(link.Hostname(), "www."))
+}
+
+func osnovaFeedLikeHost(host string) bool {
+	return host == "api.vc.ru" || host == "api.dtf.ru"
+}
+
+func markAutopilotEditorialListing(feed, final string, posts []jx.M) {
+	if !autopilotRSSReadMatchesSource(feed, final) {
+		return
+	}
+	source, ok := autopilotPublicRSSID(feed)
+	if !ok {
+		return
+	}
+	for _, post := range posts {
+		if autopilotEditorialFeedIdentity(feed, post) {
+			post["public_rss_listing"] = strings.TrimPrefix(source, "rss:")
+		}
+	}
+}
+
 // Parse one listing independently of earlier sources. Keep an unrecognized
 // format distinct from a recognized feed whose parser failed.
 func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) ([]jx.M, string) {
@@ -213,6 +254,9 @@ func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) 
 			return nil, "feed_identity_unverified"
 		}
 		posts, err = rssParseLoadedDocument(doc, 20, "", res.URL, true, true, 0)
+		if err == nil {
+			markAutopilotEditorialListing(feed, res.URL, posts)
+		}
 	}
 	if err != nil {
 		return posts, "feed_parse_failed"

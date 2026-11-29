@@ -99,3 +99,21 @@ func TestCachedOKListingPreservesGroupIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestCachedEditorialRSSRetainsVerifiedListingIdentity(t *testing.T) {
+	const feed = "https://example.org/news.xml"
+	at := time.Now()
+	body := fmt.Sprintf(`<rss><channel><item><title>Editorial article</title><link>https://example.org/posts/123</link><pubDate>%s</pubDate><description>Concrete original reporting with meaningful details.</description></item><item><title>External item</title><link>https://other.example/posts/456</link><pubDate>%s</pubDate><description>External syndicated story.</description></item></channel></rss>`, at.Format(time.RFC1123Z), at.Format(time.RFC1123Z))
+	res := FetchResultURL{URL: feed, FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte(body)}}
+	posts := autopilotCachedListingCandidates(PlatformRSS, feed, "rss:"+feed, res, at.Unix())
+	if len(posts) != 1 || jx.Str(posts[0], "public_rss_listing") != feed || !autopilotPostMatchesSource("rss:"+feed, posts[0]) {
+		t.Fatalf("verified editorial listing lost or external item admitted: %v", posts)
+	}
+	if autopilotPostMatchesSource("rss:https://example.org/other.xml", posts[0]) {
+		t.Fatal("same-domain different feed accepted")
+	}
+	raw, err := RSSParse([]byte(body), 20, "", feed, true, true, 0)
+	if err != nil || len(raw) != 2 || jx.Str(raw[0], "public_rss_listing") != "" || PostSearchAuthor(raw[0]) != nil {
+		t.Fatalf("unverified raw parser gained provenance: %v %v", raw, err)
+	}
+}

@@ -671,6 +671,9 @@ var (
 
 // PostSearchAuthor — автор поста по адресу источника; nil — не понять.
 func PostSearchAuthor(p jx.M) *DiscoveryCandidate {
+	if feed := jx.Str(p, "public_rss_listing"); feed != "" && autopilotEditorialFeedIdentity(feed, p) {
+		return &DiscoveryCandidate{Platform: PlatformRSS, ID: feed}
+	}
 	u := jx.Str(p, "source_url")
 	if author := jx.Str(p, "source_author_url"); author != "" {
 		u = author

@@ -787,7 +787,11 @@ func (u *U) RSSFetchPosts(feedURL string, count int, name string, keepNoImage, w
 		}
 		return nil, Bad("Лента не загрузилась: %s", fetchFailure(r.FetchResult))
 	}
-	return rssParseLoadedDocument(doc, count, name, r.URL, keepNoImage, withText, 120)
+	posts, err := rssParseLoadedDocument(doc, count, name, r.URL, keepNoImage, withText, 120)
+	if err == nil {
+		markAutopilotEditorialListing(feedURL, r.URL, posts)
+	}
+	return posts, err
 }
 
 // RSSFeedTitle — название ленты, иначе хост.

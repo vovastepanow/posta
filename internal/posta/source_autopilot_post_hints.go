@@ -86,6 +86,9 @@ func autopilotPostMatchesSource(source string, post jx.M) bool {
 		if err != nil || feed.Hostname() == "" {
 			return false
 		}
+		if listing := jx.Str(post, "public_rss_listing"); listing != "" {
+			return listing == id && autopilotEditorialFeedIdentity(id, post)
+		}
 		if autopilotPublicRedditFeed(id) {
 			return jx.Bool(post, "public_reddit_listing") && redditPostMatchesCommunity(redditSourceName(id), link.String())
 		}
