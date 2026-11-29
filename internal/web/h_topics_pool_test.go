@@ -76,6 +76,16 @@ func TestQuerySwitchKeepsPoolPostgres(t *testing.T) {
 		if len(liked) != 1 || jx.Str(liked[0], "topic") != want {
 			t.Fatalf("%s mixed liked posts: %v, want %q", action, liked, want)
 		}
+		live, err := studioLive(&Ctx{A: a, U: u, R: httptest.NewRequest("GET", "/", nil)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapshot := live.(jx.M)
+		recent := jx.Maps(snapshot, "items")
+		if jx.Int(snapshot, "pool") != 1 || jx.Str(snapshot, "topic") != want || len(recent) != 1 ||
+			jx.Str(recent[0], "item_key") != posta.ContentItemKey(items[0]) || jx.Has(snapshot, "journal") || jx.Has(snapshot, "activity") {
+			t.Fatalf("%s inconsistent compact live feed: %v", action, snapshot)
+		}
 	}
 	save("save_topic", jx.M{"topic": second}, second)
 	save("save_topic", jx.M{"topic": first}, first)

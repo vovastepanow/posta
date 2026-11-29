@@ -435,37 +435,26 @@ func studioLive(c *Ctx) (any, error) {
 	// The badge and recent feed describe the same visible pool snapshot.
 	poolCount := len(pool)
 	sort.SliceStable(pool, func(i, j int) bool { return jx.Int(pool[i], "timestamp") > jx.Int(pool[j], "timestamp") })
-	items := make([]jx.M, 0, min(30, poolCount))
-	for _, it := range pool[:min(30, poolCount)] {
+	items := make([]jx.M, 0, min(5, poolCount))
+	for _, it := range pool[:min(5, poolCount)] {
 		img := u.MediaExisting(jx.Str(it, "image_local"))
 		if img == "" {
 			img = jx.Str(it, "image")
 		}
-		vid := ""
-		if jx.Str(it, "video") != "" {
-			if vid = u.MediaExisting(jx.Str(it, "video_local")); vid == "" {
-				vid = jx.Str(it, "video")
-			}
-		}
-		items = append(items, jx.M{"key": posta.ContentItemKey(it), "item_key": posta.ContentItemKey(it), "display_image": img, "display_video": vid, "text": jx.Str(it, "text"),
-			"description": jx.Str(it, "description"), "why_relevant": jx.Str(it, "why_relevant"), "source": jx.Str(it, "source"),
-			"source_key": jx.Str(it, "source_key"), "source_url": jx.Str(it, "source_url"), "topic": jx.Str(it, "topic"), "board": jx.Str(it, "board"),
-			"posted_at": jx.Int(it, "posted_at"), "timestamp": jx.Int(it, "timestamp"), "relevance": jx.Int(it, "relevance")})
+		key := posta.ContentItemKey(it)
+		items = append(items, jx.M{"key": key, "item_key": key, "display_image": img, "text": jx.Str(it, "text"),
+			"source": jx.Str(it, "source"), "relevance": jx.Int(it, "relevance")})
 	}
-	r, err := parserStatus(c)
-	if err != nil {
-		return nil, err
+	// The separate parser_status endpoint owns the console activity log.
+	// This panel needs only the progress and source/pool counters.
+	running, paused := c.A.ParserRunning(u.ID), c.A.ParserPaused(u.ID)
+	st := jx.M{"running": running, "paused": paused, "stopping": running && paused, "stage": c.A.ParserStageOf(u.ID)}
+	if running {
+		st["progress"] = c.A.ParserProgressPublic(u.ID)
+	} else {
+		st["last_pass"] = c.A.ParserLastPass(u.ID)
 	}
-	st := r.(jx.M)
-	if a, _ := st["activity"].([]string); len(a) > 8 {
-		st["activity"] = a[len(a)-8:]
-	}
-	// журнал подбора: 40 строк с шагом и временем; шаг текущего прохода и воронка последнего — вне работы
-	st["journal"], st["stage"] = c.A.ParserJournal(c.U.ID, 40), c.A.ParserStageOf(c.U.ID)
-	if running, _ := st["running"].(bool); !running {
-		st["last_pass"] = c.A.ParserLastPass(c.U.ID)
-	}
-	st["items"], st["pool"], st["topic"] = items, poolCount, u.CurrentTopic()
+	st["items"], st["pool"], st["topic"] = items, poolCount, u.SearchTopicKey()
 	st["source_discovery"] = u.SourcePipelinePublic(u.CurrentTopic())
 	return st, nil
 }
