@@ -26,13 +26,25 @@ type localVisualEncoder struct {
 	slot chan struct{}
 }
 
+const localVisualModelPrefix = "local:embeddinggemma-2:"
+const localVisualModelSuffix = ":image-text:512:v1"
+
 var localVisualRevision = regexp.MustCompile("^[0-9a-f]{40}$")
+
+func isLocalVisualModel(model string) bool {
+	revision, ok := strings.CutPrefix(model, localVisualModelPrefix)
+	if !ok {
+		return false
+	}
+	revision, ok = strings.CutSuffix(revision, localVisualModelSuffix)
+	return ok && localVisualRevision.MatchString(revision)
+}
 
 func localVisualModelID(revision string) string {
 	if !localVisualRevision.MatchString(revision) {
 		return ""
 	}
-	return "local:embeddinggemma-2:" + revision + ":image-text:512:v1"
+	return localVisualModelPrefix + revision + localVisualModelSuffix
 }
 
 func (a *App) startLocalVisualEncoder() {

@@ -48,7 +48,7 @@ func (a *App) BuildInventoryBenchmark(ctx context.Context, query string, vector 
 		return out, nil, fmt.Errorf("query is required")
 	}
 	if vector != nil {
-		if !strings.HasSuffix(vector.Model, publicEmbeddingVersion) || publicEmbeddingArray(vector.Vector) == nil {
+		if (!strings.HasSuffix(vector.Model, publicEmbeddingVersion) && !isLocalVisualModel(vector.Model)) || publicEmbeddingArray(vector.Vector) == nil {
 			return out, nil, fmt.Errorf("invalid or incompatible query vector")
 		}
 		out.VectorModel = vector.Model

@@ -51,6 +51,24 @@ func TestInventoryBenchmarkPostgres(t *testing.T) {
 		t.Fatalf("inventory status missing eligible records: %v",health)
 	}
 	if !has(r.Baseline)||!has(r.Open){t.Fatalf("fixture missing from one retrieval path: %+v",r)}
-	for _,sample:=range blind{if sample.ID==want{return}}
-	t.Fatal("ranked post missing from blind sample")
+	found:=false
+	for _,sample:=range blind{if sample.ID==want{found=true}}
+	if !found{t.Fatal("ranked post missing from blind sample")}
+
+	// A genuine second vector space is accepted only with its exact model ID.
+	// Use a synthetic vector and a query with no matching caption to exercise
+	// the retrieval path without requiring an external model in CI.
+	model := localVisualModelID("0123456789012345678901234567890123456789")
+	raw := make([]float64,512)
+	raw[0] = 1
+	if _,err=d.Pool.Exec(ctx,publicEmbeddingSaveSQL,source,key,jx.Marshal(post),model,publicEmbeddingArray(raw),now());err!=nil{
+		t.Fatal(err)
+	}
+	withVisual,_,err:=a.BuildInventoryBenchmark(ctx,"unmatchedvisualquery"+suffix,&InventoryBenchmarkVector{Model:model,Vector:raw})
+	if err!=nil || !has(withVisual.Open) || withVisual.VectorModel!=model {
+		t.Fatalf("local visual benchmark unavailable: %+v %v",withVisual,err)
+	}
+	if _,_,err=a.BuildInventoryBenchmark(ctx,suffix,&InventoryBenchmarkVector{Model:"local:embeddinggemma-2:latest",Vector:raw});err==nil{
+		t.Fatal("unversioned visual model accepted")
+	}
 }

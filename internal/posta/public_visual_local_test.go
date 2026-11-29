@@ -18,7 +18,9 @@ func TestLocalVisualModelIdentity(t *testing.T) {
 	if localVisualModelID("embeddinggemma") != "" || localVisualModelID("/models/0123456789012345678901234567890123456789") != "" {
 		t.Fatal("unversioned or relative model accepted")
 	}
-	if localVisualModelID("0123456789012345678901234567890123456789") == "" {
+	if !isLocalVisualModel(localVisualModelID("0123456789012345678901234567890123456789")) ||
+		isLocalVisualModel("local:embeddinggemma-2:latest:image-text:512:v1") ||
+		isLocalVisualModel("local:embeddinggemma-2:0123456789012345678901234567890123456789:image-text:512:v2") {
 		t.Fatal("immutable model snapshot rejected")
 	}
 }

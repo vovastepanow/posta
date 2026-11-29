@@ -162,6 +162,13 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 		var directErr error
 		if job.Scope == autopilotAutoScope && ctx.Err() == nil && autopilotBudgetError(ctx) == nil {
 			directAttempted = true
+			// Count configured direct adapters separately from directory routes.
+			// The same platform may participate in both independent paths.
+			for _, setting := range []string{"search_bluesky", "search_vc", "search_lemmy", "search_mastodon"} {
+				if a.TBool(setting) {
+					enabledBackends++
+				}
+			}
 			postCtx := withAutopilotSearchFetchCap(searchCtx, 30)
 			postCandidates, nominations, postErr := a.autopilotFindSourcesFromPosts(postCtx, job, query, autopilotDirectMaxPerRun*autopilotPostHintLimit, statuses)
 			if !directOnly {
