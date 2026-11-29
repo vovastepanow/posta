@@ -1,9 +1,11 @@
 // calendar.js — вкладка «Календарь»: сетка дней с масштабом (колесо — от трёх дней до месяца), карточки постов
 // с содержимым по ширине колонки, свободные слоты, список, панель подробностей, подсказка «один раз».
 // Перетаскивание и жесты фона — в calendar-drag.js, чистая модель — в calendar-model.js.
-import { $, api, apiUrl, ask, cleanCaption, el, isTabActive, onTabOpen, PHOTO_ICON, pluralRu, switchTab, VIDEO_ICON } from './core.js';
+import { $, api, apiUrl, ask, cleanCaption, el, isTabActive, onTabOpen, pluralRu, switchTab } from './core.js';
 import { addDays, centeredHourShift, calendarAgendaIndex, easeView, freeSlots, freeSlotsForChannels, hourSpan, hourWindow, layoutDay, layoutRow, shiftHourWindow, slotTimes, snapGestureDays, snapView, summary, viewGapPx, weekStart, wheelFactor, wheelPixels, zoomAround, zoomHoursAround, zoomLimitReached, ZOOM_DAYS_MAX, ZOOM_DAYS_MIN, DAY, HOUR, MIN } from './calendar-model.js';
 import { calendarPresentationIndex, calendarCardSignature, calendarDisabledChannels, calendarGhostFor } from './calendar-presentation.js';
+import { STATUS, STATUS_SHORT, MONTHS_SHORT, WEEK_SHORT, MONTHS_GEN, pad, hhmm, dayName, whenLabel, isPast, statusBadge, setAttrs, fmtViews } from './calendar-format.js';
+import { createCalendarCardRenderer, statusPlate, mediaNode, CAMERA_ICON } from './calendar-cards.js';
 import { composePostFromItem } from './content.js';
 import { appendEditorMedia } from './editor-variants.js';
 import { networkCapabilities } from './editor-capabilities.js';
@@ -16,14 +18,6 @@ import { fromQueuePost, fromRecord } from './post-adapters.js';
 import { openAccountSection } from './account.js';
 
 const PALETTE = ['#7c5cff', '#4fd1ff', '#ff5a7a', '#3ddc97', '#ffd166', '#c86bff'];
-const STATUS = {
-    queued: 'В очереди: уйдёт в свой срок', sending: 'Отправляется…', failed: 'Не вышел', telegram: 'В «Отложенных» Telegram: уйдёт само', sent: 'Опубликован'
-};
-const STATUS_SHORT = { queued: 'в очереди', sending: 'отправляется', failed: 'не вышел', telegram: 'в «Отложенных» Telegram', sent: 'опубликован' };
-const BADGE = { sent: ['вышел', 'ok'], failed: ['ошибка', 'danger'], telegram: ['отложен в TG', 'blue'], sending: ['отправляется', 'accent'] };
-const MONTHS_SHORT = ['янв', 'фев', 'мар', 'апр', 'май', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек'];
-const WEEK_SHORT = ['пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];   // неделя с понедельника
-const MONTHS_GEN = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const AXIS_W = 74;             // колонка охвата по часам слева (макет v4)
 const HEAD_H = 56;             // шапка дня (совпадает с --cal-head в css)
 const GUTTER = 4;              // отступ карточек от краёв колонки
@@ -62,31 +56,10 @@ const state = {
 let presentation = calendarPresentationIndex(state.posts, state.channels, PALETTE);
 let body, panel, title, zoomLabel, statusEl, main, empty, hintBox, fullBtn, axisBtn, poolCol;   // poolCol — колонка «Предложка» слева
 
-const pad = n => String(n).padStart(2, '0');
-const hhmm = ms => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const dayName = ms => { const d = new Date(ms); return `${WEEK_SHORT[(d.getDay() + 6) % 7]} ${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`; };
-const whenLabel = ms => `${dayName(ms)}, ${hhmm(ms)}`;
 const unix = ms => Math.floor(ms / 1000);
 const postKey = post => post.id || `${post.at}|${post.channel}|${(post.text || '').slice(0, 16)}`;
 const midnight = ms => addDays(ms, 0);
-const isPast = post => post.status === 'sent' || post.at * 1000 < Date.now();
 const postWord = n => pluralRu(n, 'пост', 'поста', 'постов');
-
-/** Значок статуса: одинаковый во всех видах и в панели; queued значка не имеет. */
-function statusBadge(post, compact = false) {
-    const spec = BADGE[post.status];
-    if (!spec) return null;
-    if (compact) return el('i', { className: `cal-status-dot is-${spec[1]}`, role: 'img', 'aria-label': STATUS[post.status], title: STATUS[post.status] });   // узкая колонка — кружок 14 px
-    const badge = el('span', { className: `cal-badge is-${spec[1]}`, textContent: spec[0] });
-    setAttrs(badge, { role: 'img', 'aria-label': STATUS[post.status], title: STATUS[post.status] });
-    return badge;
-}
-
-/** Атрибуты data-* и aria-* задаются через setAttribute: свойства в el() для них не работают. */
-function setAttrs(node, attrs) {
-    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
-    return node;
-}
 
 function readStore(key, fallback) {
     try { const value = localStorage.getItem(key); return value === null ? fallback : JSON.parse(value); } catch { return fallback; }
@@ -116,6 +89,7 @@ const justDropped = () => Date.now() - state.droppedAt < 400;
 
 /** Цвет и название канала по id; посты неизвестного канала — серым «Другие». */
 const laneOf = channelId => presentation.laneOf(channelId);
+const { channelAvatar, fillCard } = createCalendarCardRenderer(laneOf, post => presentation.groupChannels(post));
 
 const enabledChannels = () => state.channels.filter(c => !state.disabled.has(c.id));
 
@@ -681,115 +655,6 @@ function cardNode(post, mode, rows = false) {
     }
     return card;
 }
-
-/** Цвет буквы на фоне: тёмная на светлом (жёлтый канал), белая на тёмном. Порог — там, где контраст с обоими одинаковый. */
-function inkOn(hex) {
-    const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
-    if (!m) return '#0b0d1a';
-    const lin = c => { const v = parseInt(c, 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
-    const [r, g, b] = [m[1].slice(0, 2), m[1].slice(2, 4), m[1].slice(4, 6)].map(lin);
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#0b0d1a' : '#FFFFFF';
-}
-
-/** Аватар канала: первая буква названия на его цвете (в узкой карточке — без буквы, только кружок). */
-function channelAvatar(channelId, size, letter = true) {
-    const lane = laneOf(channelId);
-    const av = el('span', { className: `cal-avatar is-${size}`, textContent: letter ? (lane.title || '?').trim().charAt(0).toUpperCase() : '', title: lane.title, 'aria-hidden': 'true' });
-    av.style.setProperty('--c', lane.color);
-    av.style.setProperty('--ink', inkOn(lane.color));
-    return av;
-}
-
-/** Каналы одной записи (группа из календаря): поле group связывает посты, у которых одна запись в нескольких ресурсах. */
-const groupChannels = post => presentation.groupChannels(post);
-
-/** Аватары группы внахлёст: до трёх каналов и «+N». */
-function avatarStack(post, size, letter = true) {
-    const ids = groupChannels(post);
-    const shown = ids.slice(0, 3).map(id => channelAvatar(id, size, letter));
-    if (ids.length > 3) shown.push(el('span', { className: `cal-avatar-more is-${size}`, textContent: `+${ids.length - 3}` }));
-    return el('span', { className: 'cal-avatars', title: ids.length > 1 ? `в ${ids.length} каналах` : '' }, ...shown);
-}
-
-/** Плашка статуса на миниатюре (полная карточка): текст и цвет по статусу; прошедший пост — «вышел». Для очереди — нет. */
-function statusPlate(post) {
-    if (post.status === 'failed') return ['ошибка', 'is-danger'];
-    if (post.status === 'sending') return ['уходит…', 'is-accent'];
-    if (post.status === 'telegram') return ['в TG', 'is-blue'];
-    if (post.status === 'sent' || isPast(post)) return ['вышел', 'is-ok'];
-    return null;
-}
-
-/** Точка статуса рядом со временем (средняя и пилюля): без точки — обычный или прошедший пост. */
-function statusDot(post) {
-    const dot = { failed: 'is-danger', telegram: 'is-blue', sending: 'is-accent' }[post.status];
-    return dot ? el('i', { className: `cal-status-dot ${dot}`, role: 'img', 'aria-label': STATUS[post.status], title: STATUS[post.status] }) : null;
-}
-
-/** Миниатюра карточки: картинка или камера; без медиа — большая кавычка на тонированном фоне. Полная карточка — ещё и плашка статуса. */
-function cardMedia(post, mode) {
-    const box = el('span', { className: 'cal-media' });
-    box.append(mediaNode(post) || el('span', { className: 'cal-quote', textContent: '“', 'aria-hidden': 'true' }));
-    if (mode === 'full') {
-        const plate = statusPlate(post);
-        if (plate) box.append(el('span', { className: `cal-plate ${plate[1]}`, textContent: plate[0] }));
-        if (post.status === 'sending') box.append(el('span', { className: 'cal-plate-bar', 'aria-hidden': 'true' }));
-    }
-    return box;
-}
-
-/** Содержимое карточки по ширине — как в утверждённом макете (cards-mock.html):
- *  полная — миниатюра во всю высоту, время, сразу за ним аватар канала, справа прогноз или «повтор», текст, при ошибке — причина под заголовком;
- *  средняя — первая строка: миниатюра 24, время, точка статуса, аватар справа; вторая: текст во всю ширину (при ошибке — «ошибка»);
- *  пилюля — время и точка статуса, без аватара. */
-function fillCard(card, post, mode, rows = false) {
-    const lane = laneOf(post.channel);
-    const past = isPast(post);
-    const when = el('b', { className: 'cal-when', textContent: hhmm(post.at * 1000) });
-    const dot = mode === 'full' ? null : statusDot(post);
-    const avatars = mode === 'pill' ? null : avatarStack(post, mode === 'full' ? 'lg' : 'sm', mode === 'full');
-    const meta = mode === 'full' && !rows && post.duplicate ? el('span', { className: 'cal-dup', textContent: 'повтор', title: 'Похожий пост уже выходил' })
-        : mode === 'full' && !rows && post.forecast && !past ? el('span', { className: 'cal-forecast', textContent: `≈${fmtViews(post.forecast)}`, title: 'Прогноз просмотров по часу канала' })
-        : null;
-    const head = el('span', { className: 'cal-card-row' }, when, ...(dot ? [dot] : []), ...(avatars ? [avatars] : []), el('span', { className: 'cal-spacer' }), ...(meta ? [meta] : []));
-    const failed = post.status === 'failed';
-    const title = el('span', { className: 'cal-text', textContent: cleanCaption(post.text) });
-    const reason = failed && post.error && mode === 'full' ? el('span', { className: 'cal-err', textContent: post.error }) : null;
-    if (mode === 'mid') {
-        // средняя: миниатюра и первая строка в одном ряду, текст — во всю ширину под ними
-        const top = el('span', { className: 'cal-card-top' }, cardMedia(post, mode), head);
-        card.replaceChildren(top, el('span', { className: 'cal-text', textContent: failed ? 'ошибка' : (cleanCaption(post.text)) }));
-    } else if (mode === 'pill') {
-        card.replaceChildren(el('span', { className: 'cal-card-body' }, head));
-    } else {
-        const body = el('span', { className: 'cal-card-body' }, head, title, ...(reason ? [reason] : []));
-        card.replaceChildren(cardMedia(post, mode), body);
-    }
-    card.dataset.mode = mode;
-    card.dataset.status = post.status;
-    card.classList.toggle('is-past', past);
-    card.classList.toggle('is-duplicate', !!post.duplicate);
-    card.style.setProperty('--c', lane.color);
-    const groupN = groupChannels(post).length;
-    setAttrs(card, {
-        'aria-label': `Пост, ${dayName(post.at * 1000)} ${hhmm(post.at * 1000)}, ${STATUS_SHORT[post.status] || post.status}${groupN > 1 ? `, в ${groupN} каналах` : `, ${lane.title}`}${post.duplicate ? ', похожий пост уже выходил' : ''}`,
-        title: `${lane.title}${groupN > 1 ? ` и ещё ${groupN - 1}` : ''} · ${whenLabel(post.at * 1000)}\n${(post.full_text || post.text || '').slice(0, 200)}`
-    });
-}
-
-/** Картинка поста; без картинки, но с медиа — 📷 с числом; без медиа — пусто. */
-function mediaNode(post) {
-    if (post.thumb_url) {
-        const img = el('img', { className: 'cal-thumb', src: post.thumb_url, alt: '', loading: 'lazy' });
-        img.addEventListener('error', () => img.replaceWith(placeholder(post)));
-        return img;
-    }
-    return post.media > 0 ? placeholder(post) : null;
-}
-
-/** Нет картинки, но в посте есть медиа: значок камеры без цифр (число файлов — в подсказке). */
-const CAMERA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
-const placeholder = post => el('span', { className: 'cal-ph', title: `Медиа: ${post.media || 1}`, 'aria-hidden': 'true', innerHTML: post.kind === 'video' ? VIDEO_ICON : PHOTO_ICON });
 
 /** Каскад: несколько постов, которые не помещаются рядом, лежат веером настоящих карточек (как отдельные, по ширине колонки): из-под каждой
  *  торчит её верхняя полоса, по наведению карточка целиком выходит вперёд. Клик по карточке — как обычно, кружок с числом — приблизить день. */
@@ -1475,9 +1340,6 @@ async function openQueuePost(post) {
     const thumb = post.thumb && post.id ? apiUrl('outbox_media', { id: post.id }) : '';
     openPostView([fromQueuePost({ ...post, thumb }, { title: laneOf(post.channel).title })], 0, { title: laneOf(post.channel).title });
 }
-
-/** Просмотры: «3,1 тыс.» или число. */
-function fmtViews(n) { return n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',')} тыс.` : String(n); }
 
 /** Соседний пост того же канала: сколько часов до него или после (ближайший). */
 function neighbourText(post) {
