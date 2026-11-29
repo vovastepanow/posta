@@ -459,6 +459,7 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 				}
 			}
 		}
+		files = rssGuardianRenditions(files, feedURL)
 		audioURLs, audioDeclared := rssAudioInventory(files, base)
 		imageFallback := ""
 		// Lemmy RSS exposes the original as an enclosure and a resized copy as

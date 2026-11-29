@@ -22,7 +22,8 @@ func autopilotPublicPostURL(raw string, media bool) bool {
 		return false
 	}
 	if media && u.RawQuery != "" {
-		return false
+		_,_,ok:=guardianImageVariant(raw)
+		return ok
 	}
 	query, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
