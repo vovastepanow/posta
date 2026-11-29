@@ -129,6 +129,10 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		if r.direct && !autopilotDirectPostEligible(u,r.source,job.Topic,p,analysis,at.Unix()) {
 			continue
 		}
+		if !autopilotMediaEvidenceComplete(p, analysis) {
+			stats.MissingMedia++
+			continue
+		}
 		if PostItemHasMedia(p) {
 			if !autopilotSavedMediaReady(p, analysis, a.MediaExisting) {
 				stats.MissingMedia++
