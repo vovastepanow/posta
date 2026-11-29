@@ -18,8 +18,7 @@ func publicEmbeddingText(post jx.M) string {
 }
 
 func publicEmbeddingTextWithObservation(post jx.M, observation string) string {
-	if sourceReviewSensitive(post) || jx.Bool(post, "text_incomplete") ||
-		jx.Bool(post, "media_incomplete") || jx.Bool(post, "video_unavailable") {
+	if sourceReviewSensitive(post) || !postMediaInventoryComplete(post) {
 		return ""
 	}
 	text := strings.TrimSpace(jx.Str(post, "title") + " " + jx.Str(post, "text"))
@@ -54,6 +53,7 @@ const publicEmbeddingSafeSQL = `NOT (p.data @> '{"text_incomplete":true}' OR p.d
  AND coalesce(p.data->>'audio','') = ''
  AND coalesce(p.data->>'audio_local','') = ''
  AND coalesce(p.data->>'audio_url','') = ''
+ AND coalesce(p.data->'audios','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb)
  AND coalesce(p.data->>'fetched_via','') <> 'telegram_mtproto'
  AND coalesce(p.data->'safety','[]'::jsonb) IN ('[]'::jsonb,'null'::jsonb)
  AND NOT EXISTS (

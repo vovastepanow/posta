@@ -56,3 +56,17 @@ func TestPublicEmbeddingUsesNeutralMediaObservation(t *testing.T) {
 		t.Fatal("sensitive image observation must not be sent for embedding")
 	}
 }
+
+func TestPublicEmbeddingRejectsUnsupportedAudioInventory(t *testing.T) {
+	for _, attachment := range []jx.M{
+		{"audio_local": "/cache/audio.mp3"},
+		{"audio_url": "https://example.com/audio.mp3"},
+		{"audios": []any{"https://example.com/audio.mp3"}},
+		{"attachment_inventory_incomplete": true},
+	} {
+		attachment["text"] = "Long public caption for a publication"
+		if got := publicEmbeddingTextWithObservation(attachment, "A description"); got != "" {
+			t.Fatalf("unresolved attachment entered public embeddings: %v", attachment)
+		}
+	}
+}

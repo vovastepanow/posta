@@ -99,3 +99,22 @@ func TestOpenSourceEmbeddingInputsIgnoreLegacyTaxonomy(t *testing.T) {
 		t.Fatalf("exact profile criteria missing: %q %v", query, anchors)
 	}
 }
+
+func TestSourceEmbeddingTextOnlyRejectsUnresolvedAttachments(t *testing.T) {
+	if !sourceEmbeddingTextOnly(jx.M{"text": "ordinary public post"}) {
+		t.Fatal("ordinary text was excluded")
+	}
+	for _, post := range []jx.M{
+		{"audio_local": "/cache/audio.mp3"},
+		{"audio_url": "https://example.com/audio.mp3"},
+		{"audios": []any{"https://example.com/audio.mp3"}},
+		{"attachment_inventory_incomplete": true},
+		{"gallery": []any{jx.M{"image": "https://example.com/photo.jpg"}}},
+		{"expected_video_count": 1},
+		{"image_local": "/cache/photo.jpg"},
+	} {
+		if sourceEmbeddingTextOnly(post) {
+			t.Fatalf("media evidence treated as text-only: %v", post)
+		}
+	}
+}

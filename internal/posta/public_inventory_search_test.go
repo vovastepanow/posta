@@ -33,6 +33,8 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 		{"url": "https://example.com/inventory/english", "title": "Running campaigns"},
 		{"url": "https://example.com/inventory/irrelevant", "text": "Вязание крючком"},
 		{"url": "https://example.com/inventory/incomplete", "text": "Продвижение социальных сетей", "text_incomplete": true},
+		{"url": "https://example.com/inventory/audio", "text": "Продвижение социальных сетей", "audios": []any{"https://example.com/episode.mp3"}},
+		{"url": "https://example.com/inventory/partial-media", "text": "Продвижение социальных сетей", "attachment_inventory_incomplete": true},
 		{"url": "https://example.com/inventory/sensitive", "text": "Продвижение социальных сетей", "source_sensitive": true},
 		{"url": "https://example.com/inventory/legacy-safety", "text": "Продвижение социальных сетей", "tags": []string{"animals", "science", "business", "adult.erotic"}},
 	})

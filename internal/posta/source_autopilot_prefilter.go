@@ -288,14 +288,20 @@ func (a *App) autopilotEmbeddingEligible(ctx context.Context, topic string, post
 	format := u.TopicFormatOf(topic)
 	textOnly := format.Media == "optional" && format.Judge != "image" && !sourcePostsHaveImages(posts)
 	for _, post := range posts {
-		if sourceReviewSensitive(post) || jx.Bool(post, "text_incomplete") || jx.Bool(post, "media_incomplete") || jx.Bool(post, "video_unavailable") ||
-			PostItemHasVideo(post) || jx.Str(post, "video_via") != "" || jx.Str(post, "audio") != "" || len(jx.List(post, "source_attachments")) > 0 ||
-			len(jx.List(post, "gallery")) > 0 || len(jx.List(post, "media")) > 0 {
+		if !sourceEmbeddingTextOnly(post) {
 			textOnly = false
 			break
 		}
 	}
 	return textOnly
+}
+
+// Use the same media inventory checks as editorial assessment. Unresolved
+// attachments cannot justify delaying a publisher on its captions alone.
+func sourceEmbeddingTextOnly(post jx.M) bool {
+	return !sourceReviewSensitive(post) && postMediaInventoryComplete(post) &&
+		!PostItemHasMedia(post) && len(jx.List(post, "gallery")) == 0 &&
+		len(jx.List(post, "media")) == 0
 }
 
 // Never put marked sensitive or account-derived observations in shared text
