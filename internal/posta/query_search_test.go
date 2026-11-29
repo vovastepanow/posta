@@ -313,3 +313,19 @@ func TestOpenQueryPlanAndTelegramRecallDoNotRequireExcludedWords(t *testing.T) {
 		t.Fatal("bounded native ranker lost candidate without literal words")
 	}
 }
+
+func TestRankQuerySearchKeepsDistinctArticlesWithSharedCover(t *testing.T) {
+	cover := "https://example.org/shared-cover.jpg"
+	a := jx.M{"url": "https://example.org/article/a", "source_key": "rss:example.org", "article_source": true, "image": cover, "text": "Робототехника: новые датчики", "posted_at": now() - 60}
+	b := jx.M{"url": "https://example.org/article/b", "source_key": "rss:example.org", "article_source": true, "image": cover, "text": "Робототехника: управление приводами", "posted_at": now() - 120}
+	duplicate := jx.Copy(a)
+	duplicate["url"] = "https://example.org/article/a?utm_source=feed"
+	duplicate["posted_at"] = now() - 180
+	if queryDedupKey(a) == queryDedupKey(b) || queryDedupKey(a) != queryDedupKey(duplicate) {
+		t.Fatal("article identity must distinguish content but ignore tracking parameters")
+	}
+	got := rankQuerySearch(map[string][]jx.M{PlatformRSS: {a, b, duplicate}}, QueryPlan{Must: []string{"робототехника"}}, 30, noSkip, true)[PlatformRSS]
+	if len(got) != 2 {
+		t.Fatalf("want two distinct articles, got %d", len(got))
+	}
+}
