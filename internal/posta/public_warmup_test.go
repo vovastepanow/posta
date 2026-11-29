@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"posta/internal/db"
+	"posta/internal/jx"
 )
 
 func TestPublicWarmupPolicy(t *testing.T) {
@@ -108,4 +109,17 @@ func TestPublicWarmupFairSharePostgres(t *testing.T) {
  if err=finishAutopilotJob(ctx,d,job,at.Add(time.Hour),job.Checkpoint,"");err!=nil {t.Fatal(err)}
  job,err=claimAutopilotJobKind(ctx,d.Pool,at,time.Minute,autopilotAutoKind)
  if err!=nil || job==nil || job.TopicKey!=firstKey {t.Fatalf("older profile starved: %+v %v",job,err)}
+}
+
+func TestPublicWarmBudgetSnapshotRespectsSharedLedger(t *testing.T) {
+	at := time.Date(2026, 11, 29, 22, 0, 0, 0, time.UTC)
+	got := publicWarmBudgetSnapshot(10, 100, 2, 60, 3, 500, at)
+	if jx.Int(got,"model_remaining")!=3 || jx.Int(got,"fetch_remaining")!=40 ||
+		jx.Int(got,"model_used")!=2 || jx.Int(got,"resets_at")!=at.Add(2*time.Hour).Unix() {
+		t.Fatalf("incorrect warm allowance: %v",got)
+	}
+	got = publicWarmBudgetSnapshot(10, 100, 20, 200, 300, 300, at)
+	if jx.Int(got,"model_remaining")!=0 || jx.Int(got,"fetch_remaining")!=0 {
+		t.Fatalf("overdrawn warm budget: %v",got)
+	}
 }

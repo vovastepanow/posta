@@ -1,6 +1,22 @@
 package posta
 
-import "posta/internal/jx"
+import (
+	"time"
+
+	"posta/internal/jx"
+)
+
+// This is the worker's local ledger, not a promise of availability at the
+// external model provider. A global cap can reduce the usable warm remainder.
+func publicWarmBudgetSnapshot(modelLimit, fetchLimit int, modelUsed, fetchUsed, sharedModelRemaining, sharedFetchRemaining int64, at time.Time) jx.M {
+	return jx.M{
+		"model_limit": modelLimit, "model_used": modelUsed,
+		"model_remaining": min(max(int64(0), int64(modelLimit)-modelUsed), max(int64(0), sharedModelRemaining)),
+		"fetch_limit": fetchLimit, "fetch_used": fetchUsed,
+		"fetch_remaining": min(max(int64(0), int64(fetchLimit)-fetchUsed), max(int64(0), sharedFetchRemaining)),
+		"resets_at": at.UTC().Truncate(24*time.Hour).Add(24*time.Hour).Unix(),
+	}
+}
 
 // Never disclose owner-specific queries, even if they later become eligible
 // for private prewarming. Only the server's published starter queries appear.

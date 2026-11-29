@@ -557,8 +557,10 @@ function renderAutopilotWarmup(data) {
     const details = $('autopilot-warmup');
     details.hidden = profiles.length === 0;
     const complete = profiles.filter(p => p.checked_at && !p.stale && Number(p.ready_count) >= Number(p.target)).length;
+    const budget = data.public_warmup_budget;
+    const budgetText = budget ? ` · AI: ${Number(budget.model_used || 0)} / ${Number(budget.model_limit || 0)}, доступно ${Number(budget.model_remaining || 0)}` : '';
     $('autopilot-warmup-summary').textContent = data.public_warmup_enabled && data.auto_enabled
-        ? `Общая заготовка: ${complete} из ${profiles.length} запросов обеспечены запасом`
+        ? `Общая заготовка: ${complete} из ${profiles.length} запросов обеспечены запасом${budgetText}`
         : 'Общая заготовка выключена';
     const labels = {
         ready: 'Запас сформирован', missing_media: 'Не хватает загруженных медиа',
@@ -593,6 +595,7 @@ function autopilotDiagnosticReport(data) {
         background_content_enabled: data.background_content_enabled,
         public_warmup_enabled: data.public_warmup_enabled,
         public_warmup: data.public_warmup || [],
+        public_warmup_budget: data.public_warmup_budget || null,
         public_inventory: data.public_inventory || null,
         topics: (data.topics || []).map(topic => ({
             topic: topic.topic, mode: topic.mode, paused: topic.paused,
@@ -614,6 +617,7 @@ function autopilotDiagnosticReport(data) {
             last_search_backends: topic.last_search_backends, last_backends_ok: topic.last_backends_ok,
             last_backends_empty: topic.last_backends_empty, last_backends_unavailable: topic.last_backends_unavailable,
             last_cached_feed_posts: topic.last_cached_feed_posts,
+            last_cached_backlog_at: topic.last_cached_backlog_at, last_cached_backlog_posts: topic.last_cached_backlog_posts,
             direct_reviewed_total: topic.direct_reviewed_total, direct_accepted_total: topic.direct_accepted_total,
             direct_rejected_total: topic.direct_rejected_total, available: topic.available, target: topic.target,
             delivery: topic.delivery,

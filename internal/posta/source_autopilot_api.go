@@ -218,12 +218,14 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 	if err != nil {
 		return nil, err
 	}
-	var serverFetchUsed, serverModelUsed int64
+	var serverFetchUsed, serverModelUsed, warmFetchUsed, warmModelUsed int64
 	if err := u.DB.Pool.QueryRow(u.Ctx, `SELECT
-		COALESCE(sum(used) FILTER (WHERE resource='public_fetch'),0),
-		COALESCE(sum(used) FILTER (WHERE resource='llm_attempt'),0)
+		COALESCE(sum(used) FILTER (WHERE scope='server' AND resource='public_fetch'),0),
+		COALESCE(sum(used) FILTER (WHERE scope='server' AND resource='llm_attempt'),0),
+		COALESCE(sum(used) FILTER (WHERE scope='warm:server' AND resource='public_fetch'),0),
+		COALESCE(sum(used) FILTER (WHERE scope='warm:server' AND resource='llm_attempt'),0)
 		FROM source_autopilot_budget
-		WHERE scope='server' AND day=(now() AT TIME ZONE 'UTC')::date`).Scan(&serverFetchUsed, &serverModelUsed); err != nil {
+		WHERE scope IN ('server','warm:server') AND day=(now() AT TIME ZONE 'UTC')::date`).Scan(&serverFetchUsed, &serverModelUsed, &warmFetchUsed, &warmModelUsed); err != nil {
 		return nil, err
 	}
 	serverFetchRemaining := max(int64(0), int64(u.TInt("autopilot_fetch_server_daily"))-serverFetchUsed)
@@ -448,7 +450,13 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 	// Only explicitly seeded public queries are shown to everyone. No
 	// private user query or demand is included in this shared summary.
 	warm := u.publicWarmStatus()
-	return jx.M{"topics": topics, "public_warmup": warm, "public_inventory": u.App.publicInventoryStatus(u.Ctx), "public_warmup_enabled": u.TBool("public_warmup_enabled"), "shadow_enabled": u.TBool("autopilot_shadow"), "auto_enabled": u.TBool("autopilot_auto"), "auto_available": true, "backends": backends, "server_revision": revision, "background_content_enabled": u.BackgroundContentEnabled()}, nil
+	var warmBudget jx.M
+	if u.LLM != nil {
+		wm, _, wf, _ := publicWarmBudget(u.TInt("autopilot_model_server_daily"), u.TInt("autopilot_model_topic_daily"),
+			u.TInt("autopilot_fetch_server_daily"), u.TInt("autopilot_fetch_topic_daily"), u.LLM.Settings().FreeDailyLimit)
+		warmBudget = publicWarmBudgetSnapshot(wm, wf, warmModelUsed, warmFetchUsed, serverModelRemaining, serverFetchRemaining, time.Now())
+	}
+	return jx.M{"topics": topics, "public_warmup": warm, "public_warmup_budget": warmBudget, "public_inventory": u.App.publicInventoryStatus(u.Ctx), "public_warmup_enabled": u.TBool("public_warmup_enabled"), "shadow_enabled": u.TBool("autopilot_shadow"), "auto_enabled": u.TBool("autopilot_auto"), "auto_available": true, "backends": backends, "server_revision": revision, "background_content_enabled": u.BackgroundContentEnabled()}, nil
 }
 
 // Expose only known numeric evidence needed to audit source decisions.
