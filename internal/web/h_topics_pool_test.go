@@ -47,12 +47,14 @@ func TestQuerySwitchKeepsPoolPostgres(t *testing.T) {
 		return jx.M{"image": "https://example.org/" + key + ".jpg", "topic": topic, "posted_at": now, "pooled_at": now}
 	}
 	combined := first + " + " + second
-	records := []jx.M{post("first", first), post("second", second), post("combined", combined)}
+	const query = "обучение начинающих"
+	refined := first + " ? " + query
+	records := []jx.M{post("first", first), post("second", second), post("combined", combined), post("refined", refined)}
 	if _, err := u.PoolUpdate(func([]jx.M) []jx.M { return records }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := u.HistoryUpdate(func(h posta.History) posta.History {
-		for _, topic := range []string{first, second, combined} {
+		for _, topic := range []string{first, second, combined, refined} {
 			h["liked"] = append(h["liked"], jx.M{"topic": topic, "text": "Saved " + topic, "text_post": true, "timestamp": now})
 		}
 		return h
@@ -91,4 +93,6 @@ func TestQuerySwitchKeepsPoolPostgres(t *testing.T) {
 	save("save_topic", jx.M{"topic": first}, first)
 	save("save_second_topic", jx.M{"topic2": second}, combined)
 	save("save_second_topic", jx.M{"topic2": ""}, first)
+	save("save_query", jx.M{"query": query}, refined)
+	save("save_query", jx.M{"query": ""}, first)
 }
