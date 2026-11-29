@@ -131,3 +131,33 @@ func TestAutopilotYouTubeListingChecksPayloadOwner(t *testing.T) {
 		})
 	}
 }
+
+func TestAutopilotNativeListingRequiresExactPublisherEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		feed, final string
+		want bool
+	}{
+		{osnovaTimelineURL("vc.ru", 123), osnovaTimelineURL("vc.ru", 123), true},
+		{osnovaTimelineURL("vc.ru", 123), osnovaTimelineURL("vc.ru", 456), false},
+		{osnovaTimelineURL("vc.ru", 123), osnovaTimelineURL("dtf.ru", 123), false},
+		{osnovaTimelineURL("vc.ru", 123), osnovaTimelineURL("vc.ru", 123)+"&token=x", false},
+		{"https://rutube.ru/channel/123/", "https://rutube.ru/api/video/person/123/?page=1&format=json", true},
+		{"https://rutube.ru/channel/123/", "https://rutube.ru/api/video/person/456/?page=1&format=json", false},
+		{"https://rutube.ru/channel/123/", "https://rutube.ru/api/video/person/123/?page=2&format=json", false},
+		{"https://rutube.ru/channel/123/", "https://evil.example/api/video/person/123/", false},
+		{"https://pikabu.ru/community/cats", "https://pikabu.ru/community/cats/", true},
+		{"https://pikabu.ru/community/cats", "https://pikabu.ru/community/dogs", false},
+		{"https://pikabu.ru/community/cats", "https://pikabu.ru/", false},
+	} {
+		if got := autopilotNativeListingMatches(tc.feed, tc.final); got != tc.want {
+			t.Errorf("%s -> %s: got %v want %v", tc.feed, tc.final, got, tc.want)
+		}
+		if !tc.want {
+			res := FetchResultURL{URL: tc.final, FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte("{}")}}
+			posts, reason := autopilotParseReviewListing(PlatformRSS, tc.feed, tc.feed, res)
+			if len(posts) != 0 || reason != "feed_identity_unverified" {
+				t.Fatalf("redirect entered review: %v %q", posts, reason)
+			}
+		}
+	}
+}

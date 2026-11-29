@@ -67,7 +67,8 @@ func (u *U) autopilotFindMastodon(query string) []DiscoveryCandidate {
 	status := "unavailable"
 	var out []DiscoveryCandidate
 	final, parseErr := url.Parse(r.URL)
-	if r.OK && parseErr == nil && final.Scheme == "https" && final.Host == "mastodon.social" && strings.HasPrefix(final.Path, "/api/v1/timelines/tag/") {
+	if r.OK && r.Status != 206 && parseErr == nil && final.Scheme == "https" && final.Host == "mastodon.social" &&
+		final.User == nil && final.Fragment == "" && final.Path == "/api/v1/timelines/tag/"+tag {
 		posts, err := autopilotMastodonSafeStatuses(r.Bytes, "")
 		if err == nil {
 			status = "empty"
@@ -107,11 +108,13 @@ func (u *U) autopilotMastodonListing(feed string) FetchResultURL {
 		return FetchResultURL{FetchResult: FetchResult{Error: "invalid Mastodon feed"}}
 	}
 	lookup := u.RSSGet("https://mastodon.social/api/v1/accounts/lookup?acct="+url.QueryEscape(name), 1<<20, 15*time.Second, HTTPUA)
-	if !lookup.OK {
+	if !lookup.OK || lookup.Status == 206 {
+		lookup.OK = false
 		return lookup
 	}
 	lookupURL, err := url.Parse(lookup.URL)
-	if err != nil || lookupURL.Scheme != "https" || lookupURL.Host != "mastodon.social" || lookupURL.Path != "/api/v1/accounts/lookup" {
+	if err != nil || lookupURL.Scheme != "https" || lookupURL.Host != "mastodon.social" || lookupURL.User != nil ||
+		lookupURL.Fragment != "" || lookupURL.Path != "/api/v1/accounts/lookup" || lookupURL.Query().Get("acct") != name {
 		return FetchResultURL{FetchResult: FetchResult{Error: "unexpected Mastodon redirect"}}
 	}
 	var account struct {
@@ -126,7 +129,8 @@ func (u *U) autopilotMastodonListing(feed string) FetchResultURL {
 	path := "/api/v1/accounts/" + account.ID + "/statuses"
 	result := u.RSSGet("https://mastodon.social"+path+"?limit=20&exclude_reblogs=true", 3<<20, 15*time.Second, HTTPUA)
 	final, err := url.Parse(result.URL)
-	if err != nil || final.Scheme != "https" || final.Host != "mastodon.social" || final.Path != path {
+	if result.Status == 206 || err != nil || final.Scheme != "https" || final.Host != "mastodon.social" || final.User != nil ||
+		final.Fragment != "" || final.Path != path {
 		return FetchResultURL{FetchResult: FetchResult{Error: "unexpected Mastodon redirect"}}
 	}
 	return result

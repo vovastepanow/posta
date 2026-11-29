@@ -123,6 +123,40 @@ func autopilotFeedReadReason(r FetchResultURL) string {
 	}
 }
 
+// Native listing endpoints can share a host while representing unrelated
+// publishers. Require the exact requested community/channel and do not
+// interpret a redirected search or error page as an empty publisher.
+func autopilotNativeListingMatches(feed, final string) bool {
+	u, err := url.Parse(final)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" {
+		return false
+	}
+	if host, id := osnovaTimelineSource(feed); host != "" {
+		finalHost, finalID := osnovaTimelineSource(final)
+		q, err := url.ParseQuery(u.RawQuery)
+		return err == nil && host == finalHost && id == finalID && len(q) == 2 &&
+			len(q["sorting"]) == 1 && q.Get("sorting") == "new" &&
+			(len(q["subsitesIds"]) == 1 || len(q["subsitesids"]) == 1)
+	}
+	if id := RutubeChannelID(feed); id != "" {
+		q, err := url.ParseQuery(u.RawQuery)
+		if err != nil || u.Host != "rutube.ru" || u.Path != "/api/video/person/"+id+"/" {
+			return false
+		}
+		for key, values := range q {
+			if len(values) != 1 || (key != "page" && key != "format") ||
+				(key == "page" && values[0] != "1") || (key == "format" && values[0] != "json") {
+				return false
+			}
+		}
+		return true
+	}
+	if source := pikabuCommunityURL(feed); source != "" {
+		return u.RawQuery == "" && pikabuCommunityURL(final) == source
+	}
+	return false
+}
+
 // Parse one listing independently of earlier sources. Keep an unrecognized
 // format distinct from a recognized feed whose parser failed.
 func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) ([]jx.M, string) {
@@ -140,10 +174,19 @@ func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) 
 	} else if _, ok := autopilotMastodonFeed(feed); ok {
 		posts, err = autopilotMastodonSafeStatuses(res.Bytes, feed)
 	} else if host, timelineID := osnovaTimelineSource(feed); host != "" {
+		if !autopilotNativeListingMatches(feed, res.URL) {
+			return nil, "feed_identity_unverified"
+		}
 		posts, err = osnovaTimelinePosts(res.Bytes, host, timelineID)
 	} else if channel := RutubeChannelID(feed); channel != "" {
+		if !autopilotNativeListingMatches(feed, res.URL) {
+			return nil, "feed_identity_unverified"
+		}
 		posts, err = autopilotRutubeChannelPosts(res.Bytes, channel)
 	} else if source := pikabuCommunityURL(feed); source != "" {
+		if !autopilotNativeListingMatches(feed, res.URL) {
+			return nil, "feed_identity_unverified"
+		}
 		posts, err = pikabuCommunityPosts(res.Bytes, source, 20, true)
 	} else {
 		if !autopilotRSSReadMatchesSource(feed, res.URL) {

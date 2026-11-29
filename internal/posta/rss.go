@@ -719,8 +719,8 @@ func (u *U) RSSFetchPosts(feedURL string, count int, name string, keepNoImage, w
 	}
 	if source := pikabuCommunityURL(feedURL); source != "" {
 		r := u.RSSGet(source, rssMaxBytes, 15*time.Second, BrowserUA)
-		if !r.OK {
-			return nil, Bad("Пикабу: сообщество не загрузилось: %s", r.Error)
+		if !r.OK || r.Status == 206 || !autopilotNativeListingMatches(source, r.URL) {
+			return nil, Bad("Пикабу: не подтверждён полный ответ сообщества (HTTP %d).", r.Status)
 		}
 		posts, err := pikabuCommunityPosts(r.Bytes, source, count, withText)
 		for _, p := range posts {
@@ -733,8 +733,8 @@ func (u *U) RSSFetchPosts(feedURL string, count int, name string, keepNoImage, w
 	}
 	if host, id := osnovaTimelineSource(feedURL); host != "" {
 		r := u.RSSGet(osnovaTimelineURL(host, id), rssMaxBytes, 15*time.Second, HTTPUA)
-		if !r.OK {
-			return nil, Bad("%s: сообщество не загрузилось: %s", host, r.Error)
+		if !r.OK || r.Status == 206 || !autopilotNativeListingMatches(feedURL, r.URL) {
+			return nil, Bad("%s: не подтверждён полный ответ сообщества (HTTP %d).", host, r.Status)
 		}
 		posts, err := osnovaTimelinePosts(r.Bytes, host, id)
 		if err != nil {
@@ -758,8 +758,8 @@ func (u *U) RSSFetchPosts(feedURL string, count int, name string, keepNoImage, w
 	if id := RutubeChannelID(feedURL); id != "" {
 		api := "https://rutube.ru/api/video/person/" + id + "/?page=1&format=json"
 		r := u.RSSGet(api, rssMaxBytes, 15*time.Second, HTTPUA)
-		if !r.OK {
-			return nil, Bad("Rutube: канал не загрузился: %s", r.Error)
+		if !r.OK || r.Status == 206 || !autopilotNativeListingMatches(feedURL, r.URL) {
+			return nil, Bad("Rutube: не подтверждён полный ответ канала (HTTP %d).", r.Status)
 		}
 		posts, err := autopilotRutubeChannelPosts(r.Bytes,id)
 		if err != nil {
