@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { calendarPresentationIndex, calendarCardSignature } from '../js/calendar-presentation.js';
-import { addDays, calendarAgenda, calendarAgendaIndex, dayAgenda, freeSlots, slotTimes, summary, layoutDay, layoutRow, raiseAtBottom, raiseAtEnd } from '../js/calendar-model.js';
+import { calendarPresentationIndex, calendarCardSignature, calendarDisabledChannels, calendarGhostFor } from '../js/calendar-presentation.js';
+import { addDays, calendarAgenda, calendarAgendaIndex, dayAgenda, freeSlots, freeSlotsForChannels, slotTimes, summary, layoutDay, layoutRow, raiseAtBottom, raiseAtEnd } from '../js/calendar-model.js';
 
 const start = new Date(2026, 10, 23).getTime();
 const end = addDays(start, 7);
@@ -108,3 +108,16 @@ assert.notEqual(original, sig({ ...groupPost, full_text: 'tooltip' }, indexed));
 assert.notEqual(sig({ ...groupPost, text: 'a|b', full_text: 'c' }, indexed),
     sig({ ...groupPost, text: 'a', full_text: 'b|c' }, indexed));
 console.log('Calendar presentation index and card cache checks passed.');
+
+assert.deepEqual(freeSlotsForChannels(channels, posts, start, end, now),
+    channels.flatMap(c => freeSlots(c, posts, start, end, now)));
+assert.deepEqual([...calendarDisabledChannels([{id:'a'},{id:'b'}],['a','b','old'])],['b']);
+assert.deepEqual([...calendarDisabledChannels([{id:'a'}],['a'])],[]);
+assert.deepEqual([...calendarDisabledChannels([{id:'a'}],{bad:true})],[]);
+const simultaneous = [
+    {channel:'a',slot_at:100, text:'A'},
+    {channel:'b',slot_at:100, text:'B'},
+];
+assert.equal(calendarGhostFor(simultaneous,{channel:{id:'b'},at:100000}).text,'B');
+assert.equal(calendarGhostFor(simultaneous,{channel:{id:'c'},at:100000}),undefined);
+assert.equal(calendarGhostFor(simultaneous,{channel:{id:'b'},at:160000}),undefined);

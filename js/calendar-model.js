@@ -113,6 +113,14 @@ export function freeSlots(channel, posts, fromMs, toMs, nowMs) {
     return availableSlots(channel, taken, fromMs, toMs, nowMs);
 }
 
+// Multi-resource slot searches use one occupancy index, not one full
+// scan and sort of the publication list for each resource.
+export function freeSlotsForChannels(channels, posts, fromMs, toMs, nowMs) {
+    const taken = occupancy(posts);
+    return channels.flatMap(channel =>
+        availableSlots(channel, taken.get(channel.id) || [], fromMs, toMs, nowMs));
+}
+
 /** Snapshot for a data/channel selection revision, reusable across zoom frames. */
 export function calendarAgendaIndex(posts, channels) {
     const taken = occupancy(posts);

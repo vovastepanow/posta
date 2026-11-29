@@ -2,8 +2,8 @@
 // с содержимым по ширине колонки, свободные слоты, список, панель подробностей, подсказка «один раз».
 // Перетаскивание и жесты фона — в calendar-drag.js, чистая модель — в calendar-model.js.
 import { $, api, apiUrl, ask, cleanCaption, el, isTabActive, onTabOpen, PHOTO_ICON, pluralRu, switchTab, VIDEO_ICON } from './core.js';
-import { addDays, centeredHourShift, calendarAgendaIndex, easeView, freeSlots, hourSpan, hourWindow, layoutDay, layoutRow, shiftHourWindow, slotTimes, snapGestureDays, snapView, summary, viewGapPx, weekStart, wheelFactor, wheelPixels, zoomAround, zoomHoursAround, zoomLimitReached, ZOOM_DAYS_MAX, ZOOM_DAYS_MIN, DAY, HOUR, MIN } from './calendar-model.js';
-import { calendarPresentationIndex, calendarCardSignature } from './calendar-presentation.js';
+import { addDays, centeredHourShift, calendarAgendaIndex, easeView, freeSlots, freeSlotsForChannels, hourSpan, hourWindow, layoutDay, layoutRow, shiftHourWindow, slotTimes, snapGestureDays, snapView, summary, viewGapPx, weekStart, wheelFactor, wheelPixels, zoomAround, zoomHoursAround, zoomLimitReached, ZOOM_DAYS_MAX, ZOOM_DAYS_MIN, DAY, HOUR, MIN } from './calendar-model.js';
+import { calendarPresentationIndex, calendarCardSignature, calendarDisabledChannels, calendarGhostFor } from './calendar-presentation.js';
 import { composePostFromItem } from './content.js';
 import { appendEditorMedia } from './editor-variants.js';
 import { networkCapabilities } from './editor-capabilities.js';
@@ -150,7 +150,7 @@ async function loadCalendar() {
         empty.hidden = usable;
         main.classList.toggle('is-single', state.channels.length < 2);
         if (!usable) return;
-        state.disabled = new Set(readStore(CHIP_KEY, []).filter(id => state.channels.some(c => c.id === id)));
+        state.disabled = calendarDisabledChannels(state.channels, readStore(CHIP_KEY, []));
         renderAll();
         if (!state.hintsSeen && !readStore(HINT_KEY, false)) showHint();
         await refreshPool();   // телефон берёт число Предложки отсюда
@@ -829,7 +829,7 @@ function stackNode(entry, day) {
 }
 
 /** Призрачная миниатюра будущего поста из плана «Заполнить дыры» на месте свободного слота. */
-const ghostFor = row => (state.ghosts ?? []).find(g => Math.abs(g.slot_at * 1000 - row.at) < 60000);
+const ghostFor = row => calendarGhostFor(state.ghosts, row);
 
 function ghostNode(plan, entry, g) {
     const ghost = el('div', { className: 'cal-ghost-card', title: `План: ${plan.text || 'пост'}` },
@@ -1323,7 +1323,7 @@ function poolViewActions(item) {
 /** «Поставить в календарь»: ближайший свободный слот отмеченных ресурсов, просмотрщик закрывается, пост подсвечивается в сетке. */
 async function placeNearest(item) {
     const now = Date.now();
-    const slot = enabledChannels().flatMap(c => freeSlots(c, state.posts, now, now + 14 * DAY, now)).sort((a, b) => a.at - b.at)[0];
+    const slot = freeSlotsForChannels(enabledChannels(), state.posts, now, now + 14 * DAY, now).sort((a, b) => a.at - b.at)[0];
     if (!slot) return setStatus('У отмеченных ресурсов нет свободных слотов на две недели.', true);
     closePostView();
     const id = await commitPoolItem(item, slot.at);
@@ -1364,7 +1364,7 @@ async function pickSlotForItem(item) {
     const day = phoneDay ?? midnight(now);
     const best = bestHoursInfo()?.best ?? [];
     const isBest = at => best.includes(new Date(at).getHours());
-    const slots = enabledChannels().flatMap(c => freeSlots(c, state.posts, day, day + DAY, now)).sort((a, b) => (isBest(b.at) - isBest(a.at)) || a.at - b.at);
+    const slots = freeSlotsForChannels(enabledChannels(), state.posts, day, addDays(day, 1), now).sort((a, b) => (isBest(b.at) - isBest(a.at)) || a.at - b.at);
     const list = el('ul', { className: 'cal-holes' }, ...(slots.length ? slots.map(row => el('li', {},
         el('button', { type: 'button', className: 'cal-pick-slot', onclick: () => composePostFromItem(item, { scheduledTs: unix(row.at), channel: row.channel.id, onDone: () => loadCalendar() }) },
             `${hhmm(row.at)} · ${row.channel.title}${isBest(row.at) ? ' · лучшее время' : ''}`)))

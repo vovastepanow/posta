@@ -44,3 +44,17 @@ export function calendarCardSignature(post, mode, rows, past, index) {
         lane.color, lane.title, group,
     ]);
 }
+
+// A previously selected resource can be removed between page loads.
+// Keep at least one currently connected resource enabled.
+export function calendarDisabledChannels(channels, stored) {
+    const ids = new Set(channels.map(channel => channel.id));
+    const disabled = new Set((Array.isArray(stored) ? stored : []).filter(id => ids.has(id)));
+    if (channels.length && disabled.size === ids.size) disabled.delete(channels[0].id);
+    return disabled;
+}
+
+export function calendarGhostFor(ghosts, row) {
+    return (ghosts || []).find(plan => plan.channel === row.channel.id &&
+        Math.abs(plan.slot_at * 1000 - row.at) < 60000);
+}
