@@ -72,24 +72,35 @@ func completeWhisperTranscript(raw []byte, duration float64) (string, error) {
 	return transcript, nil
 }
 
-func (u *U) transcribePublicVideo(path, mime string, duration float64) ([]byte, string, error) {
+const publicAudioMaxDuration = 120
+
+func validPublicAudioDuration(duration float64) bool {
+	return duration > 0 && duration <= publicAudioMaxDuration && !math.IsNaN(duration) && !math.IsInf(duration, 0)
+}
+
+// Shared local ASR. The bounded decoder reads the entire audio track,
+// not a sample; no raw audio is sent to an external model.
+func (u *U) transcribeLocalAudio(path string, duration float64) (string, error) {
+	if !validPublicAudioDuration(duration) {
+		return "", errors.New("audio duration unsupported")
+	}
 	bin := filepath.Join(u.Cfg.Root, "data/local-asr-build/whisper.cpp-1.5.5/main")
 	model := filepath.Join(u.Cfg.Root, "data/local-asr-build/ggml-small-q5_1.bin")
 	if _, err := os.Stat(bin); err != nil {
-		return nil, "", err
+		return "", err
 	}
 	if _, err := os.Stat(model); err != nil {
-		return nil, "", err
+		return "", err
 	}
 	select {
 	case publicVideoASRSlots <- struct{}{}:
 		defer func() { <-publicVideoASRSlots }()
 	case <-u.Ctx.Done():
-		return nil, "", u.Ctx.Err()
+		return "", u.Ctx.Err()
 	}
 	dir, err := os.MkdirTemp("", "posta-local-asr-*")
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	defer os.RemoveAll(dir)
 	ffmpeg := u.Cfg.FFmpeg
@@ -104,35 +115,52 @@ func (u *U) transcribePublicVideo(path, mime string, duration float64) ([]byte, 
 	ctx, cancel := context.WithTimeout(u.Ctx, 90*time.Second)
 	defer cancel()
 	if !acquireFFmpeg(ctx) {
-		return nil, "", ctx.Err()
+		return "", ctx.Err()
 	}
-	err = exec.CommandContext(ctx, ffmpeg, "-v", "error", "-xerror", "-i", path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-y", wav).Run()
+	err = exec.CommandContext(ctx, ffmpeg, "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-i", path, "-map", "0:a:0", "-t", "122", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-y", wav).Run()
 	releaseFFmpeg()
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
-	b, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", wav).Output()
+	b, err := exec.CommandContext(ctx, ffprobe, "-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration", "-of", "csv=p=0", wav).Output()
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	audioDuration, err := strconv.ParseFloat(strings.TrimSpace(string(b)), 64)
 	if err != nil || math.IsNaN(audioDuration) || math.IsInf(audioDuration, 0) || math.Abs(audioDuration-duration) > 1 {
-		return nil, "", errors.New("audio duration mismatch")
+		return "", errors.New("audio duration mismatch")
 	}
 	prefix := filepath.Join(dir, "transcript")
 	asrCtx, asrCancel := context.WithTimeout(u.Ctx, 180*time.Second)
 	defer asrCancel()
 	err = exec.CommandContext(asrCtx, bin, "-m", model, "-f", wav, "-l", "auto", "-t", "4", "-ojf", "-of", prefix).Run()
 	if err != nil {
-		return nil, "", err
+		return "", err
 	}
 	raw, err := os.ReadFile(prefix + ".json")
 	if err != nil || len(raw) > 4<<20 {
-		return nil, "", errors.New("transcript unavailable")
+		return "", errors.New("transcript unavailable")
 	}
-	transcript, err := completeWhisperTranscript(raw, audioDuration)
+	return completeWhisperTranscript(raw, audioDuration)
+}
+
+func (u *U) transcribePublicVideo(path, mime string, duration float64) ([]byte, string, error) {
+	transcript, err := u.transcribeLocalAudio(path, duration)
 	if err != nil {
 		return nil, "", err
+	}
+	dir, err := os.MkdirTemp("", "posta-local-visual-*")
+	if err != nil {
+		return nil, "", err
+	}
+	defer os.RemoveAll(dir)
+	ffmpeg := u.Cfg.FFmpeg
+	if ffmpeg == "" {
+		ffmpeg = "ffmpeg"
+	}
+	ffprobe := u.Cfg.FFprobe
+	if ffprobe == "" {
+		ffprobe = "ffprobe"
 	}
 	ext := ".mp4"
 	if mime == "video/webm" {
@@ -146,12 +174,12 @@ func (u *U) transcribePublicVideo(path, mime string, duration float64) ([]byte, 
 	if !acquireFFmpeg(visualCtx) {
 		return nil, "", visualCtx.Err()
 	}
-	err = exec.CommandContext(visualCtx, ffmpeg, "-v", "error", "-xerror", "-i", path, "-map", "0:v:0", "-c:v", "copy", "-an", "-y", visual).Run()
+	err = exec.CommandContext(visualCtx, ffmpeg, "-v", "error", "-xerror", "-protocol_whitelist", "file,pipe", "-i", path, "-map", "0:v:0", "-c:v", "copy", "-an", "-y", visual).Run()
 	releaseFFmpeg()
 	if err != nil {
 		return nil, "", err
 	}
-	b, err = exec.CommandContext(visualCtx, ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", visual).Output()
+	b, err := exec.CommandContext(visualCtx, ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", visual).Output()
 	if err != nil {
 		return nil, "", err
 	}

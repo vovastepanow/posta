@@ -3,7 +3,6 @@ package posta
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"net/http"
 	"os"
 	"os/exec"
@@ -112,7 +111,7 @@ func (u *U) classifyPublicVideoFile(path, caption string) ([]string, bool) {
 	transcript := ""
 	if audioStreams == 1 {
 		duration, e := strconv.ParseFloat(info.Format.Duration, 64)
-		if e != nil || duration <= 0 || duration > 120 || math.IsNaN(duration) || math.IsInf(duration, 0) {
+		if e != nil || !validPublicAudioDuration(duration) {
 			u.classificationReason = "video_audio_unavailable"
 			return nil, false
 		}

@@ -2,6 +2,7 @@ package posta
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 )
 
@@ -28,5 +29,18 @@ func TestCompleteWhisperTranscriptRejectsMissingOrUncertainAudio(t *testing.T) {
 				t.Fatalf("text=%q err=%v", out, err)
 			}
 		})
+	}
+}
+
+func TestPublicAudioDurationBound(t *testing.T) {
+	for _, duration := range []float64{-1, 0, 120.01, math.NaN(), math.Inf(1)} {
+		if validPublicAudioDuration(duration) {
+			t.Fatalf("invalid duration accepted: %v", duration)
+		}
+	}
+	for _, duration := range []float64{.1, 1, 120} {
+		if !validPublicAudioDuration(duration) {
+			t.Fatalf("valid duration rejected: %v", duration)
+		}
 	}
 }
