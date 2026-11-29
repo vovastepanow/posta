@@ -91,3 +91,22 @@ func TestLiteralSearchKeepsFullCompoundIntent(t *testing.T) {
 		t.Fatalf("inventory truncated compound intent: %v", terms)
 	}
 }
+
+func TestTopicInventoryVariantsKeepLiteralAndTranslations(t *testing.T) {
+	query := "Новости робототехники без рекламы"
+	profile := &TopicProfile{Queries: []string{"робототехника", "автономные машины"}}
+	plan := QueryPlan{RU: []string{query, "роботы"}, EN: []string{"robots", "autonomous vehicles"}}
+	got := publicInventoryTerms(query, topicInventoryVariants(query, plan, profile))
+	want := []string{query, "robots", "autonomous vehicles", "робототехника"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("inventory terms = %v, want %v", got, want)
+	}
+	got = publicInventoryTerms(query, topicInventoryVariants(query, QueryPlan{}, profile))
+	if !slices.Equal(got, []string{query, "робототехника", "автономные машины"}) {
+		t.Fatalf("existing hints lost when planner unavailable: %v", got)
+	}
+	got = publicInventoryTerms(query, topicInventoryVariants(query, QueryPlan{}, nil))
+	if !slices.Equal(got, []string{query}) {
+		t.Fatalf("cold start changed literal intent: %v", got)
+	}
+}

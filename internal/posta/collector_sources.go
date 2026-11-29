@@ -561,14 +561,22 @@ func (u *U) collectPostsByPlatform(topic string) map[string][]jx.M {
 		u.Log("Поиск постов: YouTube %d (запросов %d), Telegram %d (запросов %d), VK %d (запросов %d) — кандидаты для проверки.",
 			len(search.By[PlatformRSS]), search.Done["youtube"], len(search.By[PlatformTelegram]), search.Done["telegram"], len(search.By[PlatformVK]), search.Done["vk"])
 	}
+	// Share one plan between the index and native searches. When native
+	// search is disabled, use only existing profile hints (no extra AI call).
+	var topicPlan QueryPlan
+	nativeSearch := u.TBool("post_search") && u.CurrentQuery() == ""
+	if nativeSearch && u.Alive() {
+		topicPlan = u.QuerySearchPlan(topic, topic)
+	}
 	// Search across legacy topic boundaries; candidates still need admission.
-	if u.CurrentQuery() == "" && !u.TopicIsRestricted(topic) {
+	if u.TBool("public_open_search") && u.CurrentQuery() == "" && !u.TopicIsRestricted(topic) {
 		query := collectorRetrievalQuery(topic, "", u.openProfilesEnabled())
 		if query == "" {
 			query = TopicBase(topic)
 		}
+		variants := topicInventoryVariants(query, topicPlan, u.TopicProfileForPrompts(query))
 		count := 0
-		for platform, posts := range u.searchPublicInventory(query, sourceAllowed) {
+		for platform, posts := range u.searchPublicInventory(query, sourceAllowed, variants...) {
 			count += len(posts)
 			by[platform] = mergePublicPosts(by[platform], posts)
 		}
@@ -588,11 +596,10 @@ func (u *U) collectPostsByPlatform(topic string) map[string][]jx.M {
 		u.Log("Источники: %s.", strings.Join(notes, ", "))
 	}
 	u.Log("%s", platformSummaryLine(rep, true))
-	if u.TBool("post_search") && u.CurrentQuery() == "" && u.Alive() {
+	if nativeSearch && u.Alive() {
 		// These search platforms were previously used only with an explicit query.
-		plan := u.QuerySearchPlan(topic, topic)
 		off := u.querySearchOffset("topic:" + literalIntentKey(topic))
-		extra, _ := u.searchEngineRun(plan, off, time.Duration(min(45, u.TInt("query_search_seconds")))*time.Second,
+		extra, _ := u.searchEngineRun(topicPlan, off, time.Duration(min(45, u.TInt("query_search_seconds")))*time.Second,
 			map[string]bool{"Rutube": true, "9GAG": true, "Lemmy": true, "Mastodon": true, "Joyreactor": true})
 		for platform, posts := range extra {
 			by[platform] = append(by[platform], posts...)

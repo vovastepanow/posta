@@ -120,6 +120,14 @@ func queryPlanInventoryVariants(plan QueryPlan) []string {
 	return variants
 }
 
+// Use the same bilingual retrieval budget in ordinary and explicit search.
+// Existing exact-profile queries also work when the planning model is down.
+func topicInventoryVariants(query string, plan QueryPlan, profile *TopicProfile) []string {
+	plan = queryPlanIncludeOriginal(query, plan)
+	plan = topicFastQueryPlan(plan, profile)
+	return queryPlanInventoryVariants(plan)
+}
+
 // queryPlanFallback — без модели: сам запрос, хэштег из него и самое длинное слово как обязательное.
 func queryPlanFallback(query string) QueryPlan {
 	return QueryPlan{RU: []string{query}, EN: []string{query}, Hashtags: []string{"#" + spacesAllRe.ReplaceAllString(query, "")}, Must: []string{longestWord(query)}}
