@@ -72,6 +72,16 @@ func TestVisiblePoolQuotaPostgres(t *testing.T) {
 	if shown := u.PoolForCurrentTopic(); len(shown) != 1 || !PostItemHasVideo(shown[0]) {
 		t.Fatalf("video-only view = %v", shown)
 	}
+	u.run = &Run{}
+	if u.AddItemToPoolSafely(jx.Copy(photo)) || u.run.PoolOutcomes["pool_hidden"] != 1 {
+		t.Fatalf("hidden post insertion not diagnosed: %v", u.run.PoolOutcomes)
+	}
+	if u.AddItemToPoolSafely(jx.Copy(video)) || u.run.PoolOutcomes["pool_repeat_memory"]+u.run.PoolOutcomes["pool_known_content"]+u.run.PoolOutcomes["pool_duplicate"] != 1 {
+		t.Fatalf("duplicate post insertion not diagnosed: %v", u.run.PoolOutcomes)
+	}
+	if u.run.PoolOutcomes["pool_saved"] != 0 {
+		t.Fatalf("rejected post counted as saved: %v", u.run.PoolOutcomes)
+	}
 	if err := u.SaveSettings(jx.M{"video_only": false}); err != nil {
 		t.Fatal(err)
 	}
