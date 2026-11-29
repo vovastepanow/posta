@@ -26,6 +26,7 @@ func Exec(ctx context.Context, name string, args []string, timeout time.Duration
 		cmd.Env = env
 	}
 	var stdout, stderr bytes.Buffer
+	var scanErr error
 	cmd.Stderr = &stderr
 	if onLine != nil {
 		pipe, err := cmd.StdoutPipe()
@@ -40,6 +41,11 @@ func Exec(ctx context.Context, name string, args []string, timeout time.Duration
 		for sc.Scan() {
 			onLine(sc.Text())
 		}
+		if scanErr = sc.Err(); scanErr != nil {
+			// Stop the child before Wait: a failed scanner no longer drains
+			// stdout, so the child could otherwise block on a full pipe.
+			cancel()
+		}
 	} else {
 		cmd.Stdout = &stdout
 		if err := cmd.Start(); err != nil {
@@ -50,6 +56,10 @@ func Exec(ctx context.Context, name string, args []string, timeout time.Duration
 	r := ExecResult{Stdout: stdout.String(), Stderr: stderr.String()}
 	if ctx.Err() == context.DeadlineExceeded {
 		r.Code, r.Stderr = -1, "Превышено время ожидания."
+		return r
+	}
+	if scanErr != nil {
+		r.Code, r.Stderr = -1, "Ошибка чтения вывода программы: "+scanErr.Error()
 		return r
 	}
 	if err != nil {
