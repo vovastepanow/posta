@@ -128,8 +128,32 @@ func TestAutopilotDirectComplexPostgres(t *testing.T) {
  if a.MediaExisting(jx.Str(saved,"video_local"))=="" || a.MediaExisting(jx.Str(saved,"image_local"))=="" {t.Fatal("video or poster missing")}
  found:=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return id==source})
  if len(found)!=1 || CandidatePostKey(found[0].post)!=CandidatePostKey(video) {t.Fatalf("neutral video search=%v",found)}
+ if found=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{source},func(id string)bool{return true});len(found)!=0 {t.Fatal("blocked source searchable")}
+ if found=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return false});len(found)!=0 {t.Fatal("disallowed source searchable")}
+
  if err=a.deliverAutopilotDirectTopicContent(ctx,job);err!=nil {t.Fatal(err)}
  if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM pool_items WHERE user_id=$1 AND data->>'video_local'=$2`,owner,jx.Str(saved,"video_local")).Scan(&count);err!=nil || count!=1 {t.Fatalf("video delivery: %d %v",count,err)}
  if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(video));err!=nil {t.Fatal(err)}
  if found=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return id==source});len(found)!=0 {t.Fatal("edited video still searchable")}
+
+ // Mixed albums need a complete joint assessment, but must never publish
+ // the partial video-only observation as a description of the entire album.
+ mixed:=jx.M{"source_url":"https://t.me/direct_complex_digest","url":"https://t.me/direct_complex_digest/3","posted_at":time.Now().Unix(),"text":"Смешанный альбом с фото и видео.","image":"https://example.org/mixed.png","gallery":[]jx.M{{"image":"https://example.org/mixed.png"},{"image":"https://example.org/cover.png","video":"https://example.org/mixed.mp4"}}}
+ defer d.Pool.Exec(ctx,`DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(mixed))
+ members,ok:=autopilotDirectComplexMembers(source,mixed,time.Now().Unix())
+ if !ok || len(members)!=2 {t.Fatalf("mixed album members=%v",members)}
+ complete,err:=prepareAutopilotMedia(ctx,mixed,members,func(member jx.M)([]byte,error){return first,nil},func(url,caption string)([]byte,[][]byte,string,error){
+  return videoBytes,[][]byte{second.Bytes()},"Редкая метка: гидродинамика.",nil
+ })
+ if err!=nil || !preparedAutopilotMediaValid(members,complete) {t.Fatalf("mixed album preparation=%v",err)}
+ verdict:=jx.M{"advertising":false,"relevance":95,"topic_match":true,"model":"test","description":"Полезный смешанный альбом","why_relevant":"Соответствует запросу","tags":[]any{},"format":"photo"}
+ broken:=complete
+ broken.frames=[][]byte{second.Bytes(),first}
+ if saved,err:=a.saveAutopilotDirectComplexResult(ctx,job,source,mixed,verdict,broken);err!=nil || saved {t.Fatalf("mismatched frames accepted: %v %v",saved,err)}
+ if saved,err:=a.saveAutopilotDirectComplexResult(ctx,job,source,mixed,verdict,complete);err!=nil || !saved {t.Fatalf("mixed album save: %v %v",saved,err)}
+ if err=d.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results WHERE topic_key=$1 AND source_id=$2 AND post_hash=$3`,key,source,repeatDigest(CandidatePostKey(mixed))).Scan(&raw,&proof);err!=nil {t.Fatal(err)}
+ saved=jx.Unmarshal(raw)
+ if !autopilotDirectPostProof(source,saved,jx.Unmarshal(proof),time.Now().Unix()) {t.Fatal("mixed album proof invalid")}
+ if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM public_post_media_observations WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(mixed)).Scan(&count);err!=nil || count!=0 {t.Fatalf("partial neutral observation published: %d %v",count,err)}
 }
+
