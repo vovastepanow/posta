@@ -75,7 +75,20 @@ func autopilotRSSReadMatchesSource(feed, final string) bool {
 		return false
 	}
 	host := func(u *url.URL) string { return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") }
-	return host(original) == host(resolved)
+	if host(original) != host(resolved) {
+		return false
+	}
+	// A category, federated community or social profile is not the whole
+	// domain. Same-host redirects to another publisher are not migrations.
+	path := strings.TrimSuffix(original.Path, "/")
+	switch {
+	case strings.HasPrefix(path, "/feeds/c/"),
+		strings.HasPrefix(path, "/@"),
+		host(original) == "bsky.app" && strings.HasPrefix(path, "/profile/"),
+		host(original) == "habr.com" && strings.HasPrefix(path, "/ru/rss/hubs/"):
+		return path == strings.TrimSuffix(resolved.Path, "/") && original.RawQuery == resolved.RawQuery
+	}
+	return true
 }
 
 // Return the validated document with the response so callers can reuse the

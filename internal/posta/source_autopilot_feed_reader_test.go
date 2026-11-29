@@ -161,3 +161,16 @@ func TestAutopilotNativeListingRequiresExactPublisherEndpoint(t *testing.T) {
 		}
 	}
 }
+
+func TestAutopilotScopedRSSCannotMoveToDifferentPublisherOnSameHost(t *testing.T) {
+	for _, tc := range []struct{ feed, foreign string }{
+		{"https://lemmy.world/feeds/c/cats.xml", "https://lemmy.world/feeds/c/dogs.xml"},
+		{"https://example.social/@alice.rss", "https://example.social/@bob.rss"},
+		{"https://bsky.app/profile/did:plc:abcdefghijklmnopqrstuvwx/rss", "https://bsky.app/profile/did:plc:zyxwvutsrqponmlkjihgfedc/rss"},
+		{"https://habr.com/ru/rss/hubs/python/articles/all/", "https://habr.com/ru/rss/hubs/java/articles/all/"},
+	} {
+		if !autopilotRSSReadMatchesSource(tc.feed, tc.feed) || autopilotRSSReadMatchesSource(tc.feed, tc.foreign) {
+			t.Fatalf("scoped identity lost: %s -> %s", tc.feed, tc.foreign)
+		}
+	}
+}
