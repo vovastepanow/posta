@@ -574,6 +574,12 @@ func queryLex(item jx.M, plan QueryPlan) float64 {
 
 // queryDedupKey — один и тот же пост или картинка на разных площадках.
 func queryDedupKey(it jx.M) string {
+	// Articles can share a publisher's cover without sharing their content.
+	if len(jx.Map(it, "article")) > 0 || jx.Bool(it, "article_source") {
+		if key := CandidatePostKey(it); key != "" {
+			return key
+		}
+	}
 	if PostItemHasVideo(it) {
 		// A thumbnail is not the identity of a video.
 		if page := jx.Str(it, "video_page"); page != "" {
