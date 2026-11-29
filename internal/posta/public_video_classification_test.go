@@ -90,6 +90,18 @@ func TestPublicVideoSendsWholeSilentFileAndRejectsAudio(t *testing.T) {
 	if unsafe || tags == nil || len(tags) != 0 || calls != 1 {
 		t.Fatalf("tags=%v unsafe=%v calls=%d reason=%s", tags, unsafe, calls, u.classificationReason)
 	}
+	// Fast-start MP4 metadata can remain readable after data is truncated.
+	// Such a file must never reach the provider, even if a preview exists.
+	truncated := filepath.Join(dir, "truncated.mp4")
+	if out, err := exec.Command(ffmpeg, "-v", "error", "-i", silent, "-c", "copy", "-movflags", "+faststart", "-y", truncated).CombinedOutput(); err != nil {
+		t.Fatalf("create fast-start fixture: %s %v", out, err)
+	}
+	broken, err := os.ReadFile(truncated)
+	if err != nil { t.Fatal(err) }
+	if err = os.WriteFile(truncated, broken[:len(broken)*4/5], 0600); err != nil { t.Fatal(err) }
+	if tags, unsafe = u.classifyPublicVideoFile(truncated, "Робот дома"); tags != nil || unsafe || calls != 1 {
+		t.Fatalf("truncated file classified: %v %v %d",tags,unsafe,calls)
+	}
 	tags, unsafe = u.classifyPublicVideoFile(audio, "Робот дома")
 	if tags != nil || unsafe || calls != 1 || u.classificationReason != "video_audio_unavailable" {
 		t.Fatalf("audio silently ignored: %v %v %d %s", tags, unsafe, calls, u.classificationReason)

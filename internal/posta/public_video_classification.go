@@ -40,6 +40,9 @@ func (u *U) classifyPublicVideo(rawURL, caption string) ([]string, bool) {
 	f.Close()
 	defer os.Remove(path)
 	for hop := 0; hop <= 3; hop++ {
+		if !autopilotPublicPostURL(rawURL, true) {
+			break
+		}
 		r, err := u.FetchPublic(rawURL, FetchOpts{MaxBytes: publicClassificationVideoMaxBytes, Timeout: 90 * time.Second, Dest: path})
 		if err != nil {
 			u.classificationReason = "video_unavailable"
@@ -49,7 +52,7 @@ func (u *U) classifyPublicVideo(rawURL, caption string) ([]string, bool) {
 			rawURL = RSSAbsoluteURL(rawURL, r.Location)
 			continue
 		}
-		if !r.OK {
+		if !r.OK || r.Status == http.StatusPartialContent {
 			u.classificationReason = "video_unavailable"
 			return nil, false
 		}
@@ -67,7 +70,7 @@ func (u *U) classifyPublicVideoFile(path, caption string) ([]string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(u.Ctx, 30*time.Second)
 	defer cancel()
-	data, err := exec.CommandContext(ctx, probe, "-v", "error", "-show_entries", "stream=codec_type:format=duration", "-of", "json", path).Output()
+	data, err := exec.CommandContext(ctx, probe, "-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "stream=codec_type:format=duration", "-of", "json", path).Output()
 	var info struct {
 		Streams []struct {
 			Type string `json:"codec_type"`
@@ -106,6 +109,10 @@ func (u *U) classifyPublicVideoFile(path, caption string) ([]string, bool) {
 	mime := http.DetectContentType(video)
 	if mime != "video/mp4" && mime != "video/webm" && mime != "video/mpeg" {
 		u.classificationReason = "video_format_unsupported"
+		return nil, false
+	}
+	if !u.publicVideoDecodesCompletely(path) {
+		u.classificationReason = "video_decode_incomplete"
 		return nil, false
 	}
 	transcript := ""
@@ -160,4 +167,18 @@ func (u *U) classifyPublicVideoFile(path, caption string) ([]string, bool) {
 	}
 	u.recordPublicMediaDescription(description)
 	return []string{}, false
+}
+
+// A valid container header and readable thumbnails do not prove that the
+// complete video is decodable. Refuse truncated/corrupt streams before
+// spending a model call; no remote protocol or partial decode is allowed.
+func (u *U) publicVideoDecodesCompletely(path string) bool {
+ ffmpeg:=u.Cfg.FFmpeg
+ if ffmpeg=="" {ffmpeg="ffmpeg"}
+ ctx,cancel:=context.WithTimeout(u.Ctx,90*time.Second)
+ defer cancel()
+ if !acquireFFmpeg(ctx) {return false}
+ defer releaseFFmpeg()
+ err:=exec.CommandContext(ctx,ffmpeg,"-v","error","-xerror","-err_detect","explode","-protocol_whitelist","file,pipe","-threads","2","-i",path,"-map","0:v:0","-map","0:a?","-f","null","-").Run()
+ return err==nil
 }
