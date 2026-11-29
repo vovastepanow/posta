@@ -465,7 +465,7 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 	// their requested 3-hour checks silently waited for the 24-hour search
 	// cadence. A due backlog gets a 2-minute retry; future 429/cooldown and
 	// rejection dates are never pulled forward.
-	if err == nil && !job.WarmOnly {
+	if err == nil && (!job.WarmOnly || nextInterval < 6*time.Hour) {
 		var earliest int64
 		checkErr := a.DB.Pool.QueryRow(ctx, `SELECT COALESCE(MIN(
 			CASE WHEN next_check_at <= $3 THEN $3+120 ELSE next_check_at END),0)
@@ -476,6 +476,11 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 			job.Scope, job.TopicKey, time.Now().Unix()).Scan(&earliest)
 		if checkErr == nil && earliest > 0 {
 			nextInterval = autopilotNextReviewDelay(nextInterval, time.Now(), earliest)
+			if job.WarmOnly {
+				// Let incomplete starter profiles make progress without
+				// monopolizing the worker or waking every two minutes.
+				nextInterval = max(nextInterval, 15*time.Minute)
+			}
 		} else if checkErr != nil && ctx.Err() == nil {
 			log.Printf("автопилот: срок проверки источников: %v", checkErr)
 		}

@@ -25,6 +25,18 @@ func (u *U) autopilotFindPublicSocial(query, platform string) []DiscoveryCandida
 			return found
 		}
 	}
+	// Prefer the public VK directory as well: the live smoke confirmed it
+	// returns publishers even when generic search ignores site:vk.com.
+	// An empty or unavailable directory still permits web discovery.
+	if platform == PlatformVK && u.Ctx.Err() == nil &&
+		autopilotBudgetError(u.Ctx) == nil && !autopilotSearchFetchCapReached(u.Ctx) {
+		if found, err := autopilotVKDirectoryCandidates(query, u.RSSGet); err == nil && len(found) > 0 {
+			if u.discoverySearchObservation != nil {
+				u.discoverySearchObservation(platform, query, "ok")
+			}
+			return found
+		}
+	}
 	host := "t.me"
 	if platform == PlatformVK {
 		host = "vk.com"
@@ -40,14 +52,6 @@ func (u *U) autopilotFindPublicSocial(query, platform string) []DiscoveryCandida
 		r = u.autopilotPublisherSearch(search, platform)
 	}
 	out, status := autopilotPublicSocialSearchCandidates(r, query, platform)
-	// The existing public VK catalog is independent of the web search
-	// index. Use it only when the index supplied no valid publishers.
-	if platform == PlatformVK && len(out) == 0 && u.Ctx.Err() == nil &&
-		autopilotBudgetError(u.Ctx) == nil && !autopilotSearchFetchCapReached(u.Ctx) {
-		if found, err := autopilotVKDirectoryCandidates(query, u.RSSGet); err == nil && len(found) > 0 {
-			out, status = found, "ok"
-		}
-	}
 	if u.discoverySearchObservation != nil {
 		u.discoverySearchObservation(platform, query, status)
 	}
