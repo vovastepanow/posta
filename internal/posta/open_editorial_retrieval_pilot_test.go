@@ -3,6 +3,9 @@ package posta
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -10,6 +13,7 @@ import (
 
 	"posta/internal/db"
 	"posta/internal/jx"
+	"posta/internal/llm"
 )
 
 // Experimental comparison only. An OR query is candidate retrieval, not
@@ -119,5 +123,70 @@ func TestOpenEditorialLexicalPilotPostgres(t *testing.T) {
 		enc:=json.NewEncoder(f)
 		enc.SetIndent("","  ")
 		if err=enc.Encode(jx.M{"schema":1,"scope":"frozen_text_candidate_retrieval","unique_posts":len(unique),"known_pairs":len(cases),"queries":report});err!=nil {t.Fatal(err)}
+	}
+}
+
+func TestOpenEditorialRetrievalPlannerPostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_TEST_PG")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	d, err := db.Open(ctx, dsn)
+	if err != nil { t.Fatal(err) }
+	defer d.Close()
+	if _, err = d.Migrate(ctx); err != nil { t.Fatal(err) }
+	var cases []openPilotCase
+	for _, c := range loadOpenPilot(t) {
+		if strings.Contains(c.Topic, "кошках") { cases = append(cases, c) }
+	}
+	if len(cases) != 6 { t.Fatal("unexpected fixture group") }
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completions" {
+			_ = json.NewEncoder(w).Encode(jx.M{"data": []any{}})
+			return
+		}
+		calls++
+		body, err := io.ReadAll(r.Body)
+		if err != nil { t.Error(err); return }
+		if !strings.Contains(string(body), "кошках") { t.Error("planner did not receive original topic") }
+		for _, c := range cases {
+			if strings.Contains(string(body), c.URL) { t.Error("planner received a fixture URL") }
+		}
+		_ = json.NewEncoder(w).Encode(jx.M{"choices": []any{jx.M{"message": jx.M{
+			"content": `{"ru":["домашние кошки"],"en":["cats","pet cats"],"hashtags":[],"must":[]}`,
+		}}}})
+	}))
+	defer srv.Close()
+	a := &App{DB:d,Mem:NewMemCache(100),ctx:ctx}
+	if err = a.LoadCatalog(ctx); err != nil { t.Fatal(err) }
+	a.LLM = llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter(srv.URL,"test","",""))
+	a.LLM.LoadSettings = func() llm.Settings {
+		s := llm.Preset("free")
+		s.Roles[llm.RoleSmart] = llm.RoleConfig{Primary:llm.FreeVision}
+		return s
+	}
+	attempts:=0
+	var rows []openEditorialRetrievalRow
+	u:=a.User(llm.WithCallGate(ctx,openEditorialAuditGate(&attempts,1)),"",nil)
+	status:=runOpenEditorialRetrieval(u,cases,func()bool{return attempts>=1},func(r []openEditorialRetrievalRow){rows=r})
+	if status!="completed" || calls!=1 || attempts!=1 || len(rows)!=1 ||
+		rows[0].Literal==nil || rows[0].Planned==nil ||
+		rows[0].Literal.RetrievedPositive!=0 || rows[0].Planned.RetrievedPositive!=3 {
+		t.Fatalf("status=%s calls=%d attempts=%d rows=%+v",status,calls,attempts,rows)
+	}
+	for _,c:=range cases {
+		var n int
+		if err=d.Pool.QueryRow(ctx,"SELECT count(*) FROM public_posts WHERE data->>'url'=$1",c.URL).Scan(&n);err!=nil || n!=0 {
+			t.Fatalf("audit wrote a frozen post to inventory: count=%d err=%v",n,err)
+		}
+	}
+	// A zero-budget run must still report the literal baseline and unknown
+	// model retrieval, never convert missing responses to zero recall.
+	status=runOpenEditorialRetrieval(u,cases,func()bool{return true},func(r []openEditorialRetrievalRow){rows=r})
+	if status!="partial" || calls!=1 || rows[0].Literal==nil || rows[0].Planned!=nil {
+		t.Fatalf("unavailable planning should remain unknown: status=%s rows=%+v",status,rows)
 	}
 }

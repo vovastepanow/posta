@@ -78,7 +78,7 @@ jobs:
         env:
           POSTA_TEST_PG: postgres://posta:ephemeral_ci_only@localhost:5432/posta_open_audit?sslmode=disable
           POSTA_OPEN_AUDIT_RETRIEVAL_RESULT: ${{ runner.temp }}/open-editorial-retrieval-pilot.json
-        run: go test ./internal/posta -run '^TestOpenEditorialLexicalPilotPostgres$' -v -count=1 -timeout=2m
+        run: go test ./internal/posta -run '^TestOpenEditorial(LexicalPilot|RetrievalPlanner)Postgres$' -v -count=1 -timeout=2m
       - name: Retain decisions, coverage and confusion matrix
         if: always()
         uses: actions/upload-artifact@v4
