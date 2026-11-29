@@ -516,9 +516,10 @@ func calendar(c *Ctx) (any, error) {
 			"item_key": jx.Str(e, "record"), "image_key": src, "duplicate": checkDuplicate(jx.M{"image": src, "text": jx.Str(e, "text")}, jx.Str(e, "channel"))})
 		posts = append(posts, jx.Merge(p, thumbFields(e)))
 	}
-	sent := u.Published(200)
+	// Both views use the same newest-first history snapshot.
+	sent := u.Published(500)
 	var sentPosts []jx.M
-	for _, e := range sent {
+	for _, e := range sent[:min(200, len(sent))] {
 		at := jx.Int(e, "scheduled_for")
 		if at == 0 {
 			at = jx.Int(e, "at")
@@ -532,7 +533,7 @@ func calendar(c *Ctx) (any, error) {
 			"kind": jx.Str(e, "kind"), "duration": jx.Int(e, "duration"), "poll": false}), thumbFields(e)))
 	}
 	pending := false
-	external := c.A.CalendarExternalPosts(chans, u.Published(500), &pending)
+	external := c.A.CalendarExternalPosts(chans, sent, &pending)
 	all := append(append(external, sentPosts...), posts...)
 	var hint any
 	if h := jx.Map(u.Settings(), "hints"); h != nil {
