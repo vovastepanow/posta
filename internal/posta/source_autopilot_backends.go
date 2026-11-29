@@ -39,6 +39,9 @@ var autopilotSearchRegistry = []autopilotSearchBackend{
 	{"Reddit", "search_reddit", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
 		return u.autopilotFindReddit(query)
 	}},
+	{"Пикабу", "search_pikabu", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+		return u.discoveryFindPikabu([]string{query})
+	}},
 	{"Хабр", "autopilot_search_habr", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
 		return u.autopilotFindHabr(query, int(turn%11))
 	}},

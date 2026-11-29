@@ -3,6 +3,7 @@ package posta
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -68,6 +69,7 @@ func pikabuSearchCommunities(data []byte) ([]DiscoveryCandidate, error) {
 		return nil, err
 	}
 	var out []DiscoveryCandidate
+	recognized := false
 	pikabuWalk(doc, func(n *html.Node) {
 		if n.Type != html.ElementNode || n.Data != "script" || pikabuAttr(n, "data-entry") != "search" || n.FirstChild == nil {
 			return
@@ -77,16 +79,17 @@ func pikabuSearchCommunities(data []byte) ([]DiscoveryCandidate, error) {
 				Communities []struct {
 					Name   string `json:"name"`
 					Link   string `json:"link"`
-					Locked bool   `json:"is_locked"`
-					NSFW   bool   `json:"is_nsfw"`
+					Locked *bool  `json:"is_locked"`
+					NSFW   *bool  `json:"is_nsfw"`
 				} `json:"communities"`
 			} `json:"found"`
 		}
-		if json.Unmarshal([]byte(n.FirstChild.Data), &config) != nil {
+		if json.Unmarshal([]byte(n.FirstChild.Data), &config) != nil || config.Found.Communities == nil {
 			return
 		}
+		recognized = true
 		for _, c := range config.Found.Communities {
-			if c.Locked || c.NSFW {
+			if c.Locked == nil || *c.Locked || c.NSFW == nil || *c.NSFW {
 				continue
 			}
 			id := pikabuCommunityURL("https://pikabu.ru/community/" + c.Link)
@@ -95,6 +98,9 @@ func pikabuSearchCommunities(data []byte) ([]DiscoveryCandidate, error) {
 			}
 		}
 	})
+	if !recognized {
+		return nil, errors.New("unrecognized Pikabu search response")
+	}
 	return out, nil
 }
 
@@ -195,27 +201,60 @@ func nodeText(n *html.Node) string {
 	return strings.Join(parts, " ")
 }
 
+// Read the site's own community directory before relying on web indexes.
+func autopilotFindPikabuWith(query string, fetch func(string, int64, time.Duration, string) FetchResultURL) ([]DiscoveryCandidate, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, nil
+	}
+	raw := "https://pikabu.ru/search?q=" + url.QueryEscape(query)
+	r := fetch(raw, 4<<20, 15*time.Second, BrowserUA)
+	final, err := url.Parse(r.URL)
+	if !r.OK || r.Status == 206 || err != nil || final.Scheme != "https" || final.Host != "pikabu.ru" ||
+		final.User != nil || final.Fragment != "" || final.Path != "/search" || final.Query().Get("q") != query {
+		return nil, errors.New("Pikabu public search unavailable")
+	}
+	found, err := pikabuSearchCommunities(r.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	var out []DiscoveryCandidate
+	seen := map[string]bool{}
+	for _, c := range found {
+		// The catalog still lowercases ordinary RSS identities. Do not
+		// guess whether two differently cased Pikabu slugs are identical.
+		id, ok := autopilotCandidateID(c)
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		c.Origin, c.OriginKind = fmt.Sprintf("поиск сообществ Пикабу «%s»", query), "other"
+		out = append(out, c)
+		if len(out) >= 8 {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (u *U) discoveryFindPikabu(queries []string) []DiscoveryCandidate {
 	if !u.TBool("search_pikabu") {
 		return nil
 	}
 	var out []DiscoveryCandidate
 	for _, q := range queries[:min(2, len(queries))] {
-		r := u.RSSGet("https://pikabu.ru/search?q="+url.QueryEscape(q), 4<<20, 15*time.Second, BrowserUA)
-		if !r.OK {
-			u.Log("-> Пикабу «%s»: поиск недоступен: %s.", q, fetchFailure(r.FetchResult))
-			continue
-		}
-		found, err := pikabuSearchCommunities(r.Bytes)
+		found, err := autopilotFindPikabuWith(q, u.RSSGet)
+		status := "empty"
 		if err != nil {
+			status = "unavailable"
 			u.Log("-> Пикабу «%s»: %s", q, err)
-			continue
+		} else if len(found) > 0 {
+			status = "ok"
 		}
-		for _, c := range found {
-			c.Origin, c.OriginKind = fmt.Sprintf("поиск сообществ Пикабу «%s»", q), "other"
-			out = append(out, c)
+		if u.discoverySearchObservation != nil {
+			u.discoverySearchObservation("pikabu", q, status)
 		}
-		u.Log("-> Пикабу «%s»: сообществ найдено %d.", q, len(found))
+		out = append(out, found...)
 	}
 	return out
 }

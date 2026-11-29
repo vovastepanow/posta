@@ -1055,3 +1055,26 @@ func TestAutopilotLiveVKDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestAutopilotLivePikabuDirectory(t *testing.T) {
+	if os.Getenv("POSTA_AUTOPILOT_LIVE") != "1" {
+		t.Skip("requires POSTA_AUTOPILOT_LIVE=1")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	defer cancel()
+	u := (&App{}).User(ctx, "", nil)
+	got, err := autopilotFindPikabuWith("кот", u.RSSGet)
+	t.Logf("PIKABU NATIVE: candidates=%d error=%v", len(got), err)
+	if err != nil || len(got) == 0 {
+		t.Skip("public Pikabu directory unavailable or empty")
+	}
+	for _, c := range got[:min(3, len(got))] {
+		res := u.RSSGet(c.ID, rssMaxBytes, 8*time.Second, BrowserUA)
+		if !res.OK {
+			t.Logf("PIKABU FEED: source=%s HTTP=%d", c.ID, res.Status)
+			continue
+		}
+		posts, reason := autopilotParseReviewListing(PlatformRSS, c.ID, c.ID, res)
+		t.Logf("PIKABU FEED: source=%s posts=%d reason=%s", c.ID, len(posts), reason)
+	}
+}
