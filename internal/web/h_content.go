@@ -359,15 +359,14 @@ func contentPool(c *Ctx) (any, error) {
 
 func getCurrentItem(c *Ctx) (any, error) {
 	u := c.U
-	if err := u.PruneOldPool(); err != nil {
+	pool, err := u.MaintainedPoolForCurrentTopic()
+	if err != nil {
 		return nil, err
 	}
-	u.PruneUnavailablePoolVideos()
 	topic := u.CurrentTopic()
 	if u.TopicSaveDenied(topic) != "" {
 		return jx.M{"status": "empty", "message": "Тема «" + topic + "» недоступна: выберите другую тему."}, nil
 	}
-	pool := u.PoolWithoutLostVideo(u.PoolForCurrentTopic())
 	if key := c.Q("item_key"); key != "" {
 		if item := posta.PoolFindItem(pool, key); item != nil {
 			return currentItemDisplay(c, item, nil), nil
@@ -429,14 +428,13 @@ func parserStatus(c *Ctx) (any, error) {
 // studioLive — сводка подбора: последние отобранные посты пула (новые сверху) и ход сборщика одним запросом.
 func studioLive(c *Ctx) (any, error) {
 	u := c.U
-	if err := u.PruneOldPool(); err != nil {
+	pool, err := u.MaintainedPoolForCurrentTopic()
+	if err != nil {
 		return nil, err
 	}
 	if err := u.PruneSelectedPosts(); err != nil {
 		return nil, err
 	}
-	u.PruneUnavailablePoolVideos()
-	pool := u.PoolWithoutLostVideo(u.PoolForCurrentTopic())
 	// The badge and recent feed describe the same visible pool snapshot.
 	poolCount := len(pool)
 	sort.SliceStable(pool, func(i, j int) bool { return jx.Int(pool[i], "timestamp") > jx.Int(pool[j], "timestamp") })

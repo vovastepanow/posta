@@ -113,12 +113,26 @@ func (u *U) visibleFreshPool(pool []jx.M, key string, visible func(jx.M) bool) [
 // PoolForCurrentTopic includes older visible records while fresh ones are
 // collected. Changing filters does not delete any saved records.
 func (u *U) PoolForCurrentTopic() []jx.M {
+	return u.selectCurrentPool(u.Pool())
+}
+
+// MaintainedPoolForCurrentTopic shares one checked storage snapshot between
+// housekeeping and display, instead of reloading the entire pool three times.
+func (u *U) MaintainedPoolForCurrentTopic() ([]jx.M, error) {
+	pool, err := u.maintainedPool()
+	if err != nil {
+		return nil, err
+	}
+	return u.PoolWithoutLostVideo(u.selectCurrentPool(pool)), nil
+}
+
+func (u *U) selectCurrentPool(pool []jx.M) []jx.M {
 	topic, key := u.CurrentTopic(), u.SearchTopicKey()
 	visible, err := u.poolVisibilityFilter(key)
 	if err != nil {
 		return nil
 	}
-	return u.selectPersonalPoolItems(u.Pool(), topic, key, visible)
+	return u.selectPersonalPoolItems(pool, topic, key, visible)
 }
 
 // ApplyVote — новый пул после голоса или nil (записи уже нет). save — до удаления записи.

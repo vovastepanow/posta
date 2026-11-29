@@ -14,38 +14,6 @@ func poolUnavailableVideo(it jx.M) bool {
 	return jx.Str(it, "video_via") == "ytdlp" && jx.Bool(it, "video_unavailable")
 }
 
-// PruneUnavailablePoolVideos removes failed videos, including records left by older versions.
-func (u *U) PruneUnavailablePoolVideos() {
-	before := u.Pool()
-	if !hasUnavailablePoolVideo(before) {
-		return
-	}
-	after, err := u.PoolUpdate(func(pool []jx.M) []jx.M {
-		if !hasUnavailablePoolVideo(pool) {
-			return nil
-		}
-		out := make([]jx.M, 0, len(pool))
-		for _, it := range pool {
-			if !poolUnavailableVideo(it) {
-				out = append(out, it)
-			}
-		}
-		return out
-	})
-	if err == nil {
-		u.MediaReleaseRemoved(u.Ctx, before, after)
-	}
-}
-
-func hasUnavailablePoolVideo(pool []jx.M) bool {
-	for _, it := range pool {
-		if poolUnavailableVideo(it) {
-			return true
-		}
-	}
-	return false
-}
-
 // poolVideoCacheLost checks the actual record, not its cover URL. A missing
 // cover is shared by text posts and coverless videos and is not an identity.
 func (a *App) poolVideoCacheLost(it jx.M) bool {
@@ -175,36 +143,43 @@ func poolPruneTimestamp(item jx.M) int64 {
 	return at
 }
 
-func (u *U) PruneOldPool() error {
-	cutoff := now() - 7*24*60*60
-	// Status polling should not acquire the content write lock when no
-	// record needs maintenance. Recheck inside the transaction if necessary.
+func poolNeedsMaintenance(item jx.M, cutoff int64) bool {
+	at := poolPruneTimestamp(item)
+	return at <= 0 || at < cutoff || poolUnavailableVideo(item)
+}
+
+// Maintain the existing age and failed-video policies in one transaction.
+// Return the exact resulting snapshot for the current display request.
+func (u *U) maintainedPool() ([]jx.M, error) {
+	at := now()
+	cutoff := at - 7*24*60*60
 	snapshot, err := u.poolLoadChecked(u.Ctx, u.DB.Pool, u.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	needed := false
 	for _, item := range snapshot {
-		if at := poolPruneTimestamp(item); at <= 0 || at < cutoff {
+		if poolNeedsMaintenance(item, cutoff) {
 			needed = true
 			break
 		}
 	}
 	if !needed {
-		return nil
+		return snapshot, nil
 	}
 	var before []jx.M
 	after, err := u.PoolUpdate(func(pool []jx.M) []jx.M {
 		kept := make([]jx.M, 0, len(pool))
 		changed := false
 		for _, item := range pool {
-			at := poolPruneTimestamp(item)
-			if at <= 0 {
-				item["pooled_at"] = now()
-				changed = true
-			} else if at < cutoff {
+			ts := poolPruneTimestamp(item)
+			if poolUnavailableVideo(item) || ts > 0 && ts < cutoff {
 				changed = true
 				continue
+			}
+			if ts <= 0 {
+				item["pooled_at"] = at
+				changed = true
 			}
 			kept = append(kept, item)
 		}
@@ -215,12 +190,12 @@ func (u *U) PruneOldPool() error {
 		return kept
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if before != nil {
 		u.MediaReleaseRemoved(u.Ctx, before, after)
 	}
-	return nil
+	return after, nil
 }
 
 func PoolItemIsFresh(item jx.M, at int64) bool {
