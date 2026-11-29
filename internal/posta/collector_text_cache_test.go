@@ -239,7 +239,16 @@ func TestOpenExactQueryTextPipelinePostgres(t *testing.T) {
 // Exercise the uncached path used by source autopilot. A bad quotation in
 // a multi-post batch triggers one singleton retry, but a second invented
 // quotation remains unknown rather than becoming a negative verdict.
-func TestUncachedTextAnalysisRetriesUngroundedQuotation(t *testing.T) {
+func TestUncachedTextAnalysisRetriesUngroundedQuotationPostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_TEST_PG")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL for editable prompts")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil { t.Fatal(err) }
+	defer d.Close()
+	if _, err := d.Migrate(ctx); err != nil { t.Fatal(err) }
 	var calls atomic.Int32
 	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		if r.URL.Path!="/chat/completions" {
@@ -260,7 +269,7 @@ func TestUncachedTextAnalysisRetriesUngroundedQuotation(t *testing.T) {
 	}))
 	defer srv.Close()
 	u:=taxonomyTestUser()
-	u.Ctx=context.Background()
+	u.Ctx, u.DB, u.Mem = ctx, d, NewMemCache(100)
 	u.LLM=llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter(srv.URL,"test","",""))
 	u.LLM.LoadSettings=func()llm.Settings{return llm.Preset("free")}
 	out,err:=u.analyzeTextBatch([]string{"Измеренный рост выручки по квартальному отчёту","Второй материал о подготовке бюджета"},"Бизнес",EmptyHistory(),false,false)
