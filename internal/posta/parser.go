@@ -282,7 +282,7 @@ outer:
 				media = append(media, it)
 			}
 		}
-		for _, t := range u.textCandidatesPriority(texts, topic) {
+		for _, t := range u.textCandidatesPriority(texts, key) {
 			queue = append(queue, prescreenRow{Item: t})
 		}
 		u.ParserStage("prescreen")

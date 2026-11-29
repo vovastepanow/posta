@@ -449,6 +449,25 @@ func (u *U) imageboardNativeTopic(topic string) bool {
 }
 
 // hotShortlist — горячие первыми: уточнение, затем общий отбор по горячести × доля принятых × бонусы; хвост — по кругу источников.
+func collectorInventoryReserve(items []jx.M, query string, limit int, excluded func(jx.M) bool) map[int]bool {
+	var indices []int
+	for i, item := range items {
+		if inventoryPriority(item, query) && !excluded(item) {
+			indices = append(indices, i)
+		}
+	}
+	sort.SliceStable(indices, func(i, j int) bool {
+		return inventoryRank(items[indices[i]], query) < inventoryRank(items[indices[j]], query)
+	})
+	// Give different sources a chance even if one dominates the top ranks.
+	indices = interleaveByKey(indices, func(i int) string { return ContentSourceKey(items[i]) })
+	out := map[int]bool{}
+	for _, i := range indices[:min(len(indices), max(0, limit))] {
+		out[i] = true
+	}
+	return out
+}
+
 func (u *U) hotShortlist(all []jx.M, rates map[string][2]int, topic string) []jx.M {
 	if topic == "" && u.ID != "" {
 		topic = u.SearchTopicKey()
@@ -462,7 +481,10 @@ func (u *U) hotShortlist(all []jx.M, rates map[string][2]int, topic string) []jx
 	shortN := u.TInt("hot_shortlist")
 	var first, indexed, rest, softTail []jx.M
 	var boost []float64
-	for _, it := range all {
+	reserved := collectorInventoryReserve(all, query, shortN/4, func(it jx.M) bool {
+		return !ImageboardItem(it) && collectorExcludeHint(jx.Str(it, "text"), exclude, u.openProfilesEnabled())
+	})
+	for i, it := range all {
 		text := jx.Str(it, "text")
 		if ImageboardItem(it) {
 			text = ""
@@ -475,7 +497,7 @@ func (u *U) hotShortlist(all []jx.M, rates map[string][2]int, topic string) []jx
 			continue
 		}
 		named := query != "" && QueryTextHit(text, query)
-		if inventoryPriority(it, query) && len(indexed) < shortN/4 {
+		if reserved[i] {
 			indexed = append(indexed, it)
 			continue
 		}
@@ -492,6 +514,9 @@ func (u *U) hotShortlist(all []jx.M, rates map[string][2]int, topic string) []jx
 	}
 	// Indexed candidates have passed the same source, media and safety filters.
 	// Do not let popularity or literal word matches consume their entire budget.
+	sort.SliceStable(indexed, func(i, j int) bool {
+		return inventoryRank(indexed[i], query) < inventoryRank(indexed[j], query)
+	})
 	first = append(InterleaveBySource(indexed), first...)
 	heat := hotRelativeHeat(rest)
 	score := make([]float64, len(rest))

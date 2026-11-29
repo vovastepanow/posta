@@ -213,6 +213,11 @@ func (u *U) prescreenBatch(batch []jx.M, topic string, c *prescreenCtx, deadline
 
 // textCandidatesPriority — текстовые записи: сначала со словами темы, потом по лайкам.
 func (u *U) textCandidatesPriority(items []jx.M, topic string) []jx.M {
+	// Open requests have already been ranked by the full intent, including
+	// semantic retrieval and reranking. Do not overwrite that order with likes.
+	if u.openProfilesEnabled() {
+		return items
+	}
 	words := u.DiscoveryTopicKeywords(topic)
 	score := func(it jx.M) int64 {
 		s := jx.Int(it, "likes")

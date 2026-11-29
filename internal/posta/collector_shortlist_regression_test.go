@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"posta/internal/db"
 	"posta/internal/jx"
 )
 
@@ -99,5 +100,32 @@ func TestCollectorSortCandidatesKeepsPriorityAndStableTies(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("rank=%v want=%v", got, want)
+	}
+}
+
+func TestOpenTextCandidatesKeepRetrievalOrder(t *testing.T) {
+	u := &U{App: &App{DB: &db.DB{}}}
+	query := "marketing ? no advertising"
+	first := withInventoryRank(jx.M{"id": "semantic", "text": "Расчёт конверсии", "likes": 1}, query, 1)
+	second := jx.M{"id": "popular", "text": "marketing", "likes": 100000}
+	got := u.textCandidatesPriority([]jx.M{first, second}, query)
+	if len(got) != 2 || jx.Str(got[0], "id") != "semantic" {
+		t.Fatalf("semantic retrieval order overwritten: %v", got)
+	}
+}
+
+func TestCollectorInventoryReserveUsesActualRankAndSourceDiversity(t *testing.T) {
+	query := "marketing"
+	item := func(source string, rank int) jx.M {
+		return withInventoryRank(jx.M{"source_key": source}, query, rank)
+	}
+	items := []jx.M{item("rss:a", 50), item("rss:a", 2), item("rss:b", 3), item("rss:a", 1), withInventoryRank(jx.M{"source_key": "rss:c"}, "cats", 1)}
+	got := collectorInventoryReserve(items, query, 2, func(jx.M) bool { return false })
+	if len(got) != 2 || !got[3] || !got[2] {
+		t.Fatalf("reserve ignored rank or source diversity: %v", got)
+	}
+	got = collectorInventoryReserve(items, query, 2, func(it jx.M) bool { return inventoryRank(it, query) == 1 })
+	if len(got) != 2 || !got[1] || !got[2] {
+		t.Fatalf("reserve ignored exclusion: %v", got)
 	}
 }
