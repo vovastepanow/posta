@@ -4,6 +4,11 @@ import { $, ask, DEBUG_MODE, api, apiUrl, el, log, onTabOpen, pluralRu, switchTa
 import { initializeDatabases, loadDatabaseOptions, openPoolRecordEditor } from './account-database.js';
 import { pickDateTime } from './date-picker.js';
 import { createPoller } from './account-poll.js';
+import { formatDate, files, status, revealable, busy } from './account-ui.js';
+import { renderPrivacy } from './account-privacy.js';
+import { loadBilling, initializeBilling } from './account-billing.js';
+import { loadApiToken, initializeApiToken } from './account-api.js';
+export { consumeReferralLink } from './account-billing.js';
 
 const VK_MESSAGES = { signed_in: 'Вход через VK выполнен.', connected: 'VK подключён.', misconfigured: 'Настройте VK_CLIENT_ID и адрес сайта на сервере.', error: 'Не удалось подключить VK. Проверьте настройки OAuth и журнал приложения.' };
 const COLLECTIONS = { liked: 'Нравится', disliked: 'Не нравится', undecided: 'Не знаю', complaints: 'Жалобы' };
@@ -69,30 +74,6 @@ export function initializeAdminTab() {
     document.querySelector('.tab-btn[data-tab="admin-tab"]').hidden = false;
     document.querySelectorAll('[data-admin-nav]').forEach(b => b.addEventListener('click', () => openAdminSection(b.dataset.adminNav)));
     onTabOpen('admin-tab', () => openAdminSection(adminCurrent));
-}
-
-const formatBytes = b => (b < 1024 ? `${b} Б` : b < 1048576 ? `${(b / 1024).toFixed(1)} КБ` : `${(b / 1048576).toFixed(1)} МБ`);
-const formatDate = s => (s ? new Date(s * 1000).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '—');
-const files = n => `${n} ${pluralRu(n, 'файл', 'файла', 'файлов')}`;
-const status = (id, text) => { $(id).textContent = text; };
-
-/** Длинное значение скрыто до клика: начало…конец. */
-function revealable(value) {
-    const text = String(value);
-    if (text.length <= 14) return el('code', { className: 'privacy-value', textContent: text || '(пусто)' });
-    const short = `${text.slice(0, 6)}…${text.slice(-4)}`;
-    const b = el('button', { type: 'button', className: 'privacy-value', textContent: short, title: 'Показать целиком' });
-    b.onclick = () => { const full = b.textContent === short; b.textContent = full ? text : short; b.title = full ? 'Скрыть' : 'Показать целиком'; };
-    return b;
-}
-
-const table = (headers, rows, empty) => rows.length ? el('table', { className: 'privacy-table' }, el('thead', {}, el('tr', {}, ...headers.map(h => el('th', { textContent: h })))),
-    el('tbody', {}, ...rows.map(cells => el('tr', {}, ...cells.map(c => el('td', {}, c)))))) : el('p', { className: 'account-muted', textContent: empty });
-
-/** Кнопка с занятостью на время действия; ошибка — в статус $statusId. */
-async function busy(button, statusId, action) {
-    if (button) button.disabled = true;
-    try { return await action(); } catch (error) { status(statusId, error.message); } finally { if (button) button.disabled = false; }
 }
 
 // ---- Профиль ----
@@ -597,35 +578,6 @@ function initializeTelegram() {
     $('tgu-qr-cancel').addEventListener('click', () => { stopQr(); $('tgu-start').hidden = false; status('tgu-status', ''); });
 }
 
-// ---- Мои данные и куки ----
-
-function renderPrivacy(info) {
-    const visible = Object.fromEntries(document.cookie.split(';').map(p => p.trim()).filter(Boolean).map(p => { const i = p.indexOf('='); return [decodeURIComponent(p.slice(0, i)), decodeURIComponent(p.slice(i + 1))]; }));
-    const cookies = info.cookies.map(c => [el('code', { textContent: c.name }), c.http_only ? el('span', { className: 'account-muted', textContent: 'Скрыто: HttpOnly' }) : Object.hasOwn(visible, c.name) ? revealable(visible[c.name]) : 'Недоступно скриптам', c.lifetime,
-        c.http_only ? el('span', { className: 'privacy-badge', textContent: 'HttpOnly', title: 'Скрипты страницы её не видят — только сервер' }) : Object.hasOwn(visible, c.name) ? 'видна скриптам' : 'недоступна скриптам', c.purpose]);
-    for (const [name, value] of Object.entries(visible)) if (!info.cookies.some(c => c.name === name)) cookies.push([el('code', { textContent: name }), revealable(value), '—', 'видна скриптам', 'Есть в браузере, но сервер её не получает.']);
-    $('privacy-cookies').replaceChildren(table(['Кука', 'Значение', 'Срок', 'Доступ', 'Зачем'], cookies, 'Браузер не отправляет этому сайту ни одной куки.'));
-    renderStorage();
-    const total = info.files.reduce((a, f) => a + f.size, 0);
-    $('privacy-server-note').textContent = `Пул, история оценок, тема, соцсети и баланс хранятся в базе сайта (их видно в «Базах данных»). Папка профиля — только временные файлы парсера: ${files(info.files.length)}, ${formatBytes(total)}.`
-        + (info.session_keys.length ? ` В сессии PHP: ${info.session_keys.join(', ')}.` : ' Сессии PHP нет.') + ' Общие для всех данные (каталог источников, кэш картинок и анализов) к профилю не привязаны.';
-    $('privacy-files').replaceChildren(table(['Файл', 'Размер', 'Изменён', 'Что внутри'], info.files.map(f => [el('code', { textContent: f.name }), formatBytes(f.size), formatDate(f.modified), f.about]), 'Файлов нет.'));
-}
-
-function renderStorage() {
-    const rows = [];
-    for (const [label, storage] of [['localStorage', localStorage], ['sessionStorage', sessionStorage]]) {
-        let keys = [];
-        try { keys = Object.keys(storage); } catch { continue; }   // хранилище запрещено настройками браузера
-        for (const key of keys) {
-            const value = storage.getItem(key) ?? '';
-            rows.push([label, el('code', { textContent: key }), revealable(value), formatBytes(new Blob([value]).size),
-                el('button', { type: 'button', className: 'account-secondary', textContent: 'Удалить', onclick: () => { storage.removeItem(key); renderStorage(); } })]);
-        }
-    }
-    $('privacy-storage').replaceChildren(table(['Где', 'Ключ', 'Значение', 'Размер', ''], rows, 'Пусто: сайт ничего не хранит в localStorage и sessionStorage.'));
-}
-
 let accountRequest = 0;
 async function loadAccount() {
     const request = ++accountRequest;
@@ -658,169 +610,6 @@ async function loadAccount() {
         }
         if (request === accountRequest) $('account-profile-body').textContent = `Не удалось загрузить кабинет: ${error.message}`;
     }
-}
-
-// ---- Тариф, баланс в рублях и приглашения ----
-
-const billing = { info: null };
-const rub = n => `${Number(n).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} ₽`;
-const plural = (n, forms) => `${n} ${pluralRu(n, ...forms)}`;
-const CHANNELS = ['канал', 'канала', 'каналов'];
-const POSTS = ['пост', 'поста', 'постов'];
-const DAYS = ['день', 'дня', 'дней'];
-
-/** Цена своего тарифа — та же формула, что billing_custom_price на сервере (сервер при покупке считает сам). */
-function customPrice(c, channels, perDay) {
-    return c.base + c.channel * Math.max(0, channels - 1) + c.posts_step_price * Math.ceil(Math.max(0, perDay - c.posts_step) / c.posts_step);
-}
-
-// Подписи бирок — как в лендинге
-const PLAN_TAGS = {
-    free: { desc: 'Лента лучших постов по вашей теме', unit: 'навсегда' },
-    trial: { desc: 'Неделя Автопилота', unit: 'один раз · 7 дней' },
-    autopilot: { desc: 'Тренды сразу, посты в 1 клик', unit: 'в месяц · как две чашки кофе', main: true, badge: 'Выбор админов' },
-    network: { desc: 'До 5 каналов на разных площадках', unit: 'в месяц' }
-};
-
-/** Подвесная бирка «390,–₽» из лендинга. */
-function priceTag(plan, copy) {
-    const [whole, frac] = String(plan.price).split('.');
-    return el('div', { className: 'tag-slot' }, el('div', { className: 'htag-wrap' }, el('div', { className: `htag${copy.main ? ' red' : ''}` },
-        el('div', { className: 'htag-in' }, el('span', { className: 'hole' }),
-            el('span', { className: 'ik-name', textContent: plan.tag }),
-            copy.desc ? el('span', { className: 'ik-desc', textContent: copy.desc }) : null,
-            el('span', { className: 'ik-price' }, whole, el('sup', { textContent: frac ? `,${frac}` : ',–' }), el('span', { className: 'rub', textContent: 'P', ariaLabel: 'рублей' })),
-            el('span', { className: 'ik-unit', textContent: copy.unit || (plan.price ? `за ${plural(plan.days, DAYS)}` : 'навсегда') })))));
-}
-
-function renderBilling(info) {
-    billing.info = info;
-    const p = info.plan;
-    const stat = (value, label) => el('div', { className: 'account-stat' }, el('strong', { textContent: String(value) }), el('span', { textContent: label }));
-    $('billing-summary').replaceChildren(stat(rub(info.balance), 'на балансе'), stat(p.title, p.until ? `тариф до ${formatDate(p.until)}` : 'тариф'),
-        stat(`${info.usage.day} / ${p.posts_per_day}`, 'постов за сутки'), stat(`${info.usage.hour} / ${p.posts_per_hour}`, 'постов за час'));
-    $('billing-plan-note').textContent = `${plural(p.channels, CHANNELS)}, до ${plural(p.posts_per_day, POSTS)} в день${p.schedule ? ', отложенные посты' : ', только публикация сразу'}.`
-        + (info.enforce ? '' : ' Лимиты пока не ограничивают публикацию — включатся вместе с приёмом оплаты.');
-
-    $('billing-plans').replaceChildren(...info.plans.map(plan => {
-        const isCurrent = plan.id === p.id;
-        // Разовый «Хот-дог» после первой покупки не продаётся — вместо кнопки пояснение
-        const buy = !plan.price ? null : !plan.available ? el('p', { className: 'muted', textContent: 'Только один раз, до первой покупки тарифа.' })
-            : el('button', { type: 'button', className: isCurrent ? 'account-secondary' : 'primary-button', textContent: isCurrent ? 'Продлить' : 'Купить',
-                onclick: e => buyPlan(e.currentTarget, { plan: plan.id }, plan.title, plan.price) });
-        const copy = PLAN_TAGS[plan.id] || {};
-        const badge = isCurrent ? 'Ваш тариф' : copy.badge;
-        return el('div', { className: `billing-plan${copy.main ? ' is-main' : ''}${isCurrent ? ' is-current' : ''}` },
-            badge ? el('span', { className: 'billing-plan-badge', textContent: badge }) : null,
-            el('h4', { textContent: plan.title }),
-            priceTag(plan, copy),
-            el('ul', {}, el('li', { textContent: plural(plan.channels, CHANNELS) }), el('li', { textContent: `до ${plural(plan.posts_per_day, POSTS)} в день, ${plan.posts_per_hour} в час` }),
-                el('li', { textContent: plan.schedule ? 'Отложенные посты' : 'Только публикация сразу' })), buy);
-    }));
-
-    const c = info.custom;
-    Object.assign($('billing-channels'), { max: c.max_channels });
-    Object.assign($('billing-posts'), { min: c.posts_step, max: c.max_posts_per_day, step: c.posts_step });
-    renderCustomQuote();
-
-    const r = info.referral;
-    const link = `${location.origin}${location.pathname}?ref=${encodeURIComponent(r.code)}`;
-    $('billing-ref-link').textContent = link;
-    $('billing-ref-copy').onclick = async e => {
-        e.currentTarget.textContent = await navigator.clipboard.writeText(link).then(() => 'Скопировано', () => 'Не удалось');
-        setTimeout(() => { $('billing-ref-copy').textContent = 'Скопировать'; }, 1500);
-    };
-    $('billing-ref-about').textContent = `Друг заходит по ссылке и оплачивает любой тариф — вам на баланс ${r.percent}% от суммы, с каждой его оплаты. Ссылка работает для новых пользователей.`;
-    $('billing-ref-stats').replaceChildren(stat(r.invited, 'пришли по ссылке'), stat(r.paid, 'оплатили'), stat(rub(r.earned), 'заработано'));
-
-    $('billing-ledger').replaceChildren(table(['Когда', 'Сумма', 'Операция', 'Подробности'], info.ledger.map(o => [formatDate(o.at),
-        el('span', { className: o.amount > 0 ? 'billing-amount-plus' : '', textContent: `${o.amount > 0 ? '+' : ''}${rub(o.amount)}` }), o.kind, o.note || '—']), 'Операций пока не было.'));
-}
-
-function renderCustomQuote() {
-    const info = billing.info;
-    if (!info) return;
-    const [channels, perDay] = [Number($('billing-channels').value), Number($('billing-posts').value)];
-    $('billing-channels-out').textContent = channels;
-    $('billing-posts-out').textContent = `${perDay} (до ${Math.max(1, Math.ceil(perDay / info.custom.hour_share))} в час)`;
-    const price = customPrice(info.custom, channels, perDay);
-    $('billing-custom-price').textContent = `${rub(price)} / ${info.period_days} дней`;
-    // Готовый тариф, который даёт не меньше и стоит дешевле, — подсказываем честно
-    const cheaper = info.plans.find(p => !p.once && p.price > 0 && p.price < price && p.channels >= channels && p.posts_per_day >= perDay);
-    $('billing-custom-hint').textContent = cheaper ? `«${cheaper.title}» даст не меньше и выйдет дешевле: ${rub(cheaper.price)}.` : '';
-}
-
-async function buyPlan(button, body, title, price) {
-    const balance = billing.info?.balance ?? 0;
-    if (!(await ask(`С баланса (сейчас ${rub(balance)}). Если сейчас действует другой тариф, неиспользованный остаток вернётся на баланс.`, { title: `Купить «${title}» за ${rub(price)}?`, ok: 'Купить' }))) return;
-    await busy(button, 'billing-status', async () => {
-        const d = await api('billing_buy', { body });
-        status('billing-status', `Тариф «${d.plan.title}» действует до ${formatDate(d.plan.until)}. На балансе ${rub(d.balance)}.`);
-        log(`Оплачен тариф «${d.plan.title}».`);
-        await loadBilling();
-    });
-}
-
-async function loadBilling() {
-    try { renderBilling(await api('billing_info')); }
-    catch (error) { status('billing-status', `Не удалось загрузить тариф: ${error.message}`); }
-}
-
-function initializeBilling() {
-    ['billing-channels', 'billing-posts'].forEach(id => $(id).addEventListener('input', renderCustomQuote));
-    $('billing-custom').addEventListener('submit', e => {
-        e.preventDefault();
-        const [channels, perDay] = [Number($('billing-channels').value), Number($('billing-posts').value)];
-        buyPlan(e.submitter, { plan: 'custom', channels, posts_per_day: perDay }, 'Свой тариф', customPrice(billing.info.custom, channels, perDay));
-    });
-}
-
-/** Ссылка-приглашение ?ref=код: засчитываем и убираем код из адреса. */
-export async function consumeReferralLink() {
-    const url = new URL(location.href);
-    const code = url.searchParams.get('ref');
-    if (!code || DEBUG_MODE) return;
-    url.searchParams.delete('ref');
-    history.replaceState(null, '', url);
-    try {
-        const d = await api('referral_bind', { body: { code } });
-        if (d.bound) log('Вы пришли по приглашению — спасибо! Пригласивший получит бонус, когда вы оплатите тариф.');
-    } catch { /* приглашение не главное: молча */ }
-}
-
-// ---- API: токен для постов в подборку ----
-
-/** Пример curl с адресом этого сайта и (если токен только что создан) самим токеном. */
-function renderApiCurl(token = '<ТОКЕН>') {
-    const url = new URL(apiUrl('api_add_post'), location.href).href;
-    $('api-curl').textContent = `curl -X POST '${url}' \\\n  -H 'Authorization: Bearer ${token}' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"text": "Подпись к посту", "image_url": "https://example.com/photo.jpg"}'`;
-}
-
-async function loadApiToken() {
-    renderApiCurl();
-    try {
-        const { exists } = await api('api_token_status');
-        $('api-token-state').textContent = exists ? 'Токен создан. Самого токена не видно: если потеряли — создайте новый.' : 'Токена пока нет.';
-        $('api-token-revoke').hidden = !exists;
-        $('api-token-create').textContent = exists ? 'Создать новый токен' : 'Создать токен API';
-    } catch (error) { $('api-token-state').textContent = error.message; }
-}
-
-function initializeApiToken() {
-    $('api-token-create').addEventListener('click', async () => {
-        if (!$('api-token-revoke').hidden && !(await ask('Старый токен перестанет работать.', { title: 'Создать новый токен?', ok: 'Создать' }))) return;
-        try {
-            const { token } = await api('api_token_create', { body: null });
-            $('api-token-value').textContent = token;
-            $('api-token-box').hidden = false;
-            await loadApiToken();
-            renderApiCurl(token);
-        } catch (error) { $('api-token-state').textContent = error.message; }
-    });
-    $('api-token-revoke').addEventListener('click', async () => {
-        if (!(await ask('Скрипты с ним перестанут работать.', { title: 'Отозвать токен?', ok: 'Отозвать', danger: true }))) return;
-        try { await api('api_token_revoke', { body: null }); $('api-token-box').hidden = true; await loadApiToken(); } catch (error) { $('api-token-state').textContent = error.message; }
-    });
 }
 
 export function initializeAccountTab({ onDatabasesReset } = {}) {

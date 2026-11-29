@@ -507,6 +507,22 @@ try{
             throw Error('Incorrect publication result or channel');
     });
     await deliveryPage.close();
+    const privacyPage = await browser.newPage();
+    privacyPage.on('pageerror', e => errors.push(e.message));
+    await privacyPage.goto('http://127.0.0.1:' + server.address().port);
+    await privacyPage.evaluate(async () => {
+        const {parseVisibleCookies,renderPrivacy} = await import('/js/account-privacy.js');
+        const parsed = parseVisibleCookies('ok=a%20b; broken=%E0%A4; equals=a=b; invalid; __proto__=literal');
+        if (parsed.ok!=='a b'||parsed.broken!=='%E0%A4'||parsed.equals!=='a=b'||
+            Object.hasOwn(parsed,'invalid')||parsed.__proto__!=='literal') throw Error('Cookie parsing failed');
+        for (const id of ['privacy-cookies','privacy-files','privacy-storage','privacy-server-note']) {
+            const node = document.createElement('div'); node.id=id; document.body.append(node);
+        }
+        Object.defineProperty(window,'localStorage',{configurable:true,get(){throw new DOMException('Denied','SecurityError');}});
+        renderPrivacy({cookies:[],files:[],session_keys:[]});
+        if (!document.getElementById('privacy-server-note').textContent) throw Error('Restricted storage broke privacy view');
+    });
+    await privacyPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
