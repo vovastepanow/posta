@@ -143,3 +143,31 @@ func TestAutopilotBlueskyFallbackDoesNotMaskPartialFailureAsEmpty(t *testing.T) 
 		t.Fatalf("partial failure masked: posts=%d calls=%d err=%v", len(posts), calls, err)
 	}
 }
+
+
+func TestAutopilotBlueskySingleImageMatchesOriginalBlob(t *testing.T) {
+	at:=time.Now()
+	did:="did:plc:abcdefghijklmnopqrstuvwx"
+	cid:="b"+strings.Repeat("a",58)
+	full:="https://cdn.bsky.app/img/feed_fullsize/plain/"+did+"/"+cid+"@jpeg"
+	row:=func(key,raw string)jx.M {
+		return jx.M{"uri":"at://"+did+"/app.bsky.feed.post/"+key,"author":jx.M{"did":did},"record":jx.M{
+			"$type":"app.bsky.feed.post","text":"","createdAt":at.Format(time.RFC3339Nano),
+			"embed":jx.M{"$type":"app.bsky.embed.images","images":[]jx.M{{"image":jx.M{"$type":"blob","ref":jx.M{"$link":cid},"mimeType":"image/jpeg"}}}},
+		},"embed":jx.M{"$type":"app.bsky.embed.images#view","images":[]jx.M{{"fullsize":raw}}}}
+	}
+	good:=row("good",full)
+	thumb:=row("thumb",strings.Replace(full,"feed_fullsize","feed_thumbnail",1))
+	foreign:=row("foreign",strings.Replace(full,did,"did:plc:zyxwvutsrqponmlkjihgfedc",1))
+	wrong:=row("wrong",strings.Replace(full,cid,"b"+strings.Repeat("c",58),1))
+	private:=row("private",full+"?token=secret")
+	multiple:=row("multiple",full)
+	jx.Map(multiple,"embed")["images"]=[]jx.M{{"fullsize":full},{"fullsize":full}}
+	quoted:=row("quoted",full)
+	jx.Map(quoted,"record")["embed"]=jx.M{"$type":"app.bsky.embed.record"}
+	body,err:=json.Marshal(jx.M{"posts":[]jx.M{good,thumb,foreign,wrong,private,multiple,quoted}})
+	if err!=nil {t.Fatal(err)}
+	got,err:=autopilotBlueskyDirectPosts(body,at.Unix(),true)
+	if err!=nil || len(got)!=1 || ContentImageKey(got[0])!=full || !strings.HasSuffix(jx.Str(got[0],"url"),"/good") {t.Fatalf("posts=%v err=%v",got,err)}
+	if text,err:=autopilotBlueskyTextPosts(body,at.Unix());err!=nil || len(text)!=0 {t.Fatalf("text-only parser accepted images: %v %v",text,err)}
+}
