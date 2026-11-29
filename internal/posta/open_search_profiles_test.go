@@ -88,7 +88,7 @@ func TestOpenPromptPreservesFullIntentAndExactCriteria(t *testing.T) {
 	if got := a.TopicPromptContext(intent); got != "«"+intent+"»" {
 		t.Fatalf("prompt lost explicit constraints: %q", got)
 	}
-	if got := a.TopicProfileHint(intent); !strings.Contains(got, "разборы Linux") || !strings.Contains(got, "реклама") || strings.Contains(got, "unrelated first profile") {
+	if got := a.TopicProfileHint(intent); !strings.Contains(got, "разборы Linux") || !strings.Contains(got, "реклама") || strings.Contains(got, "unrelated first profile") || !strings.Contains(got, "не заменяют буквальный запрос") {
 		t.Fatalf("prompt inherited or lost criteria: %q", got)
 	}
 }
@@ -209,6 +209,12 @@ func TestOpenProfilesConcurrentEnsurePostgres(t *testing.T) {
 	got, err := b.ensureOpenSearchProfile(ctx, query)
 	if err != nil || got == nil || got.ID != created.ID || openProfileCriteria(got) == nil {
 		t.Fatalf("stale ensure overwrote existing criteria: %v %v", got, err)
+	}
+	// A stale LLM generation can arrive after another process saved its result.
+	late := &TopicProfile{OpenIntent: literalIntentKey(query), V: TopicProfileVersion, Criteria: "Запоздалый результат", Question: "Соответствует запросу?", Smart: true}
+	winner, err := b.saveOpenGeneratedProfile(ctx, created, late)
+	if err != nil || winner == nil || winner.Criteria != withCriteria.Profile.Criteria {
+		t.Fatalf("late generation replaced existing criteria: %v %v", winner, err)
 	}
 	other := withCriteria
 	other.Title = query + " C#"

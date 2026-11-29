@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"posta/internal/config"
+	"posta/internal/jx"
 )
 
 // Preserve punctuation and all explicit qualifications in search intent.
@@ -173,4 +174,43 @@ func (u *U) VisibleSearchProfileByID(id string) *Topic {
 		}
 	}
 	return nil
+}
+
+
+// Only merge the generated criteria, never the stale catalog entry that
+// existed before an LLM request. A concurrent valid generation wins.
+func (a *App) saveOpenGeneratedProfile(ctx context.Context, previous *Topic, built *TopicProfile) (*TopicProfile, error) {
+	if previous == nil || built == nil {
+		return nil, Bad("Не удалось подготовить критерии поиска.")
+	}
+	candidate := *previous
+	candidate.Profile = cleanProfile(built)
+	if openProfileCriteria(&candidate) == nil {
+		return nil, Bad("Критерии не соответствуют поисковому запросу.")
+	}
+	var saved *TopicProfile
+	_, err := a.UpdateCatalog(ctx, func(d *SourceDB) bool {
+		for i, current := range d.Topics {
+			if current.ID != previous.ID || literalIntentKey(current.Title) != literalIntentKey(previous.Title) {
+				continue
+			}
+			if p := openProfileCriteria(current); p != nil && string(jx.Marshal(current.Profile)) != string(jx.Marshal(previous.Profile)) {
+				saved = p
+				return false
+			}
+			updated := *current
+			updated.Profile = candidate.Profile
+			d.Topics[i] = &updated
+			saved = updated.Profile
+			return true
+		}
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	if saved == nil {
+		return nil, Bad("Поисковый профиль изменён или удалён.")
+	}
+	return saved, nil
 }

@@ -951,6 +951,9 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 		humor += " Для видео нужна одна шутка, не компиляция."
 	}
 	profilePrompt := u.prompt("topic_profile", map[string]string{"topic": u.TopicPromptContext(e.Title), "format": formatHint, "humor": humor, "neighbors": neighbors})
+	if u.openProfilesEnabled() {
+		profilePrompt += "\nБуквальный запрос пользователя — единственный предмет подбора. Критерии и примеры лишь поясняют его; не придумывай дополнительные обязательные ограничения, не меняй смысл исключений. Поисковые формулировки могут расширять охват, но не меняют условия допуска."
+	}
 	list := jx.M{"type": "array", "items": jx.M{"type": "string"}}
 	str := jx.M{"type": "string"}
 	schema := jx.M{"type": "object", "properties": jx.M{"criteria": str, "exclude": str, "question": str, "keywords": list, "queries": list, "queries_en": list, "telegram": list},
@@ -1046,17 +1049,24 @@ func (u *U) TopicProfileEnsure(topic string) *TopicProfile {
 	if built == nil {
 		return p
 	}
-	if p != nil && p.Question != built.Question {
-		// вопрос сменился — прежние быстрые оценки темы не годятся
-		if u.openProfilesEnabled() {
+	if u.openProfilesEnabled() {
+		saved, err := u.saveOpenGeneratedProfile(u.Ctx, e, built)
+		if err != nil {
+			u.Log("Не удалось сохранить критерии поиска: %v", err)
+			return p
+		}
+		built = saved
+		if string(jx.Marshal(p)) != string(jx.Marshal(built)) {
 			u.DB.Pool.Exec(u.Ctx, `DELETE FROM screened_cache WHERE lower(topic) = $1`, literalIntentKey(e.Title))
-		} else {
+		}
+	} else {
+		if p != nil && p.Question != built.Question {
 			u.DB.Pool.Exec(u.Ctx, `DELETE FROM screened_cache WHERE lower(topic) = ANY($1)`, TopicNames(e))
 		}
+		c := *e
+		c.Profile = built
+		u.TopicSave(u.Ctx, &c)
 	}
-	c := *e
-	c.Profile = built
-	u.TopicSave(u.Ctx, &c)
 	note := ""
 	if !built.Smart {
 		note = " (быстрой моделью)"
@@ -1095,6 +1105,9 @@ func (a *App) TopicProfileHint(topic string) string {
 		return ""
 	}
 	s := " Подходит: " + p.Criteria
+	if a.openProfilesEnabled() {
+		s = " Дополнительные ориентиры (не заменяют буквальный запрос и не добавляют обязательных условий; при противоречии учитывай запрос)." + s
+	}
 	if p.Exclude != "" {
 		s += " Не подходит: " + p.Exclude
 	}
