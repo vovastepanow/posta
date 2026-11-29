@@ -429,7 +429,7 @@ func (u *U) searchGetJSON(raw string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !result.OK {
+		if !result.OK || result.Status != 200 {
 			return nil, fmt.Errorf("ответ %d", result.Status)
 		}
 		return result.Bytes, nil

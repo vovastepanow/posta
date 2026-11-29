@@ -438,3 +438,43 @@ func TestAdditionalSourceMedia(t *testing.T) {
 		}
 	})
 }
+
+func TestOsnovaSearchDoesNotConfirmPartialEmpty(t *testing.T) {
+	empty := []byte(`{"result":{"items":[]}}`)
+	broken := []byte(`{"error":"unavailable"}`)
+	real := readFixture(t, "vc_search.json")
+	for _, tc := range []struct {
+		name      string
+		vc, dtf   []byte
+		wantError bool
+		wantPosts bool
+	}{
+		{"empty", empty, empty, false, false},
+		{"partial", empty, broken, true, false},
+		{"unavailable", broken, broken, true, false},
+		{"positive", real, broken, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			posts, _, err := osnovaSearchWith("test", func(host, _ string) ([]byte, error) {
+				if host == "vc.ru" {
+					return tc.vc, nil
+				}
+				return tc.dtf, nil
+			})
+			if (err != nil) != tc.wantError || (len(posts) > 0) != tc.wantPosts {
+				t.Fatalf("posts=%d err=%v", len(posts), err)
+			}
+		})
+	}
+}
+
+func TestOsnovaTimelineRequiresRecognizedListing(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"error":"unavailable"}`, `{"result":{"items":null}}`} {
+		if _, err := osnovaTimelinePosts([]byte(raw), "vc.ru", 1); err == nil {
+			t.Fatalf("accepted invalid timeline: %s", raw)
+		}
+	}
+	if posts, err := osnovaTimelinePosts([]byte(`{"result":{"items":[]}}`), "vc.ru", 1); err != nil || len(posts) != 0 {
+		t.Fatalf("valid empty timeline: %v %v", posts, err)
+	}
+}

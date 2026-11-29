@@ -334,48 +334,73 @@ func googleNewsPublishers(doc *xnode) map[string]string {
 
 // queryOsnovaSearch — статьи vc.ru и dtf.ru по запросу: в ответе поиска уже есть текст статьи.
 func (u *U) queryOsnovaSearch(q string) ([]jx.M, bool, error) {
-	var out []jx.M
-	available := false
-	for _, host := range []string{"vc.ru", "dtf.ru"} {
-		endpoint := "https://api." + host + "/v2.10/search/posts?q=" + url.QueryEscape(q)
-		var body []byte
+	return osnovaSearchWith(q, func(host, endpoint string) ([]byte, error) {
 		if _, leased := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob); leased {
-			// Public autopilot calls must consume the same network budget
-			// as all other source adapters, not the legacy App HTTP path.
+			// Public autopilot calls consume the shared network budget.
 			r := u.RSSGet(endpoint, rssMaxBytes, 15*time.Second, HTTPUA)
 			final, err := url.Parse(r.URL)
-			if !r.OK || r.Status == 206 || err != nil || final.Scheme != "https" || final.Host != "api."+host ||
+			if !r.OK || r.Status != 200 || err != nil || final.Scheme != "https" || final.Host != "api."+host ||
 				final.User != nil || final.Path != "/v2.10/search/posts" || final.Query().Get("q") != q {
-				continue
+				return nil, fmt.Errorf("%s: invalid search response", host)
 			}
-			body = r.Bytes
-		} else {
-			var status int
-			var err error
-			body, status, err = u.HTTPGetStatus(endpoint, 15*time.Second, map[string]string{"User-Agent": HTTPUA})
-			if err != nil || status != 200 {
-				continue
-			}
+			return r.Bytes, nil
 		}
-		var response struct {
-			Result struct {
-				Items []struct {
-					Data jx.M `json:"data"`
-				} `json:"items"`
-			} `json:"result"`
+		body, status, err := u.HTTPGetStatus(endpoint, 15*time.Second, map[string]string{"User-Agent": HTTPUA})
+		if err != nil {
+			return nil, err
 		}
-		if json.Unmarshal(body, &response) != nil || response.Result.Items == nil {
+		if status != 200 {
+			return nil, fmt.Errorf("%s: HTTP %d", host, status)
+		}
+		return body, nil
+	})
+}
+
+type osnovaPostList struct {
+	Result struct {
+		Items []struct {
+			Data jx.M `json:"data"`
+		} `json:"items"`
+	} `json:"result"`
+}
+
+// Missing items, including an API error object, is not an empty listing.
+func osnovaDecodePostList(body []byte) (osnovaPostList, error) {
+	var response osnovaPostList
+	if err := json.Unmarshal(body, &response); err != nil {
+		return response, err
+	}
+	if response.Result.Items == nil {
+		return response, fmt.Errorf("Osnova: missing result.items")
+	}
+	return response, nil
+}
+
+func osnovaSearchWith(q string, fetch func(host, endpoint string) ([]byte, error)) ([]jx.M, bool, error) {
+	var out []jx.M
+	available := 0
+	hosts := []string{"vc.ru", "dtf.ru"}
+	for _, host := range hosts {
+		endpoint := "https://api." + host + "/v2.10/search/posts?q=" + url.QueryEscape(q)
+		body, err := fetch(host, endpoint)
+		if err != nil {
 			continue
 		}
-		available = true
+		response, err := osnovaDecodePostList(body)
+		if err != nil {
+			continue
+		}
+		available++
 		for _, it := range response.Result.Items {
 			if p := osnovaSearchPost(it.Data, host, q); p != nil {
 				out = append(out, p)
 			}
 		}
 	}
-	if !available {
-		return nil, false, fmt.Errorf("vc/dtf: no valid search response")
+	// Preserve real posts from either site, but do not claim a confirmed
+	// empty search when the other site could not be inspected.
+	if len(out) == 0 && available != len(hosts) {
+		return nil, false, fmt.Errorf("vc/dtf: incomplete search response (%d/%d)", available, len(hosts))
 	}
 	return out, false, nil
 }
@@ -434,14 +459,8 @@ func osnovaTimelineSource(raw string) (string, int64) {
 }
 
 func osnovaTimelinePosts(data []byte, host string, subsiteID int64) ([]jx.M, error) {
-	var response struct {
-		Result struct {
-			Items []struct {
-				Data jx.M `json:"data"`
-			} `json:"items"`
-		} `json:"result"`
-	}
-	if err := json.Unmarshal(data, &response); err != nil {
+	response, err := osnovaDecodePostList(data)
+	if err != nil {
 		return nil, err
 	}
 	var posts []jx.M
