@@ -5,6 +5,7 @@ import io
 import json
 import math
 import os
+import re
 import socketserver
 import sys
 from http.server import BaseHTTPRequestHandler
@@ -27,14 +28,18 @@ def main():
     torch.set_num_threads(2)
     torch.set_num_interop_threads(1)
     model_path, socket_path = sys.argv[1:]
-    if not Path(model_path).is_dir():
-        raise ValueError("Local model missing")
+    revision = Path(model_path).name
+    if not Path(model_path).is_dir() or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError("Immutable local model snapshot required")
+    model_id = f"local:embeddinggemma-2:{revision}:image-text:512:v1"
     model = SentenceTransformer(model_path, device="cpu", local_files_only=True,
                                 trust_remote_code=False, config_kwargs={"audio_config": None})
     model.eval()
     Image.MAX_IMAGE_PIXELS = 768 * 768
 
     def embed(body):
+        if body.get("model") != model_id:
+            raise ValueError("Embedding model mismatch")
         text = body.get("text", "")
         if not isinstance(text, str) or len(text) > 800:
             raise ValueError("Invalid text")

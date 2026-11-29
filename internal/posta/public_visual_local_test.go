@@ -7,10 +7,10 @@ import (
 )
 
 func TestLocalVisualModelIdentity(t *testing.T) {
-	if localVisualModelID("/models/embeddinggemma") != "" || localVisualModelID("0123456789012345678901234567890123456789") != "" {
+	if localVisualModelID("embeddinggemma") != "" || localVisualModelID("/models/0123456789012345678901234567890123456789") != "" {
 		t.Fatal("unversioned or relative model accepted")
 	}
-	if localVisualModelID("/models/0123456789012345678901234567890123456789") == "" {
+	if localVisualModelID("0123456789012345678901234567890123456789") == "" {
 		t.Fatal("immutable model snapshot rejected")
 	}
 }

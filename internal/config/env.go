@@ -41,8 +41,8 @@ type Server struct {
 	YtDlp   string
 	Chrome  string
 
-	LocalEmbedPython string // optional offline image encoder interpreter
-	LocalEmbedModel  string // immutable local model snapshot directory
+	LocalEmbedSocket   string // optional local-only encoder Unix socket
+	LocalEmbedRevision string // immutable EmbeddingGemma 2 snapshot revision
 
 	Dev              bool   // режим разработки: подробные ошибки, без запуска сборщиков из вкладок (POSTA_DEV=1)
 	LocalNoAuthOwner string // временный вход без пароля только с этого компьютера
@@ -80,8 +80,8 @@ func LoadServer() Server {
 		FFprobe:          env("FFPROBE", "ffprobe"),
 		YtDlp:            env("YTDLP", filepath.Join(root, "tools/bin/yt-dlp")),
 		Chrome:           env("CHROME", "google-chrome"),
-		LocalEmbedPython: env("POSTA_LOCAL_EMBED_PYTHON", ""),
-		LocalEmbedModel:  env("POSTA_LOCAL_EMBED_MODEL", ""),
+		LocalEmbedSocket:   env("POSTA_LOCAL_EMBED_SOCKET", ""),
+		LocalEmbedRevision: env("POSTA_LOCAL_EMBED_REVISION", ""),
 		Dev:              env("POSTA_DEV", "") == "1",
 		LocalNoAuthOwner: env("POSTA_LOCAL_NO_AUTH_OWNER", ""),
 		NetworkKeys:      map[string]string{},

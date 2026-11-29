@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -29,50 +28,32 @@ type localVisualEncoder struct {
 
 var localVisualRevision = regexp.MustCompile("^[0-9a-f]{40}$")
 
-func localVisualModelID(path string) string {
-	if !filepath.IsAbs(path) || !localVisualRevision.MatchString(filepath.Base(path)) {
+func localVisualModelID(revision string) string {
+	if !localVisualRevision.MatchString(revision) {
 		return ""
 	}
-	return "local:embeddinggemma-2:" + filepath.Base(path) + ":image-text:512:v1"
+	return "local:embeddinggemma-2:" + revision + ":image-text:512:v1"
 }
 
 func (a *App) startLocalVisualEncoder() {
-	modelPath, python := a.Cfg.LocalEmbedModel, a.Cfg.LocalEmbedPython
-	if python == "" || modelPath == "" {
+	socket := a.Cfg.LocalEmbedSocket
+	if socket == "" {
 		return
 	}
-	model := localVisualModelID(modelPath)
-	if model == "" || !filepath.IsAbs(python) {
-		log.Print("Local visual encoder: absolute Python and immutable model snapshot required")
+	model := localVisualModelID(a.Cfg.LocalEmbedRevision)
+	if model == "" || !filepath.IsAbs(socket) {
+		log.Print("Local visual encoder: absolute Unix socket and immutable model revision required")
 		return
 	}
-	if info, err := os.Stat(modelPath); err != nil || !info.IsDir() {
-		log.Print("Local visual encoder: model snapshot unavailable")
-		return
-	}
-	dir, err := os.MkdirTemp("", "posta-visual-")
-	if err != nil {
-		return
-	}
-	socket := filepath.Join(dir, "encoder.sock")
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
 		DisableKeepAlives: true,
 	}
+	// The separate optional research worker owns its model and process.
+	// Go startup and deployment never launch Python or download weights.
 	a.localVisual = &localVisualEncoder{model: model, socket: socket, client: &http.Client{Transport: transport}, slot: make(chan struct{}, 1)}
-	a.Go("local-visual-encoder", func(ctx context.Context) {
-		defer os.RemoveAll(dir)
-		defer transport.CloseIdleConnections()
-		cmd := exec.CommandContext(ctx, python, filepath.Join(a.Cfg.Root, "tools", "local_visual_encoder.py"), modelPath, socket)
-		// Do not inherit provider tokens or service credentials.
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8", "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "HF_HUB_DISABLE_TELEMETRY=1", "OMP_NUM_THREADS=2", "MKL_NUM_THREADS=2", "TOKENIZERS_PARALLELISM=false"}
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		if err := cmd.Run(); err != nil && ctx.Err() == nil {
-			log.Printf("Local visual encoder unavailable: %v", err)
-		}
-	})
 }
 
 func (e *localVisualEncoder) ready() bool {
@@ -96,7 +77,8 @@ func (e *localVisualEncoder) encode(ctx context.Context, text string, image []by
 	body, err := json.Marshal(struct {
 		Text string `json:"text"`
 		Image []byte `json:"image,omitempty"`
-	}{text, image})
+		Model string `json:"model"`
+	}{text, image, e.model})
 	if err != nil {
 		return nil
 	}
