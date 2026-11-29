@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"posta/internal/jx"
 )
 
 func TestAutopilotRedditIdentityAndSafety(t *testing.T) {
@@ -68,5 +70,24 @@ func TestAutopilotRedditRequiresNetworkBudget(t *testing.T) {
 	u.discoverySearchObservation = func(_, _, value string) { status = value }
 	if got := u.autopilotFindReddit("cats"); len(got) != 0 || calls != 1 || status != "unavailable" {
 		t.Fatalf("candidates=%v calls=%d status=%q", got, calls, status)
+	}
+}
+
+func TestAutopilotRedditVideoFallbackIsNotCompleteEvidence(t *testing.T) {
+	feed := "https://www.reddit.com/r/cats/.rss"
+	final := "https://www.reddit.com/r/cats/new.json"
+	for _, tc := range []struct {
+		name, media string
+	}{
+		{"split video", `"secure_media":{"reddit_video":{"fallback_url":"https://v.redd.it/test/DASH_720.mp4"}}`},
+		{"missing video", `"is_video":true`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := fmt.Sprintf(`{"data":{"children":[{"data":{"title":"Public video","subreddit":"cats","permalink":"/r/cats/comments/abc/post/","created_utc":%d,"over_18":false,"preview":{"images":[{"source":{"url":"https://preview.redd.it/cover.jpg"}}]},%s}}]}}`, time.Now().Unix(), tc.media)
+			posts, err := autopilotRedditListing([]byte(raw), feed, final)
+			if err != nil || len(posts) != 1 || !jx.Bool(posts[0], "media_incomplete") || postMediaInventoryComplete(posts[0]) || jx.Bool(posts[0], "text_post") {
+				t.Fatalf("partial Reddit video treated as complete: %v %v", posts, err)
+			}
+		})
 	}
 }

@@ -92,6 +92,7 @@ func redditListingPosts(data []byte, community string, count int, withText bool)
 					Subreddit string  `json:"subreddit"`
 					Created   float64 `json:"created_utc"`
 					Over18    bool    `json:"over_18"`
+					IsVideo   bool    `json:"is_video"`
 					Removed   string  `json:"removed_by_category"`
 					URL       string  `json:"url"`
 					Media     struct {
@@ -156,6 +157,10 @@ func redditListingPosts(data []byte, community string, count int, withText bool)
 			images = append(images, p.URL)
 		}
 		text := strings.TrimSpace(p.Title + "\n" + p.Selftext)
+		// Reddit's fallback MP4 can contain only the DASH video track.
+		// Preserve it for playback, but it does not prove complete audio.
+		// A declared video with missing URL must not become a photo/text post.
+		incomplete = incomplete || p.IsVideo || p.SecureMedia.RedditVideo.FallbackURL != "" || p.Media.RedditVideo.FallbackURL != ""
 		video := html.UnescapeString(p.SecureMedia.RedditVideo.FallbackURL)
 		if video == "" {
 			video = html.UnescapeString(p.Media.RedditVideo.FallbackURL)
