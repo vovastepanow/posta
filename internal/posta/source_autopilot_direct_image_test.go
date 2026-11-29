@@ -141,6 +141,12 @@ func TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres(t *testing.T)
 	var reusedHash string
 	if err=d.Pool.QueryRow(ctx,`SELECT content_hash FROM source_autopilot_post_evidence WHERE topic_key=$1 AND source_id=$2 AND eligible`,key,source).Scan(&reusedHash);err!=nil || reusedHash!="image:"+autopilotMediaDigest(data) {t.Fatalf("feed evidence: %q %v",reusedHash,err)}
 	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM source_autopilot_content_results WHERE topic_key=$1 AND source_id=$2`,key,source).Scan(&count);err!=nil || count!=1 {t.Fatalf("reused content: %d %v",count,err)}
+ stats,err=a.refreshPublicWarmSupply(ctx,job)
+ if err!=nil || stats.Ready!=1 || stats.Duplicates!=0 {t.Fatalf("two proofs mistaken for duplicate publications: %+v %v",stats,err)}
+ if err=os.Remove(a.MediaPath(local));err!=nil {t.Fatal(err)}
+ stats,err=a.refreshPublicWarmSupply(ctx,job)
+ if err!=nil || stats.Ready!=0 || stats.MissingMedia!=1 {t.Fatalf("missing file counted twice: %+v %v",stats,err)}
+ if _,err=a.MediaWrite(MediaCacheName("autopilot:image:"+autopilotMediaDigest(data),"png"),data);err!=nil {t.Fatal(err)}
 	if reused,err:=a.reuseDirectFeedAssessment(ctx,job,source,jx.Merge(post,jx.M{"text":"changed caption"}));err!=nil || reused {t.Fatalf("edited post reused: %v %v",reused,err)}
 	revision,err:=autopilotInputRevision(ctx,d.Pool,post)
 	if err!=nil {t.Fatal(err)}

@@ -74,7 +74,7 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		return stats,errors.New("warmup model configuration unavailable")
 	}
 	at:=time.Now()
-	rows,err:=a.DB.Pool.Query(ctx,`SELECT r.source_id,r.post,r.analysis,false AS direct,r.published_at
+	rows,err:=a.DB.Pool.Query(ctx,`SELECT r.source_id,r.post_hash,r.post,r.analysis,false AS direct,r.published_at
 		FROM source_autopilot_content_results r
 		JOIN source_autopilot_sources s USING(scope,topic_key,source_id)
 		WHERE r.scope='public' AND r.topic_key=$1 AND r.policy_version=$2
@@ -84,7 +84,7 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope='public'
 			AND o.owner_id='' AND o.topic_key=r.topic_key AND o.source_id=r.source_id AND o.decision='excluded')
 		UNION ALL
-		SELECT r.source_id,r.post,r.analysis,true,r.published_at
+		SELECT r.source_id,r.post_hash,r.post,r.analysis,true,r.published_at
 		FROM source_autopilot_direct_results r WHERE r.scope='public' AND r.topic_key=$1
 		AND r.policy_version=$2 AND r.published_at >= $4 AND r.assessed_at >= $4
 		AND `+autopilotCurrentDirectRevisionSQL+`
@@ -95,27 +95,30 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		return stats,err
 	}
 	type result struct {
-		source string
+		source, hash string
 		post,analysis jx.M
 		direct bool
 	}
 	var results []result
 	for rows.Next() {
-		var source string
+		var source, hash string
 		var raw,analysis []byte
 		var direct bool
 		var published int64
-		if err:=rows.Scan(&source,&raw,&analysis,&direct,&published);err!=nil {
+		if err:=rows.Scan(&source,&hash,&raw,&analysis,&direct,&published);err!=nil {
 			rows.Close()
 			return stats,err
 		}
-		results=append(results,result{source,jx.Unmarshal(raw),jx.Unmarshal(analysis),direct})
+		results=append(results,result{source,hash,jx.Unmarshal(raw),jx.Unmarshal(analysis),direct})
 	}
 	err=rows.Err()
 	rows.Close()
 	if err!=nil { return stats,err }
 	u:=a.User(ctx,"",nil)
 	var valid []jx.M
+	// Direct and independently sampled feed assessments may refer to one
+	// publication. They are two proofs, not two copies of content.
+	readyProofs, missingProofs := map[string]bool{}, map[string]bool{}
 	for _,r:=range results {
 		if ctx.Err()!=nil { return stats,ctx.Err() }
 		p,analysis:=r.post,r.analysis
@@ -129,13 +132,15 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		if r.direct && !autopilotDirectPostEligible(u,r.source,job.Topic,p,analysis,at.Unix()) {
 			continue
 		}
+		identity:=r.source+"\x00"+r.hash
+		if readyProofs[identity] {continue}
 		if !autopilotMediaEvidenceComplete(p, analysis) {
-			stats.MissingMedia++
+			missingProofs[identity]=true
 			continue
 		}
 		if PostItemHasMedia(p) {
 			if !autopilotSavedMediaReady(p, analysis, a.MediaExisting) {
-				stats.MissingMedia++
+				missingProofs[identity]=true
 				continue
 			}
 		} else if !u.TBool("text_posts") || !u.TopicsAcceptText([]string{job.Topic}) || AnalysisText(p)=="" {
@@ -143,8 +148,11 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		}
 		if len(repeatKeys(p))>0 {
 			valid=append(valid,p)
+			readyProofs[identity]=true
+			delete(missingProofs,identity)
 		}
 	}
+	stats.MissingMedia=len(missingProofs)
 	stats.Ready=autopilotSupplyCount(valid,nil,func(jx.M)bool{return true},func(jx.M)bool{return true})
 	stats.Duplicates=len(valid)-stats.Ready
 	err=a.DB.Pool.QueryRow(ctx,`SELECT count(*) FILTER(WHERE state IN ('candidate','probation')),
