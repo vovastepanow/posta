@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -237,30 +236,13 @@ func (a *App) YtdlpDownload(ctx context.Context, u, format, destDir string, maxB
 		return r
 	}
 	r := run(args)
-	var paths []string
-	for _, l := range strings.Split(r.Stdout, "\n") {
-		if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "PROG ") {
-			paths = append(paths, l)
-		}
-	}
-	file := ""
-	if len(paths) > 0 {
-		file = paths[len(paths)-1]
-	}
+	file := ytdlpOutputPath(r.Stdout)
 	if watch && r.OK && file == "" {
 		// Длинный ролик целиком не берём, но превью играет: первая минута
 		clip := []string{"-f", format, "--merge-output-format", "mp4", "--max-filesize", strconv.FormatInt(max(1, maxBytes), 10), "--no-playlist",
 			"--download-sections", fmt.Sprintf("*0-%d", ytdlpWatchClipSeconds), "--force-keyframes-at-cuts"}
 		r = run(clip)
-		paths = nil
-		for _, l := range strings.Split(r.Stdout, "\n") {
-			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "PROG ") {
-				paths = append(paths, l)
-			}
-		}
-		if len(paths) > 0 {
-			file = paths[len(paths)-1]
-		}
+		file = ytdlpOutputPath(r.Stdout)
 	}
 	if watch && r.OK && file == "" {
 		return "", fmt.Errorf("%w: Ролик длиннее %d минут — откройте его на YouTube", ErrVideoTooLong, ytdlpWatchMaxSeconds/60)
@@ -273,6 +255,16 @@ func (a *App) YtdlpDownload(ctx context.Context, u, format, destDir string, maxB
 	return file, nil
 }
 
+func ytdlpOutputPath(stdout string) string {
+	file := ""
+	for _, line := range strings.Split(stdout, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "PROG ") {
+			file = line
+		}
+	}
+	return file
+}
+
 func (a *App) YtdlpCodec(file string) string {
 	r := Exec(context.Background(), a.Cfg.FFprobe, []string{"-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file}, 20*time.Second, nil, nil)
 	if !r.OK {
@@ -283,7 +275,11 @@ func (a *App) YtdlpCodec(file string) string {
 
 // YtdlpH264 — не H.264 — перекодировать и заменить исходный файл.
 func (a *App) YtdlpH264(file string) (string, error) {
-	if a.YtdlpCodec(file) == "h264" {
+	return a.ytdlpH264WithCodec(file, a.YtdlpCodec(file))
+}
+
+func (a *App) ytdlpH264WithCodec(file, codec string) (string, error) {
+	if codec == "h264" {
 		return file, nil
 	}
 	out := file + ".h264.mp4"
@@ -547,28 +543,37 @@ func (a *App) RunVideoWorker(ctx context.Context) {
 
 // nextVideoJob — следующая задача, которая ещё не качается и для которой есть свободный слот; задача сразу помечается занятой.
 func (a *App) nextVideoJob(ctx context.Context) *VideoJob {
-	t := now()
-	var due []VideoJob
 	videoRunning.Lock()
 	defer videoRunning.Unlock()
-	for _, j := range a.videoQueue(ctx) {
-		if j.NextAt <= t && !videoRunning.jobs[progressKey(j.UID, j.Key)] && videoRunning.via[jobVia(j)] < videoWorkers[jobVia(j)] {
-			due = append(due, j)
+	j := selectVideoJob(a.videoQueue(ctx), now(), videoRunning.jobs, videoRunning.via)
+	if j != nil {
+		videoRunning.jobs[progressKey(j.UID, j.Key)] = true
+		videoRunning.via[jobVia(*j)]++
+	}
+	return j
+}
+
+// Preserve preview priority and queue order on ties without sorting all due jobs.
+func selectVideoJob(jobs []VideoJob, t int64, running map[string]bool, active map[string]int) *VideoJob {
+	best := -1
+	for i, j := range jobs {
+		via := jobVia(j)
+		if j.NextAt > t || running[progressKey(j.UID, j.Key)] || active[via] >= videoWorkers[via] {
+			continue
+		}
+		if best < 0 {
+			best = i
+			continue
+		}
+		preview, bestPreview := videoIsPreviewKey(j.Key), videoIsPreviewKey(jobs[best].Key)
+		if preview && !bestPreview || preview == bestPreview && j.NextAt < jobs[best].NextAt {
+			best = i
 		}
 	}
-	sort.SliceStable(due, func(i, k int) bool {
-		pi, pk := videoIsPreviewKey(due[i].Key), videoIsPreviewKey(due[k].Key)
-		if pi != pk {
-			return pi
-		}
-		return due[i].NextAt < due[k].NextAt
-	})
-	if len(due) == 0 {
+	if best < 0 {
 		return nil
 	}
-	j := due[0]
-	videoRunning.jobs[progressKey(j.UID, j.Key)] = true
-	videoRunning.via[jobVia(j)]++
+	j := jobs[best]
 	return &j
 }
 
@@ -633,7 +638,7 @@ func (a *App) runVideoJob(ctx context.Context, j VideoJob) {
 			name = "перекодирование"
 		}
 		if err := stage(name, func() error {
-			h, err := a.YtdlpH264(file)
+			h, err := a.ytdlpH264WithCodec(file, codec)
 			if err != nil {
 				return err
 			}
