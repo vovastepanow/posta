@@ -230,6 +230,73 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	if got := findDirect([]string{}, TopicProfileVersion, time.Now().Unix()+1); got != 0 {
 		t.Fatal("expired proof entered direct retrieval")
 	}
+	// Direct semantic indexing must not grant access to the unassessed
+	// neighbour, even if a vector for it already exists.
+	embeddingModel := "test-direct-" + randHex(6)
+	embedding := make([]float32, 512)
+	embedding[0] = 1
+	embeddingRows, err := d.Pool.Query(ctx, publicEmbeddingDirectBackfillSQL, embeddingModel, TopicProfileVersion, since, 1000, []string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexable := 0
+	for embeddingRows.Next() {
+		var src, postKey, observation string
+		var raw []byte
+		var revision int64
+		if err := embeddingRows.Scan(&src, &postKey, &raw, &observation, &revision); err != nil {
+			embeddingRows.Close()
+			t.Fatal(err)
+		}
+		if src == source {
+			if postKey != CandidatePostKey(post) {
+				embeddingRows.Close()
+				t.Fatal("unassessed neighbour entered embedding backfill")
+			}
+			indexable++
+		}
+	}
+	err = embeddingRows.Err()
+	embeddingRows.Close()
+	if err != nil || indexable != 1 {
+		t.Fatalf("direct embedding backfill: %d %v", indexable, err)
+	}
+	for _, raw := range []jx.M{jx.Unmarshal(indexed), unassessed} {
+		tag, err := d.Pool.Exec(ctx, publicEmbeddingSaveSQL, source, CandidatePostKey(raw), jx.Marshal(raw), embeddingModel, embedding, now())
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("test vector save: %v", err)
+		}
+	}
+	findVector := func(blocked []string, version int, cutoff int64) int {
+		t.Helper()
+		rows, err := d.Pool.Query(ctx, publicDirectEmbeddingExactSQL, embeddingModel, version, cutoff, 120, blocked, embedding)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		count := 0
+		for rows.Next() {
+			var src, platform string
+			var raw []byte
+			if err := rows.Scan(&src, &platform, &raw); err != nil {
+				t.Fatal(err)
+			}
+			if src != source || jx.Str(jx.Unmarshal(raw), "url") != jx.Str(post, "url") {
+				t.Fatal("unverified publication entered semantic retrieval")
+			}
+			count++
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	if findVector([]string{}, TopicProfileVersion, since) != 1 ||
+		findVector([]string{source}, TopicProfileVersion, since) != 0 ||
+		findVector([]string{}, TopicProfileVersion-1, since) != 0 ||
+		findVector([]string{}, TopicProfileVersion, time.Now().Unix()+1) != 0 {
+		t.Fatal("direct vector search failed proof, exclusion, age or policy fence")
+	}
 	// A repeated assessment cannot resurrect an older public observation.
 	if _, err := d.Pool.Exec(ctx, `UPDATE public_posts SET data=data || '{"text_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`, source, CandidatePostKey(post)); err != nil {
 		t.Fatal(err)
@@ -252,6 +319,9 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 
 	if got := findDirect([]string{}, TopicProfileVersion, since); got != 0 {
 		t.Fatal("changed/incomplete observation retained direct proof")
+	}
+	if findVector([]string{}, TopicProfileVersion, since) != 0 {
+		t.Fatal("changed/incomplete observation retained semantic proof")
 	}
 	if err := a.autopilotAssessDirectPostsWith(ctx, job, []DiscoveryCandidate{candidate}, assess); err != nil {
 		t.Fatal(err)

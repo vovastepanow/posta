@@ -71,6 +71,16 @@ WHERE p.source_key=ANY($1::text[]) AND ` + publicEmbeddingSafeSQL + `
   WHERE e.source_key=p.source_key AND e.post_key=p.post_key AND e.model=$2)
 ORDER BY p.last_seen DESC,p.source_key,p.post_key LIMIT 10`
 
+// Use the very same per-post proof as direct lexical search, rather than
+// adding the entire unapproved publisher to the list of allowed sources.
+const publicEmbeddingDirectBackfillSQL = `SELECT p.source_key,p.post_key,p.data,coalesce(m.description,''),p.media_observation_revision
+FROM public_posts p LEFT JOIN public_post_media_observations m USING(source_key,post_key)
+WHERE ` + publicDirectInventoryProofSQL + `
+ AND length(btrim(coalesce(p.data->>'title','') || ' ' || coalesce(p.data->>'text','') || ' ' || coalesce(m.description,''))) >= 12
+ AND NOT EXISTS (SELECT 1 FROM public_post_embeddings e
+  WHERE e.source_key=p.source_key AND e.post_key=p.post_key AND e.model=$1)
+ORDER BY p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
+
 // A row lock fences concurrent content refreshes; a stale vector cannot be
 // inserted after a new revision has invalidated the previous result.
 const publicEmbeddingSaveSQL = `WITH current_post AS (
@@ -124,35 +134,46 @@ func (a *App) backfillPublicEmbeddings(ctx context.Context) {
 		return
 	}
 	allowed := a.publicEmbeddingSources()
-	if len(allowed) == 0 {
-		return
-	}
 	model := target.String() + publicEmbeddingVersion
-	rows, err := a.DB.Pool.Query(ctx, publicEmbeddingBackfillSQL, allowed, model)
-	if err != nil {
-		return
-	}
 	type candidate struct {
 		source, key, text string
 		raw []byte
 		observation string
 		revision int64
 	}
-	var candidates []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.source, &c.key, &c.raw, &c.observation, &c.revision); err != nil {
-			rows.Close()
-			return
+	read := func(sql string, args ...any) []candidate {
+		rows, err := a.DB.Pool.Query(ctx, sql, args...)
+		if err != nil {
+			return nil
 		}
-		c.text = publicEmbeddingTextWithObservation(jx.Unmarshal(c.raw), c.observation)
-		if c.text != "" {
-			candidates = append(candidates, c)
+		defer rows.Close()
+		var result []candidate
+		for rows.Next() {
+			var c candidate
+			if err := rows.Scan(&c.source, &c.key, &c.raw, &c.observation, &c.revision); err != nil {
+				return nil
+			}
+			c.text = publicEmbeddingTextWithObservation(jx.Unmarshal(c.raw), c.observation)
+			if c.text != "" {
+				result = append(result, c)
+			}
 		}
+		if rows.Err() != nil {
+			return nil
+		}
+		return result
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil || len(candidates) == 0 {
+	// Give independently verified publications a share of the existing
+	// ten-document batch, even with a large approved-source backlog.
+	blocked := append(a.User(ctx, "", nil).directInventoryBlockedSources(), allowed...)
+	direct := read(publicEmbeddingDirectBackfillSQL, model, TopicProfileVersion,
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), 4, blocked)
+	var regular []candidate
+	if len(allowed) > 0 {
+		regular = read(publicEmbeddingBackfillSQL, allowed, model)
+	}
+	candidates := append(direct, regular[:min(len(regular), 10-len(direct))]...)
+	if len(candidates) == 0 {
 		return
 	}
 	vectors := make(map[string][]float32)
@@ -245,6 +266,44 @@ const publicEmbeddingExactSQL = publicEmbeddingSearchBase + `
 ORDER BY posta_public_embedding_dot(e.embedding,$3::real[]) DESC,p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
 const publicEmbeddingVectorSQL = publicEmbeddingSearchBase + `
 ORDER BY e.embedding::vector(512) <=> $3::real[]::vector(512) LIMIT $4`
+
+// Separate exact ranking keeps the unapproved-source window bounded and
+// checks proof, age, exclusion and the actual post revision at query time.
+const publicDirectEmbeddingExactSQL = `SELECT p.source_key,p.platform,p.data
+FROM public_post_embeddings e JOIN public_posts p USING(source_key,post_key)
+WHERE e.model=$1 AND ` + publicDirectInventoryProofSQL + `
+ORDER BY posta_public_embedding_dot(e.embedding,$6::real[]) DESC,p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
+
+func (u *U) searchDirectPublicEmbeddingVector(model string, vector []float32, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+	if model == "" || vector == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(u.Ctx, 3*time.Second)
+	defer cancel()
+	rows, err := u.DB.Pool.Query(ctx, publicDirectEmbeddingExactSQL, model, TopicProfileVersion,
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, blocked, vector)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []publicInventoryCandidate
+	for rows.Next() {
+		var source, platform string
+		var raw []byte
+		if err := rows.Scan(&source, &platform, &raw); err != nil {
+			return nil
+		}
+		if allowed(source) && u.UASourceBlocked(source, nil) == "" {
+			if post := jx.Unmarshal(raw); post != nil {
+				out = append(out, publicInventoryCandidate{platform, post})
+			}
+		}
+	}
+	if rows.Err() != nil {
+		return nil
+	}
+	return out
+}
 
 func (u *U) searchPublicEmbeddings(query string, allowed []string) []publicInventoryCandidate {
 	model, vector := u.publicQueryEmbedding(query)
