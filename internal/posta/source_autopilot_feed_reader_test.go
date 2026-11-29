@@ -3,6 +3,8 @@ package posta
 import (
 	"testing"
 	"time"
+
+	"posta/internal/jx"
 )
 
 func TestAutopilotReadRSSUsesBoundedSamePublisherAlternate(t *testing.T) {
@@ -172,5 +174,32 @@ func TestAutopilotScopedRSSCannotMoveToDifferentPublisherOnSameHost(t *testing.T
 		if !autopilotRSSReadMatchesSource(tc.feed, tc.feed) || autopilotRSSReadMatchesSource(tc.feed, tc.foreign) {
 			t.Fatalf("scoped identity lost: %s -> %s", tc.feed, tc.foreign)
 		}
+	}
+}
+
+func TestEditorialFeedTrackingDoesNotEraseArticleIdentity(t *testing.T) {
+	for _,tc:=range []struct{feed,raw,want string}{
+		{"https://feeds.bbci.co.uk/news/technology/rss.xml","https://www.bbc.co.uk/news/articles/c123?at_medium=RSS&at_campaign=rss","https://www.bbc.co.uk/news/articles/c123"},
+		{"https://habr.com/ru/rss/all/all/","https://habr.com/ru/articles/123/?utm_source=habrahabr&utm_medium=rss&utm_campaign=123","https://habr.com/ru/articles/123/"},
+		{"https://dtf.ru/rss","https://dtf.ru/games/123-article?from=rss","https://dtf.ru/games/123-article"},
+		{"https://vc.ru/rss","https://vc.ru/marketing/123-article?from=rss","https://vc.ru/marketing/123-article"},
+	} {
+		post:=jx.M{"article_source":true,"url":tc.raw}
+		markAutopilotEditorialListing(tc.feed,tc.feed,[]jx.M{post})
+		if jx.Str(post,"url")!=tc.want || !autopilotPostMatchesSource("rss:"+tc.feed,post) {
+			t.Fatalf("verified article lost: %v",post)
+		}
+		for _,suffix:=range []string{"&token=secret","&id=2","&from=private"} {
+			raw:=tc.raw+suffix
+			p:=jx.M{"article_source":true,"url":raw}
+			markAutopilotEditorialListing(tc.feed,tc.feed,[]jx.M{p})
+			if jx.Str(p,"url")!=raw || jx.Str(p,"public_rss_listing")!="" {t.Fatal("unverified query normalized")}
+		}
+	}
+	const feed="https://feeds.bbci.co.uk/news/technology/rss.xml"
+	for _,raw:=range []string{"https://www.bbc.co.uk.evil.org/news/articles/c123?at_medium=RSS","https://accounts.bbc.co.uk/news/articles/c123?at_medium=RSS","https://www.bbc.co.uk/account?at_medium=RSS"} {
+		p:=jx.M{"article_source":true,"url":raw}
+		markAutopilotEditorialListing(feed,feed,[]jx.M{p})
+		if jx.Str(p,"url")!=raw || jx.Str(p,"public_rss_listing")!="" {t.Fatal("unverified publisher normalized")}
 	}
 }

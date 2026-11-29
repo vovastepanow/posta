@@ -189,7 +189,45 @@ func autopilotEditorialFeedIdentity(feed string, post jx.M) bool {
 		osnovaFeedLikeHost(u.Hostname()) {
 		return false
 	}
-	return strings.EqualFold(strings.TrimPrefix(u.Hostname(), "www."), strings.TrimPrefix(link.Hostname(), "www."))
+	return editorialFeedArticleHostMatches(u,link)
+}
+
+// BBC publishes its RSS from a dedicated feed host. Recognize only the
+// documented first-party article domains, not arbitrary bbc subdomains.
+func editorialFeedArticleHostMatches(feed,link *url.URL) bool {
+	if strings.EqualFold(strings.TrimPrefix(feed.Hostname(),"www."),strings.TrimPrefix(link.Hostname(),"www.")) {return true}
+	return feed.Host=="feeds.bbci.co.uk" && strings.HasPrefix(feed.Path,"/news/") &&
+		(link.Host=="www.bbc.co.uk" || link.Host=="www.bbc.com") &&
+		(strings.HasPrefix(link.Path,"/news/") || strings.HasPrefix(link.Path,"/sport/"))
+}
+
+// Remove only observed publisher tracking arguments from an already verified
+// feed response. Unknown parameters might identify a different article or
+// carry credentials; in that case preserve the URL and withhold provenance.
+func editorialFeedCanonicalLink(feed,raw string) string {
+	f,err:=url.Parse(feed)
+	u,linkErr:=url.Parse(raw)
+	if err!=nil || linkErr!=nil || u.Scheme!="https" || u.User!=nil || u.Port()!="" || u.Fragment!="" ||
+		u.RawQuery=="" || !editorialFeedArticleHostMatches(f,u) {return raw}
+	q,err:=url.ParseQuery(u.RawQuery)
+	if err!=nil || len(q)==0 {return raw}
+	for k,v:=range q {
+		if len(v)!=1 {return raw}
+		switch f.Host {
+		case "feeds.bbci.co.uk":
+			if !(k=="at_medium" && v[0]=="RSS" || k=="at_campaign" && v[0]=="rss") {return raw}
+		case "habr.com":
+			if !(k=="utm_source" && v[0]=="habrahabr" || k=="utm_medium" && v[0]=="rss" ||
+				k=="utm_campaign" && v[0]!="" && strings.Trim(v[0],"0123456789")=="") {return raw}
+		case "vc.ru","dtf.ru":
+			if k!="from" || v[0]!="rss" {return raw}
+		default:
+			return raw
+		}
+	}
+	u.RawQuery=""
+	u.ForceQuery=false
+	return u.String()
 }
 
 func osnovaFeedLikeHost(host string) bool {
@@ -205,7 +243,12 @@ func markAutopilotEditorialListing(feed, final string, posts []jx.M) {
 		return
 	}
 	for _, post := range posts {
-		if autopilotEditorialFeedIdentity(feed, post) {
+		original:=jx.Str(post,"url")
+		canonical:=editorialFeedCanonicalLink(feed,original)
+		candidate:=jx.Copy(post)
+		candidate["url"]=canonical
+		if autopilotEditorialFeedIdentity(feed, candidate) {
+			post["url"]=canonical
 			post["public_rss_listing"] = strings.TrimPrefix(source, "rss:")
 			if jx.Str(post, "source_url") == "" {
 				post["source_url"] = jx.Str(post, "url")

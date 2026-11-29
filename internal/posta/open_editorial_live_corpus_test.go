@@ -244,8 +244,8 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 						case "added":
 							row.Added++
 							sample:=c.Samples[len(c.Samples)-1]
-							source:=src.Platform+":"+src.ID
-							if src.Platform==PlatformTelegram {source="telegram:"+src.ID} else if src.Platform==PlatformRSS {source="rss:"+src.ID}
+							source:="rss:"+src.ID
+							if src.Platform==PlatformTelegram {source="telegram:"+src.ID}
 							if sample.Fresh {row.Fresh++}
 							if autopilotPostMatchesSource(source,p) {row.SourceMatched++;if sample.Fresh {row.FreshSourceMatched++}}
 							if len(autopilotSafePostHints(source,[]jx.M{p},c.AsOf))>0 {row.StageText++}
