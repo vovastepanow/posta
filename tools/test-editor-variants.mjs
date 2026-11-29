@@ -65,3 +65,18 @@ extrasCopy.location.latitude = '3';
 assert.equal(initialExtras.buttons[0].text, 'A');
 assert.equal(initialExtras.location.latitude, '1');
 assert.equal(extrasCopy.preview, 'default');
+
+import {futureItemKey,futureDraftHasRecord} from '../js/future-draft.js';
+const articleA = {article_source:true, url:'https://example.com/a', image:'cover.jpg', text:'A'};
+const articleB = {...articleA,url:'https://example.com/b',text:'B'};
+const videoA = {video:'a.mp4',image:'cover.jpg',source_url:'https://example.com/feed'};
+const videoB = {...videoA,video:'b.mp4'};
+assert.notEqual(futureItemKey(articleA),futureItemKey(articleB));
+assert.notEqual(futureItemKey(videoA),futureItemKey(videoB));
+assert.notEqual(editorRecordKey({source_url:'https://example.com/feed',text:'A'}),editorRecordKey({source_url:'https://example.com/feed',text:'B'}));
+const onlyVariant = {items:[futureItemKey(articleA)],variants:{'tg:main':{text:'A'}}};
+assert.equal(futureDraftHasRecord(onlyVariant,articleA),true);
+assert.equal(futureDraftHasRecord(onlyVariant,articleB),false);
+assert.equal(futureDraftHasRecord({items:['media:cover.jpg'],text:'A'},articleB),false);
+assert.equal(futureDraftHasRecord({items:['media:cover.jpg'],text:'A'},{image:'cover.jpg'}),true);
+assert.equal(futureDraftHasRecord({items:[futureItemKey(articleA)]},articleA),false);

@@ -1,4 +1,30 @@
 // Один собираемый пост хранится в браузере, включая добавленные пользователем файлы.
+import { editorRecordKey } from './source-format.js';
+import { draftHasContent } from './editor-variants.js';
+
+export const futureItemKey = item => item ? editorRecordKey(item) : '';
+
+export function futureDraftHasRecord(draft, item, media = []) {
+    if (!item || !draft) return false;
+    const versions = [draft, ...Object.values(draft.variants || {})];
+    if (!versions.some(draftHasContent)) return false;
+    if (draft.items?.includes(futureItemKey(item))) return true;
+
+    // Old drafts used only a media URL or caption. Do not equate distinct
+    // articles or videos that happen to have the same publisher cover.
+    const distinct = item.article_source || item.article || item.video || item.video_page ||
+        item.video_via || media.some(m => m.kind === 'video');
+    if (distinct) return false;
+    if (draft.items) {
+        const id = item.image || item.source_url || item.url;
+        const legacy = id ? 'media:' + id : 'text:' + String(item.text || '').trim();
+        return draft.items.includes(legacy);
+    }
+    return versions.some(version =>
+        media.some(m => version.media?.some(saved => (saved.originalSrc || saved.src) === m.src)) ||
+        (!media.length && !!item.text && version.text === item.text.trim()));
+}
+
 const DB = 'posta-future-draft';
 let queue = Promise.resolve();
 const pendingReads = new Map();

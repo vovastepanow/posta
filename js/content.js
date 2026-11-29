@@ -1,4 +1,4 @@
-import { readFutureDraft, saveFutureDraft, clearFutureDraft } from './future-draft.js';
+import { readFutureDraft, saveFutureDraft, clearFutureDraft, futureItemKey, futureDraftHasRecord } from './future-draft.js';
 // content.js — вкладка «Подбор»: тема и вторая тема, фильтры, карточка записи (карусель, видео, активность), голоса, жалобы,
 // публикация в подключённые ресурсы (панель 🚀 и редактор поста).
 import { $, ask, COUNT, DEBUG_MODE, NO_TEXT, api, bindMenu, chip, currentTopic, el, hide, log, onParserStateChange, onParserStatus, pluralRu, qualityText, renderTags, safeSourcePostUrl, setCurrentTopic, setMessage, show, watchParser } from './core.js';
@@ -727,19 +727,9 @@ async function futureDraftKey() {
     if (!futureDraftProfile) futureDraftProfile = api('account_info', { params: { summary: '1' } }).then(info => { if (!info.user_id) throw new Error('Не удалось определить профиль.'); return String(info.user_id); }).catch(error => { futureDraftProfile = null; throw error; });
     return futureDraftProfile;
 }
-// Ключ опирается на исходный адрес, а для текстовых записей — на сам текст.
-function futureItemKey(item) {
-    if (!item) return '';
-    const id = item.image || item.video || item.source_url || item.url;
-    return id ? `media:${id}` : `text:${String(item.text || '').trim()}`;
-}
 export async function futureDraftContains(item) {
     if (!item) return false;
-    const draft = await readFutureDraft(await futureDraftKey());
-    if (!draft || (!draft.text?.trim() && !draft.media?.length)) return false;
-    if (draft.items) return draft.items.includes(futureItemKey(item));
-    const media = itemMedia(item);
-    return media.some(m => draft.media?.some(saved => (saved.originalSrc || saved.src) === m.src)) || (!media.length && !!item.text && draft.text === item.text.trim());
+    return futureDraftHasRecord(await readFutureDraft(await futureDraftKey()), item, itemMedia(item));
 }
 export async function toggleFutureDraft(item) {
     try {
@@ -779,6 +769,11 @@ async function appendFutureDraft(item) {
         if (recordMediaIncomplete(item)) throw new Error('Сначала восстановите все вложения и текст записи.');
         const key = await futureDraftKey();
         const draft = await readFutureDraft(key) || { media: [], text: '', tags: [] };
+        if (futureDraftHasRecord(draft, item, itemMedia(item))) {
+            refreshFutureDraftButtons();
+            log('Эта запись уже добавлена в будущий пост.');
+            return;
+        }
         const shown = item === state.item && state.shownText !== undefined ? state.shownText : item.text;
         const imported=await editorContent(item,shown);
         const incoming = imported.media;

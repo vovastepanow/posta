@@ -102,10 +102,12 @@ export function articleEditorContent(article, fallbackTitle=''){
 export function editorRecordKey(item) {
     const source=String(item?.source_key||'');
     const post=String(item?.post_id||'');
-    const page=String(item?.url||item?.source_url||item?.video_page||'');
+    const page=String(item?.url||item?.video_page||'');
     if(source&&post)return 'record:'+JSON.stringify([source,post,item?.thread_id||'']);
     if(page)return 'page:'+page;
-    return 'content:'+JSON.stringify([item?.item_key||'',item?.video||item?.display_video||'',item?.image||item?.display_image||'',item?.text_original??item?.text??'',item?.text_html||'']);
+    // A feed/channel URL identifies the publisher, not the publication.
+    if(item?.item_key)return 'item:'+String(item.item_key);
+    return 'content:'+JSON.stringify([source,item?.source_url||'',item?.video||item?.display_video||'',item?.image||item?.display_image||'',item?.text_original??item?.text??'',item?.text_html||'']);
 }
 
 // Article reads remain authorized by the server against the current user's records.
