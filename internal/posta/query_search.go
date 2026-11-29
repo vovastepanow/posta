@@ -109,9 +109,13 @@ func queryPlanIncludeOriginal(query string, plan QueryPlan) QueryPlan {
 // language variants so a long Russian list cannot consume all slots.
 func queryPlanInventoryVariants(plan QueryPlan) []string {
 	var variants []string
-	for i:=0;i<max(len(plan.RU),len(plan.EN));i++ {
-		if i<len(plan.EN) { variants=append(variants,plan.EN[i]) }
-		if i<len(plan.RU) { variants=append(variants,plan.RU[i]) }
+	for i := 0; i < max(len(plan.RU), len(plan.EN)); i++ {
+		if i < len(plan.EN) {
+			variants = append(variants, plan.EN[i])
+		}
+		if i < len(plan.RU) {
+			variants = append(variants, plan.RU[i])
+		}
 	}
 	return variants
 }
