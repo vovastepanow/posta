@@ -729,7 +729,7 @@ try{
         await loadCurrentItem();
     });
     const contentCards=contentPage.locator('#content-pool-grid .content-pool-card');
-    await contentCards.nth(1).waitFor();
+    await contentCards.nth(1).waitFor({state:'attached'});
     await contentCards.first().evaluate(node=>node.dataset.preserved='yes');
     await contentPage.evaluate(()=>window.loadFixtureContent());
     await contentPage.waitForFunction(()=>document.querySelector('#content-pool-grid').textContent.includes('Changed'));
