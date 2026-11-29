@@ -124,6 +124,38 @@ func TestOpenPilotFrozenCases(t *testing.T) {
 	}
 }
 
+// No production credentials, database or settings are loaded by this helper.
+func openPilotUser(t *testing.T, key string, role llm.Role, limit int, attempts *int, status *string) *U {
+	t.Helper()
+	dsn:=os.Getenv("POSTA_OPEN_AUDIT_ISOLATED_DSN")
+	if dsn=="" {*status="isolated_database_not_configured";t.Fatal(*status)}
+	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Minute)
+	t.Cleanup(cancel)
+	d,err:=db.Open(ctx,dsn)
+	if err!=nil {*status="isolated_database_unavailable";t.Fatal(*status)}
+	t.Cleanup(d.Close)
+	if _,err=d.Migrate(ctx);err!=nil {*status="isolated_migration_failed";t.Fatal(*status)}
+	settings:=llm.Preset("free")
+	settings.FreeDailyLimit=limit
+	settings.DailyBudgetUSD=0
+	for r,rc:=range settings.Roles {
+		rc.Primary,rc.Fallback=llm.Off,llm.Off
+		if r==role {rc.Primary=llm.FreeVision}
+		settings.Roles[r]=rc
+	}
+	router:=llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter("https://openrouter.ai/api/v1",key,"Posta isolated editorial audit",""))
+	router.LoadSettings=func()llm.Settings{return settings}
+	router.ReserveFree=func(ctx context.Context,_ string,_ int)(int,error){
+		if ctx.Err()!=nil{return *attempts,ctx.Err()}
+		if *attempts>=limit{return *attempts,errors.New("audit free-call limit")}
+		*attempts = *attempts + 1
+		return *attempts,nil
+	}
+	a:=&App{DB:d,LLM:router,Mem:NewMemCache(100),ctx:ctx}
+	if err=a.LoadCatalog(ctx);err!=nil {*status="isolated_catalog_failed";t.Fatal(*status)}
+	return a.User(ctx,"",nil)
+}
+
 // This diagnostic uses actual production text prompts, JSON decoding,
 // evidence validation and editorial admission on a frozen text representation.
 // It does not pretend to have viewed an image or video behind a caption.
@@ -163,35 +195,8 @@ func TestOpenEditorialSnapshotPilot(t *testing.T) {
 		for i:=range rows {rows[i].Outcome=status}
 		return
 	}
-	// An isolated CI database is required. Never load a production env file,
-	// user settings or deployment key from the repository checkout.
-	dsn:=os.Getenv("POSTA_OPEN_AUDIT_ISOLATED_DSN")
-	if dsn=="" {status="isolated_database_not_configured";t.Fatal(status)}
-	ctx,cancel:=context.WithTimeout(context.Background(),8*time.Minute)
-	defer cancel()
-	d,err:=db.Open(ctx,dsn)
-	if err!=nil {status="isolated_database_unavailable";t.Fatal(status)}
-	defer d.Close()
-	if _,err=d.Migrate(ctx);err!=nil {status="isolated_migration_failed";t.Fatal(status)}
-	settings:=llm.Preset("free")
-	settings.FreeDailyLimit=12
-	settings.DailyBudgetUSD=0
-	for role,rc:=range settings.Roles {
-		rc.Primary,rc.Fallback=llm.Off,llm.Off
-		if role==llm.RoleText {rc.Primary=llm.FreeVision}
-		settings.Roles[role]=rc
-	}
-	router:=llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter("https://openrouter.ai/api/v1",key,"Posta isolated text audit",""))
-	router.LoadSettings=func()llm.Settings{return settings}
-	router.ReserveFree=func(ctx context.Context,_ string,_ int)(int,error){
-		if ctx.Err()!=nil{return attempts,ctx.Err()}
-		if attempts>=12{return attempts,errors.New("audit free-call limit")}
-		attempts++
-		return attempts,nil
-	}
-	a:=&App{DB:d,LLM:router,Mem:NewMemCache(100),ctx:ctx}
-	if err=a.LoadCatalog(ctx);err!=nil {status="isolated_catalog_failed";t.Fatal(status)}
-	u:=a.User(ctx,"",nil)
+	u:=openPilotUser(t,key,llm.RoleText,12,&attempts,&status)
+	ctx:=u.Ctx
 	status="completed"
 	for off:=0;off<len(cases); {
 		if ctx.Err()!=nil || attempts>=12 {status="budget_or_time_limit";break}

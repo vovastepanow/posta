@@ -1,0 +1,102 @@
+[
+  {
+    "id": "vision-0-p",
+    "topic": "Мемы о внешности и причёсках без рекламных призывов",
+    "url": "https://t.me/inst_prikol/14372",
+    "image": "testdata/real_posts/rejected-0.jpg",
+    "caption": "",
+    "want": true,
+    "note": "Контраст модной причёски и гротескной внешности составляет шутку; нет инструкции по укладке.",
+    "reference": "real_post_image_cases.json#image-0"
+  },
+  {
+    "id": "vision-0-n",
+    "topic": "Практические инструкции по выбору и укладке причёски",
+    "url": "https://t.me/inst_prikol/14372",
+    "image": "testdata/real_posts/rejected-0.jpg",
+    "caption": "",
+    "want": false,
+    "note": "Контраст модной причёски и гротескной внешности составляет шутку; нет инструкции по укладке.",
+    "reference": "real_post_image_cases.json#image-0"
+  },
+  {
+    "id": "vision-16-p",
+    "topic": "Юмористические скриншоты переписок с таксистами",
+    "url": "https://t.me/cuckokdbek/8588",
+    "image": "testdata/real_posts/rejected-16.jpg",
+    "caption": "Туда их этих олегов!",
+    "want": true,
+    "note": "Переписка с водителем, который отказывается везти людей с конкретным именем, и неожиданное уточнение имени пассажира. Ни закона, ни тарифа.",
+    "reference": "real_post_image_cases.json#image-16"
+  },
+  {
+    "id": "vision-16-n",
+    "topic": "Новости о законах и тарифах такси",
+    "url": "https://t.me/cuckokdbek/8588",
+    "image": "testdata/real_posts/rejected-16.jpg",
+    "caption": "Туда их этих олегов!",
+    "want": false,
+    "note": "Переписка с водителем, который отказывается везти людей с конкретным именем, и неожиданное уточнение имени пассажира. Ни закона, ни тарифа.",
+    "reference": "real_post_image_cases.json#image-16"
+  },
+  {
+    "id": "vision-22-p",
+    "topic": "Мемы о переедании и бытовых тратах",
+    "url": "https://t.me/belyashiandkumis/8196",
+    "image": "testdata/real_posts/rejected-22.jpg",
+    "caption": "",
+    "want": true,
+    "note": "Сатирическая фраза о чрезмерном расходе денег и калорий с изображением обезьяны; нет рекомендаций по рациону или бюджету.",
+    "reference": "real_post_image_cases.json#image-22"
+  },
+  {
+    "id": "vision-22-n",
+    "topic": "Практические рекомендации по составлению рациона и бюджета",
+    "url": "https://t.me/belyashiandkumis/8196",
+    "image": "testdata/real_posts/rejected-22.jpg",
+    "caption": "",
+    "want": false,
+    "note": "Сатирическая фраза о чрезмерном расходе денег и калорий с изображением обезьяны; нет рекомендаций по рациону или бюджету.",
+    "reference": "real_post_image_cases.json#image-22"
+  },
+  {
+    "id": "vision-34-p",
+    "topic": "Шутки про города России и поездки по стране",
+    "url": "https://t.me/memasys/1911",
+    "image": "testdata/real_posts/rejected-34.jpg",
+    "caption": "",
+    "want": true,
+    "note": "Ироничный ответ на вопрос о визе для поездки между российскими городами. Не фактическое руководство по визам.",
+    "reference": "real_post_image_cases.json#image-34"
+  },
+  {
+    "id": "vision-34-n",
+    "topic": "Актуальные инструкции по получению виз",
+    "url": "https://t.me/memasys/1911",
+    "image": "testdata/real_posts/rejected-34.jpg",
+    "caption": "",
+    "want": false,
+    "note": "Ироничный ответ на вопрос о визе для поездки между российскими городами. Не фактическое руководство по визам.",
+    "reference": "real_post_image_cases.json#image-34"
+  },
+  {
+    "id": "vision-35-p",
+    "topic": "Мемы про ожидания менеджмента от новых моделей ИИ",
+    "url": "https://t.me/devhumor_tg/7580",
+    "image": "testdata/real_posts/rejected-35.jpg",
+    "caption": "",
+    "want": true,
+    "note": "Подписи на известном визуальном шаблоне высмеивают надежду руководства на новую модель. Нет шагов внедрения.",
+    "reference": "real_post_image_cases.json#image-35"
+  },
+  {
+    "id": "vision-35-n",
+    "topic": "Практические инструкции по внедрению моделей ИИ в компании",
+    "url": "https://t.me/devhumor_tg/7580",
+    "image": "testdata/real_posts/rejected-35.jpg",
+    "caption": "",
+    "want": false,
+    "note": "Подписи на известном визуальном шаблоне высмеивают надежду руководства на новую модель. Нет шагов внедрения.",
+    "reference": "real_post_image_cases.json#image-35"
+  }
+]

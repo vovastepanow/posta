@@ -8,6 +8,8 @@ on:
       - '.github/workflows/open-editorial-audit.yml'
       - 'internal/posta/open_editorial_live_corpus_test.go'
       - 'internal/posta/open_editorial_pilot_test.go'
+      - 'internal/posta/open_editorial_image_pilot_test.go'
+      - 'internal/posta/testdata/open_editorial_image_pilot.json'
       - 'internal/posta/testdata/open_editorial_text_pilot.json'
 
 permissions:
@@ -38,7 +40,7 @@ jobs:
 
   snapshot-pilot:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 22
     services:
       postgres:
         image: postgres:16
@@ -62,9 +64,21 @@ jobs:
       - name: Replay frozen independently reviewed text cases, free calls only
         env:
           POSTA_OPEN_AUDIT_RESULT: ${{ runner.temp }}/open-editorial-pilot.json
+          POSTA_OPEN_AUDIT_IMAGE_RESULT: ${{ runner.temp }}/open-editorial-image-pilot.json
           POSTA_OPEN_AUDIT_ISOLATED_DSN: postgres://posta:ephemeral_ci_only@localhost:5432/posta_open_audit?sslmode=disable
           POSTA_OPEN_AUDIT_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: go test ./internal/posta -run '^TestOpenEditorialSnapshotPilot$' -v -count=1 -timeout=10m
+        run: go test ./internal/posta -run '^TestOpenEditorial(Snapshot|Image)Pilot
+      - name: Retain decisions, coverage and confusion matrix
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-editorial-pilot
+          path: |
+            ${{ runner.temp }}/open-editorial-pilot.json
+            ${{ runner.temp }}/open-editorial-image-pilot.json
+          retention-days: 7
+          if-no-files-found: warn
+ -v -count=1 -timeout=18m
       - name: Retain decisions, coverage and confusion matrix
         if: always()
         uses: actions/upload-artifact@v4
