@@ -185,8 +185,13 @@ func TestOpenEditorialRetrievalPlannerPostgres(t *testing.T) {
 	}
 	// A zero-budget run must still report the literal baseline and unknown
 	// model retrieval, never convert missing responses to zero recall.
-	status=runOpenEditorialRetrieval(u,cases,func()bool{return true},func(r []openEditorialRetrievalRow){rows=r})
-	if status!="partial" || calls!=1 || rows[0].Literal==nil || rows[0].Planned!=nil {
+	status=runOpenEditorialRetrieval(u,loadOpenPilot(t),func()bool{return true},func(r []openEditorialRetrievalRow){rows=r})
+	if status!="partial" || calls!=1 || len(rows)!=4 {
 		t.Fatalf("unavailable planning should remain unknown: status=%s rows=%+v",status,rows)
+	}
+	for _,row:=range rows {
+		if row.Literal==nil || row.Planned!=nil {
+			t.Fatalf("missing literal baseline or fabricated planning score: %+v",row)
+		}
 	}
 }

@@ -9,6 +9,7 @@ on:
       - 'internal/posta/open_editorial_live_corpus_test.go'
       - 'internal/posta/open_editorial_media_intake_test.go'
       - 'internal/posta/open_editorial_audit.go'
+      - 'internal/posta/open_editorial_retrieval.go'
       - 'internal/posta/open_editorial_retrieval_pilot_test.go'
       - 'internal/posta/open_editorial_pilot_test.go'
       - 'internal/posta/open_editorial_image_pilot_test.go'

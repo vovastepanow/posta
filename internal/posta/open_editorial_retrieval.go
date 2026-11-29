@@ -68,6 +68,7 @@ func runOpenEditorialRetrieval(u *U,cases []openPilotCase,stop func() bool,progr
 	rows:=make([]openEditorialRetrievalRow,len(queries))
 	for i,q:=range queries {rows[i]=openEditorialRetrievalRow{Query:q,Outcome:"not_attempted"}}
 	status:="completed"
+	modelUnavailable:=false
 	for i,query:=range queries {
 		if u.Ctx.Err()!=nil {status="budget_or_time_limit";break}
 		row:=&rows[i]
@@ -75,9 +76,21 @@ func runOpenEditorialRetrieval(u *U,cases []openPilotCase,stop func() bool,progr
 		if err!=nil {row.Outcome="database_unavailable";status="partial";continue}
 		base:=scoreOpenRetrievalPilot(literal,labels[query],10)
 		row.Literal=&base
-		if stop() {row.Outcome="budget_or_model_unavailable";status="partial";continue}
+		if modelUnavailable {
+			row.Outcome="model_unavailable"
+			status="partial"
+			progress(rows)
+			continue
+		}
+		if stop() {row.Outcome="budget_or_model_unavailable";status="partial";progress(rows);continue}
 		plan,ok:=u.querySearchPlanModel(query,query)
-		if !ok {row.Outcome="model_unavailable";status="partial";progress(rows);break}
+		if !ok {
+			row.Outcome="model_unavailable"
+			status="partial"
+			modelUnavailable=true
+			progress(rows)
+			continue
+		}
 		plan=queryPlanIncludeOriginal(query,plan)
 		var lists [][]publicInventoryCandidate
 		failed:=false
