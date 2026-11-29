@@ -170,7 +170,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 				}
 			}
 			postCtx := withAutopilotSearchFetchCap(searchCtx, 30)
-			postCandidates, nominations, postErr := a.autopilotFindSourcesFromPosts(postCtx, job, query, autopilotDirectMaxPerRun*autopilotPostHintLimit, statuses)
+			postCandidates, nominations, imageCandidates, postErr := a.autopilotFindSourcesFromPosts(postCtx, job, query, autopilotDirectMaxPerRun*autopilotPostHintLimit, statuses)
 			if !directOnly {
 				postNominations = nominations
 			}
@@ -178,8 +178,13 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 			if directErr == nil {
 				directErr = a.autopilotAssessDirectPosts(ctx, job, postCandidates)
 			}
-			if directErr == nil {
-				verified, directErr = a.autopilotVerifiedDirectSources(ctx, job, postCandidates)
+			if postErr == nil && ctx.Err() == nil && autopilotBudgetError(ctx) == nil {
+				directErr = errors.Join(directErr, a.autopilotAssessDirectImages(ctx, job, imageCandidates))
+			}
+			if postErr == nil && ctx.Err() == nil {
+				var verifyErr error
+				verified, verifyErr = a.autopilotVerifiedDirectSources(ctx, job, postCandidates)
+				directErr = errors.Join(directErr, verifyErr)
 			}
 			directSourceCount = len(verified)
 		}
@@ -538,6 +543,10 @@ func autopilotPublicPostQueryPlan(query string) QueryPlan {
 // Rotate the bounded inspection window so stable result lists still expose
 // later authors after the first batch has been classified.
 func autopilotAssessablePostCandidates(by map[string][]jx.M, at int64, limit int, turn int64) ([]DiscoveryCandidate, map[string][]jx.M) {
+	return autopilotAssessablePostCandidatesWith(by, at, limit, turn, autopilotSafePostHints)
+}
+
+func autopilotAssessablePostCandidatesWith(by map[string][]jx.M, at int64, limit int, turn int64, filter func(string, []jx.M, int64) []jx.M) ([]DiscoveryCandidate, map[string][]jx.M) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -555,7 +564,7 @@ func autopilotAssessablePostCandidates(by map[string][]jx.M, at int64, limit int
 			if !ok {
 				continue
 			}
-			safe := autopilotSafePostHints(source, []jx.M{post}, at)
+			safe := filter(source, []jx.M{post}, at)
 			if len(safe) != 1 {
 				continue
 			}
@@ -619,9 +628,9 @@ func autopilotPostSearchNominations(by map[string][]jx.M, query string, at int64
 	return autopilotCandidatesFromPosts(filtered, at, limit)
 }
 
-func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJob, query string, limit int, statuses map[string]string) ([]DiscoveryCandidate, []DiscoveryCandidate, error) {
+func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJob, query string, limit int, statuses map[string]string) ([]DiscoveryCandidate, []DiscoveryCandidate, []autopilotDirectCandidate, error) {
 	if job == nil || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || strings.TrimSpace(query) == "" || limit <= 0 || ctx.Err() != nil || autopilotBudgetError(ctx) != nil {
-		return nil, nil, autopilotBudgetError(ctx)
+		return nil, nil, nil, autopilotBudgetError(ctx)
 	}
 	u := a.User(ctx, "", nil)
 	plan := autopilotPublicPostQueryPlan(query)
@@ -651,10 +660,10 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		posts["bluesky"] = bluesky
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if err := autopilotBudgetError(ctx); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// Reuse existing public publications as direct assessment candidates,
 	// including when the external search returned no results. An index hit
@@ -669,7 +678,7 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		}
 	}
 	if ctx.Err() != nil {
-		return nil, nil, ctx.Err()
+		return nil, nil, nil, ctx.Err()
 	}
 	at := time.Now().Unix()
 	candidates, bySource := autopilotAssessablePostCandidates(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"))
@@ -682,10 +691,13 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 			continue
 		}
 		if err := a.autopilotStagePublicPosts(ctx, job, source, bySource[source]); err != nil {
-			return candidates, nominations, err
+			return candidates, nominations, nil, err
 		}
 	}
-	return candidates, nominations, nil
+	// Images have their own bounded, fair window and do not crowd out text.
+	imageAuthors, imageBySource := autopilotAssessablePostCandidatesWith(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"), autopilotSafeDirectImageHints)
+	images := autopilotInterleaveDirectPosts(imageAuthors, func(source string) []jx.M { return imageBySource[source] }, limit*autopilotPostHintLimit)
+	return autopilotInterleaveSearchResults([][]DiscoveryCandidate{candidates, imageAuthors}), nominations, images, nil
 }
 
 // A verified post is a reason to inspect an author, not to approve its

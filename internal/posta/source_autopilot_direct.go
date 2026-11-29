@@ -267,6 +267,10 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 			return err
 		}
 	}
+	return a.recordAutopilotDirectCounts(ctx, job, accepted, rejected)
+}
+
+func (a *App) recordAutopilotDirectCounts(ctx context.Context, job *autopilotJob, accepted, rejected int) error {
 	if accepted+rejected > 0 {
 		checkpoint := jx.Unmarshal(job.Checkpoint)
 		if checkpoint == nil {

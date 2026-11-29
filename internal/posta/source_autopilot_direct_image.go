@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
 	"image"
 	"path/filepath"
 	"time"
@@ -107,4 +110,96 @@ func (a *App) saveAutopilotDirectImageResult(ctx context.Context, job *autopilot
 		_, err := a.MediaWrite(name, image)
 		return err
 	})
+}
+
+
+const autopilotDirectImageMaxPerRun = 2
+
+func autopilotSafeDirectImageHints(source string, posts []jx.M, at int64) []jx.M {
+	var out []jx.M
+	seen := map[string]bool{}
+	for _, post := range posts {
+		if len(out) >= autopilotPostHintLimit { break }
+		if !autopilotDirectImageInput(source, post, at) { continue }
+		key := CandidatePostKey(post)
+		if seen[key] { continue }
+		seen[key] = true
+		clean := jx.Copy(post)
+		for _, k := range []string{"_inventory_rank","_inventory_rank_for","image_local","video_local","phash","repeat_file_hashes"} {
+			delete(clean,k)
+		}
+		out = append(out,clean)
+	}
+	return out
+}
+
+func (a *App) autopilotAssessDirectImages(ctx context.Context, job *autopilotJob, candidates []autopilotDirectCandidate) error {
+	if len(candidates)==0 || !validAutopilotPublicJob(job) { return nil }
+	u := a.User(ctx,"",nil)
+	if u.LLM==nil { return nil }
+	return a.autopilotAssessDirectImagesWith(ctx,job,candidates,func(post jx.M)([]byte,error){
+		// No fallback thumbnail: fetch the identified primary attachment.
+		data,_,err := u.autopilotReadPostImage(jx.M{"image":ContentImageKey(post)})
+		return data,err
+	},func(post jx.M,data []byte)(Analysis,error){
+		return u.analyzeCandidateVision([][]byte{data},post,EmptyHistory(),job.Topic,nil)
+	})
+}
+
+// Completed editorial negatives are cached by both input revision and exact
+// image digest. A changed image at the same URL is not an old rejection.
+func (a *App) autopilotAssessDirectImagesWith(ctx context.Context,job *autopilotJob,candidates []autopilotDirectCandidate,fetch func(jx.M)([]byte,error),analyze func(jx.M,[]byte)(Analysis,error)) error {
+	if !validAutopilotPublicJob(job) || job.Scope!=autopilotAutoScope || job.Kind!=autopilotAutoKind || fetch==nil || analyze==nil { return nil }
+	u:=a.User(ctx,"",nil)
+	if u.LLM==nil { return nil }
+	attempts,accepted,rejected:=0,0,0
+	var firstErr error
+	for _,c:=range candidates {
+		if attempts>=autopilotDirectImageMaxPerRun { break }
+		if ctx.Err()!=nil { return ctx.Err() }
+		if err:=autopilotBudgetError(ctx);err!=nil { firstErr=errors.Join(firstErr,err);break }
+		post,source:=c.post,c.source
+		if !autopilotDirectImageInput(source,post,time.Now().Unix()) || u.analysisPrivate(job.Topic,post) || a.publicContentExcluded(post) { continue }
+		key:=CandidatePostKey(post)
+		hash:=repeatDigest(key)
+		revision,err:=autopilotInputRevision(ctx,a.DB.Pool,post)
+		if err!=nil {return err}
+		var skip bool
+		err=a.DB.Pool.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM source_autopilot_overrides
+			WHERE scope='public' AND topic_key=$1 AND source_id=$2 AND owner_id='' AND decision='excluded')
+			OR EXISTS(SELECT 1 FROM public_posts p WHERE source_key=$2 AND post_key=$3 AND NOT
+			(posta_autopilot_input_revision(p.data)=$4 AND `+publicEmbeddingSafeSQL+`))`,job.TopicKey,source,key,revision).Scan(&skip)
+		if err!=nil{return err}
+		if skip {continue}
+		var oldPost,oldAnalysis []byte
+		err=a.DB.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results
+			WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
+			AND assessed_at >= $6 AND posta_autopilot_input_revision(post)=$7`,job.Scope,job.TopicKey,source,hash,TopicProfileVersion,time.Now().Add(-autopilotDirectMaxAge).Unix(),revision).Scan(&oldPost,&oldAnalysis)
+		if err!=nil && !errors.Is(err,pgx.ErrNoRows){return err}
+		if err==nil {
+			p,v:=jx.Unmarshal(oldPost),jx.Unmarshal(oldAnalysis)
+			if autopilotDirectPostProof(source,p,v,time.Now().Unix()) && autopilotSavedMediaReady(p,v,a.MediaExisting){continue}
+		}
+		attempts++
+		data,err:=fetch(post)
+		if err!=nil { firstErr=errors.Join(firstErr,err);continue }
+		if autopilotDirectImageExtension(data)=="" {continue}
+		seenKey:=autopilotDirectSeenKey(job.TopicKey,source,hash,revision,"image",autopilotMediaDigest(data))
+		var seen bool
+		if a.KVGet(ctx,seenKey,&seen)&&seen {continue}
+		analysis,err:=analyze(post,data)
+		if err!=nil {firstErr=errors.Join(firstErr,err);continue}
+		if err:=autopilotBudgetError(ctx);err!=nil {firstErr=errors.Join(firstErr,err);break}
+		if analysis==nil || jx.Bool(analysis,"tags_classification_pending") || jx.Str(analysis,"model")=="" || analysis["relevance"]==nil {continue}
+		if _,ok:=analysis["advertising"].(bool);!ok {continue}
+		if len(contentSafetyLabels(analysis["tags"]))==0 && u.contentAdmissionReason(analysis,post,job.Topic,AnalysisText(post))=="" {
+			saved,err:=a.saveAutopilotDirectImageResult(ctx,job,source,post,analysis,data)
+			if err!=nil{return err}
+			if saved {accepted++}
+		} else {
+			if err:=a.KVSet(contextWithAutopilotLease(ctx,job),seenKey,true,autopilotDirectMaxAge);err!=nil{return err}
+			rejected++
+		}
+	}
+	return errors.Join(firstErr,a.recordAutopilotDirectCounts(ctx,job,accepted,rejected))
 }
