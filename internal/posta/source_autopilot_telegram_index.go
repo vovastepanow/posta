@@ -118,7 +118,7 @@ func (u *U) autopilotTelegramIndexRequest(query string) ([]DiscoveryCandidate, e
 	if err != nil {
 		return nil, err
 	}
-	if !r.OK {
+	if !r.OK || r.Status == 206 {
 		if r.Status == 429 && u.DB != nil {
 			until := max(time.Now().UTC().Add(24*time.Hour).Unix(), autopilotBraveRetryAt(time.Now(), r.RetryAfter).Unix())
 			_ = u.KVSet(u.Ctx, "autopilot_telegram_index_pause_until", until, time.Until(time.Unix(until, 0)))

@@ -880,7 +880,7 @@ func TelegramPostsFromHTML(page string, src jx.M, count int, withText bool, minT
 		}
 		posts = append(posts, jx.M{"image": main, "images": images[:min(10, len(images))], "link_image": linkImage, "gallery": gallery, "video": video,
 			"text": text, "text_html": textHTML, "forwarded": forwardedFrom != "", "forwarded_from": forwardedFrom, "forwarded_url": forwardedURL,
-			"text_post": textOnly, "source": name, "post_id": b.ID, "posted_at": t, "url": "https://t.me/" + url.PathEscape(channel) + "/" + b.ID,
+			"text_post": textOnly, "source": name, "source_url": "https://t.me/" + strings.ToLower(channel), "post_id": b.ID, "posted_at": t, "url": "https://t.me/" + url.PathEscape(channel) + "/" + b.ID,
 			"video_unavailable": unavailable, "media_incomplete": mediaIncomplete, "attachment_inventory_incomplete": inventoryIncomplete, "source_attachments": inventory, "expected_video_count": videoTiles, "engagement": telegramEngagementSnapshot(eng, b.ID, t)})
 	}
 	return posts

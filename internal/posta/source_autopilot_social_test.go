@@ -41,8 +41,9 @@ func TestAutopilotSocialIdentitiesAndPages(t *testing.T) {
 	date := time.Now().UTC().Format(time.RFC3339)
 	tg := fmt.Sprintf(`<div class="tgme_widget_message" data-post="examplechannel/123"><div class="tgme_widget_message_text">Публичный материал для проверки.</div><time datetime="%s"></time></div>`, date)
 	posts, err := autopilotPublicSocialPosts(PlatformTelegram, "examplechannel", FetchResultURL{URL: "https://t.me/s/examplechannel", FetchResult: FetchResult{Bytes: []byte(tg)}})
-	if err != nil || len(posts) != 1 || jx.Int(posts[0], "posted_at") == 0 {
-		t.Fatalf("Telegram parse: %v %v", posts, err)
+	if err != nil || len(posts) != 1 || jx.Int(posts[0], "posted_at") == 0 ||
+		!autopilotPostMatchesSource("telegram:examplechannel", posts[0]) {
+		t.Fatalf("Telegram parse/identity: %v %v", posts, err)
 	}
 	vk := fmt.Sprintf(`<div id="post-12_34"><div class="wall_post_text">Публичный материал для проверки.</div><time datetime="%s"></time></div>`, date)
 	posts, err = autopilotPublicSocialPosts(PlatformVK, "publicexample", FetchResultURL{URL: "https://vk.com/publicexample", FetchResult: FetchResult{Bytes: []byte(vk)}})

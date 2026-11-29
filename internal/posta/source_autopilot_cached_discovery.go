@@ -72,6 +72,8 @@ func (a *App) autopilotCachedDiscoveryPosts(ctx context.Context, job *autopilotJ
 		if !ok {
 			continue
 		}
+		// Parse a copy of the exact cached public response.
+		res.Bytes = append([]byte(nil), res.Bytes...)
 		for _, post := range autopilotCachedListingCandidates(platform, id, source, res, at.Unix()) {
 			if !a.publicContentExcluded(post) && !u.analysisPrivate(job.Topic, post) {
 				out[platform] = append(out[platform], post)
