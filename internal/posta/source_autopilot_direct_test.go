@@ -175,26 +175,6 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		}
 		return []Analysis{analysis}, nil
 	}
-	// A diagnostic feed probe may preserve the exact positive text once.
-	// The separate read-only control panel must not save anything.
-	readOnly, err := a.autopilotProbeTextSampleWith(ctx, job, source, []jx.M{post}, assess, nil)
-	if err != nil || !jx.Bool(readOnly, "has_eligible") || readOnly["direct_saved"] != nil {
-		t.Fatalf("read-only probe: %v %v", readOnly, err)
-	}
-	var savedProbe int
-	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_direct_results WHERE scope='public' AND topic_key=$1 AND source_id=$2`, key, source).Scan(&savedProbe); err != nil || savedProbe != 0 {
-		t.Fatalf("control probe wrote results: %d %v", savedProbe, err)
-	}
-	probe, err := a.autopilotProbeTextSampleWith(ctx, job, source, []jx.M{post}, assess, func(p, v jx.M) (bool, error) {
-		return a.saveAutopilotDirectResult(ctx, job, source, p, v)
-	})
-	if err != nil || jx.Int(probe, "direct_saved") != 1 {
-		t.Fatalf("positive probe was not preserved: %v %v", probe, err)
-	}
-	// The ordinary direct search now reuses the saved proof, without
-	// requesting a duplicate evaluation. Existing assertions expect a
-	// single call, so count only calls after the read-only control.
-	modelCalls = 1
 	candidate := DiscoveryCandidate{Platform: PlatformTelegram, ID: "marketing_digest"}
 	if err := a.autopilotAssessDirectPostsWith(ctx, job, []DiscoveryCandidate{candidate}, assess); err != nil {
 		t.Fatal(err)
@@ -417,6 +397,38 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	}
 	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_decisions WHERE scope=$1 AND topic_key=$2 AND source_id='telegram:citation_digest'`, job.Scope, key).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("repeated citations duplicated registration: %d %v", count, err)
+	}
+	// Probe a distinct publication without changing the existing direct-search
+	// assertions. The read-only control panel must not create a proof.
+	probePost := jx.Merge(post, jx.M{"url": "https://t.me/marketing_digest/1339", "text": "Отдельный подробный разбор результатов исследования."})
+	defer d.Pool.Exec(context.Background(), `DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2`, source, CandidatePostKey(probePost))
+	probeCalls := 0
+	probeAnalyze := func(texts []string) ([]Analysis, error) {
+		probeCalls++
+		if len(texts) != 1 || texts[0] != AnalysisText(probePost) {
+			t.Fatalf("unexpected probe batch: %v", texts)
+		}
+		return []Analysis{analysis}, nil
+	}
+	readOnly, err := a.autopilotProbeTextSampleWith(ctx, job, source, []jx.M{probePost}, probeAnalyze, nil)
+	if err != nil || !jx.Bool(readOnly, "has_eligible") || readOnly["direct_saved"] != nil {
+		t.Fatalf("read-only probe: %v %v", readOnly, err)
+	}
+	var savedProbe int
+	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_direct_results WHERE scope='public' AND topic_key=$1 AND source_id=$2 AND post_hash=$3`, key, source, repeatDigest(CandidatePostKey(probePost))).Scan(&savedProbe); err != nil || savedProbe != 0 {
+		t.Fatalf("control probe wrote results: %d %v", savedProbe, err)
+	}
+	probe, err := a.autopilotProbeTextSampleWith(ctx, job, source, []jx.M{probePost}, probeAnalyze, func(p, v jx.M) (bool, error) {
+		return a.saveAutopilotDirectResult(ctx, job, source, p, v)
+	})
+	if err != nil || jx.Int(probe, "direct_saved") != 1 || probeCalls != 2 {
+		t.Fatalf("positive probe was not preserved: %v %v, calls=%d", probe, err, probeCalls)
+	}
+	if err := a.autopilotStagePublicPosts(ctx, job, source, []jx.M{probePost}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.autopilotAssessDirectPostsWith(ctx, job, []DiscoveryCandidate{candidate}, probeAnalyze); err != nil || probeCalls != 2 {
+		t.Fatalf("direct search repeated saved probe: %v calls=%d", err, probeCalls)
 	}
 	// A stored assessment cannot be used after the worker lease is revoked.
 	if _, err := setAutopilotJobEnabled(ctx, d.Pool, autopilotAutoScope, key, autopilotAutoKind, false); err != nil {
