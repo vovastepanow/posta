@@ -304,6 +304,15 @@ func (a *App) CalendarDuplicateOf(item jx.M, channelID string, published []jx.M,
 	return a.calendarDuplicateIndexed(item, indexCalendarRepeats(published)[channelID], hashes)
 }
 
+// CalendarDuplicateChecker shares the history index and image hashes for
+// all checks in one request. The returned function is used sequentially.
+func (a *App) CalendarDuplicateChecker(published []jx.M) func(jx.M, string) jx.M {
+	index, hashes := indexCalendarRepeats(published), map[string]string{}
+	return func(item jx.M, channelID string) jx.M {
+		return a.calendarDuplicateIndexed(item, index[channelID], hashes)
+	}
+}
+
 func (a *App) calendarDuplicateIndexed(item jx.M, published []calendarRepeatRecord, hashes map[string]string) jx.M {
 	text := jx.Str(item, "text")
 	if text == "" {

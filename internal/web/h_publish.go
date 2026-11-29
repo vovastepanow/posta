@@ -485,8 +485,7 @@ func calendar(c *Ctx) (any, error) {
 	u := c.U
 	u.TelegramSettleNativePosts()
 	resources := newPublicationChannels(u.Channels())
-	published := u.CalendarPublishedRecent()
-	hashes := map[string]string{}
+	checkDuplicate := c.A.CalendarDuplicateChecker(u.CalendarPublishedRecent())
 	var channels []jx.M
 	byID := map[string]jx.M{}
 	chans := resources.telegram
@@ -514,7 +513,7 @@ func calendar(c *Ctx) (any, error) {
 		p := jx.Merge(jx.Merge(posta.TelegramPostSummary(text, len(media)), resources.fields(jx.Str(e, "channel"))), jx.M{"id": e["id"],
 			"status": e["status"], "error": jx.Str(e, "error"), "full_text": trimRunes(strings.TrimSpace(text), 600), "article": e["article"],
 			"group": jx.Str(e, "group"), "kind": kind, "duration": dur, "poll": jx.Has(e, "poll") && e["poll"] != nil, "at": jx.Int(e, "publish_at"), "forecast": forecast,
-			"item_key": jx.Str(e, "record"), "image_key": src, "duplicate": c.A.CalendarDuplicateOf(jx.M{"image": src, "text": jx.Str(e, "text")}, jx.Str(e, "channel"), published, hashes)})
+			"item_key": jx.Str(e, "record"), "image_key": src, "duplicate": checkDuplicate(jx.M{"image": src, "text": jx.Str(e, "text")}, jx.Str(e, "channel"))})
 		posts = append(posts, jx.Merge(p, thumbFields(e)))
 	}
 	sent := u.Published(200)

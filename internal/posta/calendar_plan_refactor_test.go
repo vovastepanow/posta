@@ -23,12 +23,12 @@ func TestCalendarRepeatIndexRetainsChannelAndHistoryOrder(t *testing.T) {
 		{"channel": "wanted", "text": text, "at": 2, "url": "first"},
 		{"channel": "wanted", "text": text, "at": 1, "url": "second"},
 	}
-	index := indexCalendarRepeats(history)
-	hit := a.calendarDuplicateIndexed(jx.M{"text": text}, index["wanted"], map[string]string{})
+	check := a.CalendarDuplicateChecker(history)
+	hit := check(jx.M{"text": text}, "wanted")
 	if jx.Str(hit, "url") != "first" || jx.Int(hit, "at") != 2 {
 		t.Fatalf("unexpected match %+v", hit)
 	}
-	if a.calendarDuplicateIndexed(jx.M{"text": text}, index["missing"], map[string]string{}) != nil {
+	if check(jx.M{"text": text}, "missing") != nil {
 		t.Fatal("duplicate crossed channel boundary")
 	}
 }
