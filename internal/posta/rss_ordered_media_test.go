@@ -56,3 +56,19 @@ func TestRSSAudioAttachmentsAreNotTextOrCoverOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestRSSMissingDeclaredPhotoOrVideoCannotBecomeText(t *testing.T) {
+	for _, attachment := range []string{
+		`<enclosure type="image/jpeg"/>`,
+		`<enclosure type="video/mp4"/>`,
+		`<media:group><media:content type="image/jpeg"/></media:group>`,
+		`<enclosure url="https://example.org/a.svg" type="image/svg+xml"/>`,
+		`<enclosure url="https://example.org/cover.jpg" type="image/jpeg"/><description><![CDATA[<video></video>]]></description>`,
+	} {
+		raw := []byte(`<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item><guid>missing</guid><title>Meaningful caption</title>`+attachment+`</item></channel></rss>`)
+		posts, err := RSSParse(raw, 1, "", "https://example.org/feed", false, true, 0)
+		if err != nil || len(posts) != 1 || !jx.Bool(posts[0],"media_incomplete") || jx.Bool(posts[0],"text_post") || postMediaInventoryComplete(posts[0]) {
+			t.Fatalf("declared media lost: %s: %v %v",attachment,posts,err)
+		}
+	}
+}

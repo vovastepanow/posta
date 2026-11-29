@@ -301,7 +301,7 @@ func rssItemMedia(item *xnode) []rssFile {
 		if m == "" {
 			m = medium
 		}
-		if u == "" && !rssIsAudio(rssFile{Type: n.A["type"], Medium: m}) {
+		if u == "" && m == "thumbnail" {
 			return
 		}
 		poster := ""
@@ -449,7 +449,7 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 		// Keep any declared audio even if the body and enclosures overlap.
 		for _, h := range body {
 			for _, f := range rssHTMLAttachments(h) {
-				if rssIsAudio(f) {
+				if rssIsAudio(f) || f.Medium == "video" || strings.HasPrefix(f.Type, "video/") {
 					files = append(files, f)
 				}
 			}

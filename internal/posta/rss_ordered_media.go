@@ -72,9 +72,7 @@ func rssOrderedMedia(files []rssFile, base string, fallbackImages []string) ([]j
 		typ := strings.ToLower(strings.TrimSpace(strings.Split(f.Type, ";")[0]))
 		raw := rssHTTPS(f.URL, base)
 		if raw == "" {
-			if f.Medium == "video" || strings.HasPrefix(typ, "video/") {
-				incomplete = true
-			}
+			incomplete = true
 			continue
 		}
 		if seen[raw] { continue }
@@ -105,6 +103,8 @@ func rssOrderedMedia(files []rssFile, base string, fallbackImages []string) ([]j
 				media = append(media, jx.M{"image": raw})
 				seen[raw] = true
 			}
+		case rssIsImage(f):
+			incomplete = true
 		}
 	}
 	if len(media) == 0 && !incomplete {
@@ -124,7 +124,10 @@ func rssMediaGroupChoice(group *xnode) *xnode {
 	var best *xnode
 	bestScore:=-1
 	for _,n:=range group.kids("media:content"){
-		if n.A["url"]==""&&n.A["href"]=="" && !rssIsAudio(rssFile{Type:n.A["type"],Medium:n.A["medium"]}) {continue}
+		if n.A["url"]==""&&n.A["href"]=="" {
+			if best==nil {best=n}
+			continue
+		}
 		t:=strings.ToLower(strings.TrimSpace(strings.Split(n.A["type"],";")[0]))
 		raw:=n.A["url"];if raw==""{raw=n.A["href"]}
 		score:=0
