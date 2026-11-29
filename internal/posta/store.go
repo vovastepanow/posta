@@ -332,42 +332,14 @@ func (u *U) poolLoadForUpdate(tx pgx.Tx) ([]jx.M, map[storedPoolKey][]storedPool
 }
 
 func (u *U) poolWriteChanges(tx pgx.Tx, stored map[storedPoolKey][]storedPoolRow, next []jx.M) error {
-	var movedIDs, removedIDs []int64
-	var positions []int32
-	var inserted [][]any
+	delta := storedRowDelta[storedPoolKey]{stored: stored}
 	for i, item := range next {
 		key := poolRowKey(item)
-		if available := stored[key]; len(available) > 0 {
-			r := available[0]
-			stored[key] = available[1:]
-			if r.position != int32(i) {
-				movedIDs = append(movedIDs, r.id)
-				positions = append(positions, int32(i))
-			}
-			continue
-		}
-		inserted = append(inserted, []any{u.ID, i, key.image, key.topic, db.JSON(item)})
-	}
-	for _, remaining := range stored {
-		for _, r := range remaining {
-			removedIDs = append(removedIDs, r.id)
+		if !delta.keep(key, i) {
+			delta.inserted = append(delta.inserted, []any{u.ID, i, key.image, key.topic, []byte(key.data)})
 		}
 	}
-	if len(removedIDs) > 0 {
-		if _, err := tx.Exec(u.Ctx, `DELETE FROM pool_items WHERE user_id=$1 AND id=ANY($2::bigint[])`, u.ID, removedIDs); err != nil {
-			return err
-		}
-	}
-	if len(movedIDs) > 0 {
-		if _, err := tx.Exec(u.Ctx, `UPDATE pool_items AS p SET position=m.position FROM unnest($2::bigint[],$3::integer[]) AS m(id,position) WHERE p.user_id=$1 AND p.id=m.id`, u.ID, movedIDs, positions); err != nil {
-			return err
-		}
-	}
-	if len(inserted) > 0 {
-		_, err := tx.CopyFrom(u.Ctx, pgx.Identifier{"pool_items"}, []string{"user_id", "position", "image_key", "topic", "data"}, pgx.CopyFromRows(inserted))
-		return err
-	}
-	return nil
+	return delta.write(u.Ctx, tx, u.ID, "pool_items", []string{"user_id", "position", "image_key", "topic", "data"})
 }
 
 // ---- История оценок ----
@@ -512,44 +484,16 @@ func historyLoadForUpdate(ctx context.Context, tx pgx.Tx, uid string) (History, 
 }
 
 func historyWriteChanges(ctx context.Context, tx pgx.Tx, uid string, stored map[storedHistoryKey][]storedPoolRow, next History) error {
-	var movedIDs, removedIDs []int64
-	var positions []int32
-	var inserted [][]any
+	delta := storedRowDelta[storedHistoryKey]{stored: stored}
 	for _, coll := range config.HistoryCollections {
 		for i, item := range next[coll] {
 			key := storedHistoryKey{collection: coll, data: string(jx.Marshal(item)), image: ContentImageKey(item), hidden: jx.Bool(item, "proposal_hidden")}
-			if available := stored[key]; len(available) > 0 {
-				r := available[0]
-				stored[key] = available[1:]
-				if r.position != int32(i) {
-					movedIDs = append(movedIDs, r.id)
-					positions = append(positions, int32(i))
-				}
-				continue
+			if !delta.keep(key, i) {
+				delta.inserted = append(delta.inserted, []any{uid, coll, i, key.image, key.hidden, []byte(key.data)})
 			}
-			inserted = append(inserted, []any{uid, coll, i, key.image, key.hidden, db.JSON(item)})
 		}
 	}
-	for _, remaining := range stored {
-		for _, r := range remaining {
-			removedIDs = append(removedIDs, r.id)
-		}
-	}
-	if len(removedIDs) > 0 {
-		if _, err := tx.Exec(ctx, `DELETE FROM history_items WHERE user_id=$1 AND id=ANY($2::bigint[])`, uid, removedIDs); err != nil {
-			return err
-		}
-	}
-	if len(movedIDs) > 0 {
-		if _, err := tx.Exec(ctx, `UPDATE history_items AS h SET position=m.position FROM unnest($2::bigint[],$3::integer[]) AS m(id,position) WHERE h.user_id=$1 AND h.id=m.id`, uid, movedIDs, positions); err != nil {
-			return err
-		}
-	}
-	if len(inserted) > 0 {
-		_, err := tx.CopyFrom(ctx, pgx.Identifier{"history_items"}, []string{"user_id", "collection", "position", "image_key", "proposal_hidden", "data"}, pgx.CopyFromRows(inserted))
-		return err
-	}
-	return nil
+	return delta.write(ctx, tx, uid, "history_items", []string{"user_id", "collection", "position", "image_key", "proposal_hidden", "data"})
 }
 
 // HistoryAppend — одна запись в историю (голос). Картинка уже есть в истории — остаётся только последняя оценка.
