@@ -108,26 +108,71 @@ func readAutopilotSourceTotals(ctx context.Context, q db.Querier, scope, key str
 	return t, err
 }
 
-func readAutopilotStateReasons(ctx context.Context, q db.Querier, scope, key string) (map[string]jx.M, error) {
-	out := map[string]jx.M{
-		"candidate": {}, "probation": {}, "rejected": {}, "cooldown": {},
+type autopilotQueueSnapshot struct {
+	Totals                                            autopilotSourceTotals
+	Ready, Delayed, Unchecked, RecentChecks, AIPending int
+	ReauditTotal, ReauditChecked, ReauditReady         int
+	Reasons                                           map[string]jx.M
+	AssessmentCauses                                  jx.M
+}
+
+// One grouped read keeps lifecycle counts, queue readiness and reason
+// breakdowns consistent even while the worker is transitioning sources.
+func readAutopilotQueueSnapshot(ctx context.Context, q db.Querier, scope, key string, at time.Time) (autopilotQueueSnapshot, error) {
+	out := autopilotQueueSnapshot{
+		Reasons:          map[string]jx.M{"candidate": {}, "probation": {}, "rejected": {}, "cooldown": {}},
+		AssessmentCauses: jx.M{},
 	}
-	rows, err := q.Query(ctx, `SELECT state,COALESCE(NULLIF(reason,''),'not_checked'),count(*)
-		FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2
-		AND state IN ('candidate','probation','rejected','cooldown')
-		GROUP BY 1,2`, scope, key)
+	rows, err := q.Query(ctx, `SELECT state,COALESCE(NULLIF(reason,''),'not_checked'),
+		CASE WHEN state='candidate' AND reason='assessment_unavailable'
+			THEN COALESCE(NULLIF(evidence->>'assessment_cause',''),'not_recorded') ELSE '' END,
+		count(*), count(*) FILTER(WHERE checked_at>0),
+		count(*) FILTER(WHERE `+autopilotCandidateReadySQL+`),
+		count(*) FILTER(WHERE state='candidate' AND NOT (`+autopilotCandidateReadySQL+`)),
+		count(*) FILTER(WHERE state='candidate' AND checked_at=0),
+		count(*) FILTER(WHERE checked_at >= $4),
+		count(*) FILTER(WHERE reason='assessment_unavailable' AND checked_at >= $4),
+		count(*) FILTER(WHERE evidence ? 'review_policy_v3_scheduled'),
+		count(*) FILTER(WHERE evidence ? 'review_policy_v3_scheduled' AND evidence ? 'review_policy_v3_checked'),
+		count(*) FILTER(WHERE evidence ? 'review_policy_v3_scheduled' AND NOT (evidence ? 'review_policy_v3_checked') AND next_check_at <= $3)
+		FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 GROUP BY 1,2,3`,
+		scope, key, at.Unix(), at.Add(-24*time.Hour).Unix())
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var state, reason string
-		var count int
-		if err := rows.Scan(&state, &reason, &count); err != nil {
-			return nil, err
+		var state, reason, cause string
+		var n, checked, ready, delayed, unchecked, recent, ai, total, audited, auditReady int
+		if err := rows.Scan(&state, &reason, &cause, &n, &checked, &ready, &delayed, &unchecked, &recent, &ai, &total, &audited, &auditReady); err != nil {
+			return out, err
 		}
-		if counts := out[state]; counts != nil {
-			counts[reason] = count
+		switch state {
+		case "candidate":
+			out.Totals.Candidates += n
+		case "probation":
+			out.Totals.Probation += n
+		case "active":
+			out.Totals.Active += n
+		case "cooldown":
+			out.Totals.Cooldown += n
+		case "rejected":
+			out.Totals.Rejected += n
+		}
+		out.Totals.Checked += checked
+		out.Ready += ready
+		out.Delayed += delayed
+		out.Unchecked += unchecked
+		out.RecentChecks += recent
+		out.AIPending += ai
+		out.ReauditTotal += total
+		out.ReauditChecked += audited
+		out.ReauditReady += auditReady
+		if counts := out.Reasons[state]; counts != nil {
+			counts[reason] = jx.Int(counts, reason) + int64(n)
+		}
+		if cause != "" {
+			out.AssessmentCauses[cause] = jx.Int(out.AssessmentCauses, cause) + int64(n)
 		}
 	}
 	return out, rows.Err()
@@ -240,9 +285,17 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 	}
 	for _, d := range demands {
 		key := autopilotTopicKey(d.Topic)
-		shadow, err := readAutopilotSourceTotals(u.Ctx, u.DB.Pool, autopilotShadowScope, key)
+		scope, kind, setting := autopilotModeRoute(d.Mode)
+		queue, err := readAutopilotQueueSnapshot(u.Ctx, u.DB.Pool, scope, key, time.Now())
 		if err != nil {
 			return nil, err
+		}
+		shadow := queue.Totals
+		if scope != autopilotShadowScope {
+			shadow, err = readAutopilotSourceTotals(u.Ctx, u.DB.Pool, autopilotShadowScope, key)
+			if err != nil {
+				return nil, err
+			}
 		}
 		available, err := u.autopilotSupplyFromSnapshot(d.Topic, inventory)
 		if err != nil {
@@ -282,30 +335,13 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 		row["budget_resets_at"] = time.Now().UTC().Truncate(24 * time.Hour).Add(24 * time.Hour).Unix()
 		row["server_fetch_remaining"], row["server_model_remaining"] = serverFetchRemaining, serverModelRemaining
 		row["server_fetch_limit"], row["server_model_limit"] = u.TInt("autopilot_fetch_server_daily"), u.TInt("autopilot_model_server_daily")
-		scope, kind, setting := autopilotModeRoute(d.Mode)
 		modeEnabled := d.Mode != "off" && u.TBool(setting)
 		// Aggregate queue health for the selected worker only. Unlike the
 		// legacy discovery "found" counter these are persistent source rows,
 		// so operators can distinguish backlog from scheduled retry and AI stalls.
-		var ready, delayed, unchecked, recentChecks, aiPending int
-		var reauditTotal, reauditChecked, reauditReady int
-		err = u.DB.Pool.QueryRow(u.Ctx, `SELECT
-			count(*) FILTER (WHERE `+autopilotCandidateReadySQL+`),
-			count(*) FILTER (WHERE state='candidate' AND NOT (`+autopilotCandidateReadySQL+`)),
-			count(*) FILTER (WHERE state='candidate' AND checked_at=0),
-			count(*) FILTER (WHERE checked_at >= $4),
-			count(*) FILTER (WHERE reason='assessment_unavailable' AND checked_at >= $4),
-			count(*) FILTER (WHERE evidence ? 'review_policy_v3_scheduled'),
-			count(*) FILTER (WHERE evidence ? 'review_policy_v3_scheduled' AND evidence ? 'review_policy_v3_checked'),
-			count(*) FILTER (WHERE evidence ? 'review_policy_v3_scheduled' AND NOT (evidence ? 'review_policy_v3_checked') AND next_check_at <= $3)
-			FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2`,
-			scope, key, time.Now().Unix(), time.Now().Add(-24*time.Hour).Unix()).Scan(&ready, &delayed, &unchecked, &recentChecks, &aiPending, &reauditTotal, &reauditChecked, &reauditReady)
-		if err != nil {
-			return nil, err
-		}
-		row["queue_ready"], row["queue_delayed"], row["queue_unchecked"] = ready, delayed, unchecked
-		row["checked_24h"], row["assessment_unavailable"] = recentChecks, aiPending
-		row["reaudit_total"], row["reaudit_checked"], row["reaudit_ready"] = reauditTotal, reauditChecked, reauditReady
+		row["queue_ready"], row["queue_delayed"], row["queue_unchecked"] = queue.Ready, queue.Delayed, queue.Unchecked
+		row["checked_24h"], row["assessment_unavailable"] = queue.RecentChecks, queue.AIPending
+		row["reaudit_total"], row["reaudit_checked"], row["reaudit_ready"] = queue.ReauditTotal, queue.ReauditChecked, queue.ReauditReady
 		// Progress counters based on persisted decisions, not the instantaneous
 		// candidate total. This distinguishes real verification from a stuck job.
 		var decisions24h, promoted24h, rejected24h int
@@ -323,11 +359,7 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 		row["yield_pilot_enabled"] = u.TBool("autopilot_yield_pilot")
 		// Persisted last outcomes explain why a nonempty candidate queue has
 		// not produced probation sources. Aggregate only; no source IDs leak.
-		reasons, err := readAutopilotStateReasons(u.Ctx, u.DB.Pool, scope, key)
-		if err != nil {
-			return nil, err
-		}
-		for state, counts := range reasons {
+		for state, counts := range queue.Reasons {
 			row[state+"_reasons"] = counts
 		}
 		auditCtx, auditCancel := context.WithTimeout(u.Ctx, 2*time.Second)
@@ -340,29 +372,7 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 		}
 		// Only fixed categories are persisted; never expose raw provider replies,
 		// prompts, credentials or source URLs in the owner-facing diagnostics.
-		assessmentCauses := jx.M{}
-		causeRows, causeErr := u.DB.Pool.Query(u.Ctx, `SELECT COALESCE(NULLIF(evidence->>'assessment_cause',''),'not_recorded'),count(*)
-			FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2
-			AND state='candidate' AND reason='assessment_unavailable'
-			GROUP BY 1`, scope, key)
-		if causeErr != nil {
-			return nil, causeErr
-		}
-		for causeRows.Next() {
-			var cause string
-			var count int
-			if err := causeRows.Scan(&cause, &count); err != nil {
-				causeRows.Close()
-				return nil, err
-			}
-			assessmentCauses[cause] = count
-		}
-		causeErr = causeRows.Err()
-		causeRows.Close()
-		if causeErr != nil {
-			return nil, causeErr
-		}
-		row["candidate_assessment_causes"] = assessmentCauses
+		row["candidate_assessment_causes"] = queue.AssessmentCauses
 		var lastSuccess int64
 		if err = u.DB.Pool.QueryRow(u.Ctx, `SELECT COALESCE(max(fetched_at),0) FROM source_autopilot_collection_passes WHERE scope=$1 AND topic_key=$2`, scope, key).Scan(&lastSuccess); err != nil {
 			return nil, err
@@ -381,10 +391,7 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 		row["last_success"] = lastSuccess
 		var totals autopilotSourceTotals
 		if d.Mode == "auto" {
-			totals, err = readAutopilotSourceTotals(u.Ctx, u.DB.Pool, autopilotAutoScope, key)
-			if err != nil {
-				return nil, err
-			}
+			totals = queue.Totals
 			row["auto_candidates"], row["auto_sources_probation"], row["auto_sources_active"] = totals.Candidates, totals.Probation, totals.Active
 			row["auto_sources_cooldown"], row["auto_sources_rejected"] = totals.Cooldown, totals.Rejected
 			row["direct_qualified_recent"] = directRecent
@@ -419,7 +426,7 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 					ActiveSources: totals.Active, FetchRemaining: jx.Int(row, "fetch_remaining"),
 					ModelRemaining:       jx.Int(row, "model_remaining"),
 					ServerFetchRemaining: serverFetchRemaining, ServerModelRemaining: serverModelRemaining,
-					ModelFailures: aiPending, Promoted24h: promoted24h,
+					ModelFailures: queue.AIPending, Promoted24h: promoted24h,
 				})
 			}
 		} else if !errors.Is(err, pgx.ErrNoRows) {

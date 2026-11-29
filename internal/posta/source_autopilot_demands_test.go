@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 
 	"posta/internal/db"
 	"posta/internal/jx"
@@ -125,6 +126,15 @@ func TestAutopilotAPIIsUserScopedPostgres(t *testing.T) {
 	row := status["topics"].([]jx.M)[0]
 	if jx.Int(row, "queue_ready") != readyBefore+3 || jx.Int(row, "queue_delayed") != delayedBefore+1 {
 		t.Fatalf("ready and delayed candidates overlap: %+v", row)
+	}
+	snapshot, err := readAutopilotQueueSnapshot(ctx, d.Pool, autopilotAutoScope, key, time.Unix(at, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	totals, err := readAutopilotSourceTotals(ctx, d.Pool, autopilotAutoScope, key)
+	if err != nil || snapshot.Totals != totals || int64(totals.Candidates) != jx.Int(row, "auto_candidates") ||
+		jx.Int(snapshot.Reasons["candidate"], "assessment_unavailable") != jx.Int(snapshot.AssessmentCauses, "not_recorded") {
+		t.Fatalf("inconsistent source snapshot: %+v totals=%+v err=%v", snapshot, totals, err)
 	}
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_decisions(scope,topic_key,source_id,old_state,new_state,reason,policy_version,at) VALUES ('public',$1,'rss:https://example.org/a','','candidate','test',1,1),('public',$1,'rss:https://example.org/b','','candidate','test',1,2)`, key); err != nil {
 		t.Fatal(err)
