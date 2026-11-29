@@ -1,0 +1,218 @@
+[
+  {
+    "id": "open-1-1",
+    "topic": "Новости о роботах и автономных машинах без рекламных предложений",
+    "url": "https://vc.ru/transport/3211386-zapusk-robotaksi-indrive-i-ponyai-v-kazahstane?from=rss",
+    "text": "Такси-сервис inDrive и китайская Pony.ai начнут тестировать роботакси в Казахстане в 2027 году\nЕсли запуск будет удачным — роботакси запустят в других городах и странах присутствия inDrive. Это примерно 48 государств.",
+    "reference": "real_post_audit_cases.json#01",
+    "want": true,
+    "note": "Испытания беспилотных такси, информационная новость."
+  },
+  {
+    "id": "open-1-2",
+    "topic": "Новости о роботах и автономных машинах без рекламных предложений",
+    "url": "https://vc.ru/tech/3207799-unitree-h2-x-robot-telohranitel?from=rss",
+    "text": "Unitree представила человекоподобного «робота-телохранителя» H2-X — в рекламном ролике он разбивает дверь автомобиля ногой и «защищает» человека\nСтоимость и сроки выхода устройства в компании не назвали.",
+    "reference": "real_post_audit_cases.json#10",
+    "want": true,
+    "note": "Новость о человекоподобном роботе, а не приглашение купить его."
+  },
+  {
+    "id": "open-1-3",
+    "topic": "Новости о роботах и автономных машинах без рекламных предложений",
+    "url": "https://vc.ru/transport/3207552-depttrans-moskvy-testiruet-mobilnuyu-zaryadnuyu-stantsiyu?from=rss",
+    "text": "Дептранс Москвы начал тестировать ровера-заправщика для электромобилей\nВместе с «Росатомом».",
+    "reference": "real_post_audit_cases.json#11",
+    "want": true,
+    "note": "Испытание мобильного робота-заправщика."
+  },
+  {
+    "id": "open-1-4",
+    "topic": "Новости о роботах и автономных машинах без рекламных предложений",
+    "url": "https://vc.ru/transport/3210403-minpromtorg-dobavil-haval-h3-i-haval-dargo-v-spisok-taksi?from=rss",
+    "text": "Минпромторг добавил в список автомобилей для такси ещё две модели Haval\nВсего в перечне свыше 30 моделей.",
+    "reference": "real_post_audit_cases.json#07",
+    "want": false,
+    "note": "Перечень обычных моделей такси; робототехника и автономность не подтверждены."
+  },
+  {
+    "id": "open-1-5",
+    "topic": "Новости о роботах и автономных машинах без рекламных предложений",
+    "url": "https://vc.ru/services/3209892-cloudflare-zafiksirovala-ataki-na-sayty-iz-za-uiazvimosti-php?from=rss",
+    "text": "Cloudflare зафиксировала «миллионы» атак на сайты по всему миру из-за уязвимости в языке PHP\nО крупных утечках данных публично неизвестно. В России о временном ограничении функций сообщали «Битрикс24» и Beget.",
+    "reference": "real_post_audit_cases.json#08",
+    "want": false,
+    "note": "Уязвимость PHP; нет роботов или автономных машин."
+  },
+  {
+    "id": "open-1-6",
+    "topic": "Новости о роботах и автономных машинах без рекламных предложений",
+    "url": "https://vc.ru/services/3210488-kompaniya-the-browser-company-zakryvaet-brauzer-arc?from=rss",
+    "text": "The Browser Company закроет браузер Arc\nКомпания призывает переходить на ИИ-браузер Dia, на разработке которого сосредоточилась в 2025 году.",
+    "reference": "real_post_audit_cases.json#05",
+    "want": false,
+    "note": "Закрытие браузера; не новости робототехники."
+  },
+  {
+    "id": "open-2-1",
+    "topic": "Новости о морских судах и судостроении без рекламы",
+    "url": "https://lemmy.world/post/53761375",
+    "text": "[News] HD Korea Shipbuilding and Offshore Engineering Q3 profit rises 37 per cent\nProfit fell 12 per cent from Q2 on won appreciation and wage settlement costs. Orders for 176 vessels worth US$19.1 billion have already passed the full-year target, and nine-month profit exceeds the 2025 record.\n\n---\n**Category:** Industry & regulation, Capability & shipbuilding  \n**Source:** Baird Maritime · 30 Oct 2026",
+    "reference": "real_post_audit_cases.json#19",
+    "want": true,
+    "note": "Производитель судов, прибыль и заказы на строительство."
+  },
+  {
+    "id": "open-2-2",
+    "topic": "Новости о морских судах и судостроении без рекламы",
+    "url": "https://lemmy.world/post/53761372",
+    "text": "[News] Contract awarded for 150-passenger ferry for Sapelo Island, Georgia\n---\n**Category:** Industry & regulation, Capability & shipbuilding  \n**Source:** Baird Maritime · 30 Oct 2026",
+    "reference": "real_post_audit_cases.json#20",
+    "want": true,
+    "note": "Заказ пассажирского парома — конкретная новость."
+  },
+  {
+    "id": "open-2-3",
+    "topic": "Новости о морских судах и судостроении без рекламы",
+    "url": "https://lemmy.world/post/53760926",
+    "text": "[News] Dutch firm delivers custom workboat to Jordan's Arab Potash Company\n---\n**Actor:** Arab Potash Company (shipping company)  \n**Category:** Industry & regulation, Capability & shipbuilding  \n**Source:** Baird Maritime · 30 Oct 2026",
+    "reference": "search_lemmy.json#7",
+    "want": true,
+    "note": "Поставка рабочего судна конкретной компании."
+  },
+  {
+    "id": "open-2-4",
+    "topic": "Новости о морских судах и судостроении без рекламы",
+    "url": "https://vc.ru/transport/3211386-zapusk-robotaksi-indrive-i-ponyai-v-kazahstane?from=rss",
+    "text": "Такси-сервис inDrive и китайская Pony.ai начнут тестировать роботакси в Казахстане в 2027 году\nЕсли запуск будет удачным — роботакси запустят в других городах и странах присутствия inDrive. Это примерно 48 государств.",
+    "reference": "real_post_audit_cases.json#01",
+    "want": false,
+    "note": "Роботакси — наземный транспорт, не суда."
+  },
+  {
+    "id": "open-2-5",
+    "topic": "Новости о морских судах и судостроении без рекламы",
+    "url": "https://vc.ru/transport/3210403-minpromtorg-dobavil-haval-h3-i-haval-dargo-v-spisok-taksi?from=rss",
+    "text": "Минпромторг добавил в список автомобилей для такси ещё две модели Haval\nВсего в перечне свыше 30 моделей.",
+    "reference": "real_post_audit_cases.json#07",
+    "want": false,
+    "note": "Автомобили для такси, не морские суда."
+  },
+  {
+    "id": "open-2-6",
+    "topic": "Новости о морских судах и судостроении без рекламы",
+    "url": "https://vc.ru/hr/3207206-timlid-na-reddit-rasskazal-ob-otkaze-pri-otklyke-na-vakansiyu?from=rss",
+    "text": "Тимлид рассказал на Reddit, как откликнулся на вакансию в своей компании и получил отказ — не прошёл автоматический фильтр\nОн не указал название компании и не прикрепил скриншоты, но история вызвала обсуждения в соцсетях.",
+    "reference": "real_post_audit_cases.json#13",
+    "want": false,
+    "note": "Автоматический фильтр при трудоустройстве."
+  },
+  {
+    "id": "open-3-1",
+    "topic": "Тексты о живых домашних кошках, без рекламы и косплея",
+    "url": "https://dea42.social/@critters/117527808036753626",
+    "text": " The most important observation is the presence of two cats on the cracked concrete driveway. A black cat is walking toward the camera, while a light-colored cat is walking away from the camera. No people, vehicles, or unusual packages are visible in this image. At the feeders:  # crittercam     # cat    # cat_orange   88.35% OMVI3.20261029_185823082.jpg ",
+    "reference": "real_post_audit_cases.json#26",
+    "want": true,
+    "note": "В тексте прямо описаны две кошки; качество и изображение не оцениваются."
+  },
+  {
+    "id": "open-3-2",
+    "topic": "Тексты о живых домашних кошках, без рекламы и косплея",
+    "url": "https://dea42.social/@critters/117527686841292138",
+    "text": "The scene captures two cats on a cracked concrete surface: a gray tabby cat walking away from the camera and a light brown cat walking towards it. There are no people, vehicles, or packages visible in the frame. The setting appears to be outdoors, possibly a driveway or patio area, with scattered leaves and no unusual activity beyond the two cats. At the feeders: # crittercam # cat # cat_orange 71.96% # dog_black_lab 89.97% OMVI3.20261029_185802719.jpg",
+    "reference": "tag_mastodon.json#1",
+    "want": true,
+    "note": "Описание двух кошек на дорожке."
+  },
+  {
+    "id": "open-3-3",
+    "topic": "Тексты о живых домашних кошках, без рекламы и косплея",
+    "url": "https://dea42.social/@critters/117526979993563973",
+    "text": "A ginger cat is approaching a metal food bowl placed on a concrete sidewalk near a blue, Halloween-themed curtain. There are no people, vehicles, or packages visible in the image. The scene appears calm and typical of an outdoor area with a decorative backdrop. At the feeders: # crittercam # cat # cat_orange 92.68% OMVI3.20261029_183400031.jpg",
+    "reference": "tag_mastodon.json#18",
+    "want": true,
+    "note": "Описание рыжего кота рядом с миской."
+  },
+  {
+    "id": "open-3-4",
+    "topic": "Тексты о живых домашних кошках, без рекламы и косплея",
+    "url": "https://dea42.social/@critters/117527099591356461",
+    "text": " The most important observation is a small brown dog emerging from an open door on the side of a house. There are no people, vehicles, or unusual packages visible. The scene is adorned with Halloween decorations, including a black flag with a bat, another flag with bats and a moon, and inflatable pumpkins, indicating a festive setting. At the feeders:  # crittercam     # cat    # cat_orange   90.42% OMVI3.20261029_183509453.jpg ",
+    "reference": "real_post_audit_cases.json#29",
+    "want": false,
+    "note": "В тексте описана собака; хэштег cat не является содержанием."
+  },
+  {
+    "id": "open-3-5",
+    "topic": "Тексты о живых домашних кошках, без рекламы и косплея",
+    "url": "https://furry.engineer/@AutomataDog/117527003500780694",
+    "text": " Kado Kat during the fursuit dance competition at FWA25   # Furry    # Furries    # Fursuit    # FursuitFriday    # Photography    # Anthro    # FurryArt    # FurryArtist    # FWA    # FWA25    # ArtShare    # Art    # DanceCompetition    # Cat    # Nikon   ",
+    "reference": "real_post_audit_cases.json#31",
+    "want": false,
+    "note": "Танцевальный конкурс с костюмом персонажа."
+  },
+  {
+    "id": "open-3-6",
+    "topic": "Тексты о живых домашних кошках, без рекламы и косплея",
+    "url": "https://mastodon.social/@joyousjoyness/117527389308928348",
+    "text": " Yes. You want one. 🥺    https://www.  joyousjoyness.com/collections/  postcard     # cat    # OrangeCat    # postcard    # art   ",
+    "reference": "real_post_audit_cases.json#28",
+    "want": false,
+    "note": "Текст с торговой ссылкой и приглашением получить открытку."
+  },
+  {
+    "id": "open-4-1",
+    "topic": "Новости видеоигр и обсуждения игрового опыта, без рекламных призывов",
+    "url": "https://lemmy.durstig.online/post/69351",
+    "text": "What’s your Runescape superstition?\n[Original Reddit post](https://www.reddit.com/r/2007scape/comments/1xj3hkw/whats_your_runescape_superstition/)\n\nI’ve gone 3 months without a Greater Demons task. Every time I go to Kuradel, I stand in the middle tile and wait for her to stand on the north tile before I request her assignment.\nShe never, ever does it. She never stands on that north tile.\nSo I get impatient and get a task. Lo and behold, I don’t get Greater Demons. Every single time.\nJust now, after THREE MONTHS, I walked up the ladder, and there she was, on the coveted north tile.\nI took my opportunity, quickly ran to the middle and requested a task.\nGreater Demons.\nFinally. I waited so long, and my superstition was vindicated.\nWhat is your Runescape superstition?\nsubmitted by\n/u/TheFalloutHandbook\n\nOriginally posted by u/TheFalloutHandbook on r/2007scape",
+    "reference": "real_post_audit_cases.json#24",
+    "want": true,
+    "note": "Личный игровой опыт RuneScape и вопрос другим игрокам."
+  },
+  {
+    "id": "open-4-2",
+    "topic": "Новости видеоигр и обсуждения игрового опыта, без рекламных призывов",
+    "url": "https://lemmy.durstig.online/post/69350",
+    "text": "RIP to the content creator - TSN\n[Original Reddit post](https://www.reddit.com/r/2007scape/comments/1xj3znd/rip_to_the_content_creator_tsn/)\n\nHi guys. TSN was the main creator I used to watch. He made me, and many others, super comfortable with the rev caves. He was a master of rev PVPing.\nI went from being absolutely terrified to go there and getting Pked superbly easily, to being able to make 250 m from there over time (bulk of my wealth). Nowadays I go there and feel so okay there, I even get bored, instead of shaking out of fear. I've had a lot of fun over at revs, and hang there ALOT. This is all thanks to TSN. (And it always felt damn good to tick off a pker with TSN's incredible tank setup)\nSomeone commented on one of his videos, that he was an old school friend and apparently he passed away after a serious car accident a few months ago. (I hope this is not some kind of sick trolling)\nHe hadn't posted for 5-6 months. I just assume he wanted to take a break from playing. He also used to do 10 000 rev ethers give aways each video, which I won once.\nPlease check out some of his videos to honour his work:\nhttps://www.youtube.com/@tsnosrs8933\n. He was a great communicator and incredibly chill guy.\nRIP legend!\nsubmitted by\n/u/Remarkable_Unit_9498\n\nOriginally posted by u/Remarkable_Unit_9498 on r/2007scape",
+    "reference": "search_lemmy.json#17",
+    "want": true,
+    "note": "Опыт игры в RuneScape, влияние игрового автора; памятный пост, не коммерческий призыв."
+  },
+  {
+    "id": "open-4-3",
+    "topic": "Новости видеоигр и обсуждения игрового опыта, без рекламных призывов",
+    "url": "https://dtf.ru/games/5364328-obnovleniya-metro-2033-redux-i-last-light-redux",
+    "text": "Metro 2033 Redux и Last Light Redux для ПК получили патчи с обновлённой графикой, поддержкой апскейлеров и техническими улучшениями\nСистемные требования игр выросли.\n4A Games выпустила для ПК-версий Metro 2033 Redux и Metro Last Light Redux крупные патчи. Апдейты направлены на улучшения в графике и полировку технической составляющей обеих частей.\nЧерез неделю, 29 октября, Metro 2033 Redux и Metro Last Light Redux получат нативные версии для PS5 и Xbox Series X|S.\n#metro #новости",
+    "reference": "dtf_longread.json#5364328",
+    "want": true,
+    "note": "Новость об обновлениях двух игр серии Metro."
+  },
+  {
+    "id": "open-4-4",
+    "topic": "Новости видеоигр и обсуждения игрового опыта, без рекламных призывов",
+    "url": "https://lemmy.ml/post/54673254",
+    "text": "What is a memory that you will hold onto for the rest of your life?\nWe all have those special memories, the ones that we carry with us forever and never forget about. These are more than just fun days or even simply connecting with people you love; they are things that you will cherish and remember. And whether it be going to a live concert, meeting a famous celebrity, or something else entirely - those are the things that stick with you. Honestly, there's nothing more meaningful to have something to remember someone or something by.\n\nMy question to you all is... do you have a memory like that? And if so, what is it and what happened during that one special memory that is the reason why you cherish it and will probably remember it for eternity?\n\nAs for my one, special memory, it is in fact pretty recent; a special fan event took place at Sedalia's iconic Galaxy 10 theater that was an event tied to the upcoming Sheriff Justice series, a series predating the events of Smokey and the Bandit, set to release on Netflix in 2027 in time for the 50th anniversary of the original film. The theater did a special, free screening of the movie as a way to support the local food pantry, but it was so much more than just a screening; it was a full-day community celebration that featured both meet-and-greets with the cast of Sheriff Justice as well as a screening of the extended trailer of the series right before the film. And the sole reason they did this was because the town of Sedalia was used as the primary filming location, standing in for Montague County. I was there during this event; it took place literally last Sunday. This was so much more than me getting to see my favorite film of all time in theaters; I also got to see muscle cars, an old school bus repurposed to become the Cactus Shack, as well as that iconic black-and-gold Bandit Trans Am, which I literally started drooling the moment I laid eyes on it in the parking lot of the theater. Not only that, but I also got to interact with Sean Bailey, the guy playing as Buford T. Justice in the series, and I also got to interview the mayor and ask him some burning questions I had about the series, such as the reason Sedalia was chosen and how long production took (spoiler: they're still not done filming, and the cast is fully committed to 20 episodes spanning multiple seasons). I brought food with me to support the cause, as this was also a charity event that was used to support Sedalia's Open Door food pantry. Of course, on top of all of the fun activities that day, I got to see Smokey and the Bandit on the big screen for the very first time in my life, which is something that I've always wanted to do and something that has always been on my bucket list. Not only did I scratch off a bucket list item, but I also got to create a lifelong memory with the film that I will cherish for the rest of my life. Even better, my vlog of the event I uploaded to my YouTube channel has been blowing up on Facebook, with even the mayor of the town promoting it and calling me a \"Smokey and the Bandit Super Fan\". Pretty much the entire cast of the series have seen my vlog and have been spreading it all over their feeds, and now, the director Doc Elliot actually wants to invite me to when they do filming days for the series, so I could actually be in the series as a cast member! Out of all of the movies that I've seen in theaters for the first time (usually during their original theatrical runs), this is gonna be the one first-time experience I will remember the most due to the extra, fun activities.",
+    "reference": "search_lemmy.json#16",
+    "want": false,
+    "note": "Воспоминание о показе фильма и съёмках телесериала, не видеоигры."
+  },
+  {
+    "id": "open-4-5",
+    "topic": "Новости видеоигр и обсуждения игрового опыта, без рекламных призывов",
+    "url": "https://discuss.tchncs.de/post/70060294",
+    "text": "Sam Altman: \"Local inference is a terrible allocation of scarce resources\"\nSam Altman:\n\n> A lot of people want local inference, and somehow they assume that the problem is solved now because we have open-source models, we're going to be able to run them on our computers, and so we're not going to need all the stuff in the data center.\n\n> But from a global allocation perspective, actually it's quite terrible to have everybody, like, have a bunch of the world's limited supply of DRAM sitting in their own computer and being used five percent of the time.\n\n> Like you want maximum utilisation in the cloud if you're trying to deal with this very supply-constrained environment,\n\n> And somehow many people's intuition is the opposite of that\n\nTL;DR Guy selling product: \"Here's why owning your own product instead of renting it from me is a terrible idea\"",
+    "reference": "real_post_audit_cases.json#21",
+    "want": false,
+    "note": "Обсуждение локального инференса ИИ."
+  },
+  {
+    "id": "open-4-6",
+    "topic": "Новости видеоигр и обсуждения игрового опыта, без рекламных призывов",
+    "url": "https://lemmy.zip/post/74125700",
+    "text": "Detroit style circular cast iron pizza\nThanks to u/FauxPseudo I was inspired to make a Detroit style pizza with a sheet of wings and homemade sauce.\n\nHad a great time putting this together with my son tonight. The dough came out just a bit too doughy in the middle but otherwise it was perfect! I think next time I’ll only do 1.5x the recipe of dough instead of 2x\n\n![](https://lemmy.zip/pictrs/image/7c138d50-5554-4616-a2e9-8922c5f363a5.avif)\n\n![](https://lemmy.zip/pictrs/image/ca91e3a7-dc37-4e57-b685-ad262ed54d03.avif)\n\nObligatory cat pix\n\n![](https://lemmy.zip/pictrs/image/0e6cb6f4-8f3c-4965-870e-869694f94fd7.avif)",
+    "reference": "real_post_audit_cases.json#17",
+    "want": false,
+    "note": "Опыт приготовления пиццы."
+  }
+]

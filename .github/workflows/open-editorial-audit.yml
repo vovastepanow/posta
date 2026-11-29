@@ -35,3 +35,41 @@ jobs:
           path: ${{ runner.temp }}/open-editorial-corpus.json
           retention-days: 7
           if-no-files-found: warn
+
+  snapshot-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: posta_open_audit
+          POSTGRES_USER: posta
+          POSTGRES_PASSWORD: ephemeral_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U posta -d posta_open_audit"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Replay frozen independently reviewed text cases, free calls only
+        env:
+          POSTA_OPEN_AUDIT_RESULT: ${{ runner.temp }}/open-editorial-pilot.json
+          POSTA_OPEN_AUDIT_ISOLATED_DSN: postgres://posta:ephemeral_ci_only@localhost:5432/posta_open_audit?sslmode=disable
+          POSTA_OPEN_AUDIT_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: go test ./internal/posta -run '^TestOpenEditorialSnapshotPilot$' -v -count=1 -timeout=10m
+      - name: Retain decisions, coverage and confusion matrix
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-editorial-pilot
+          path: ${{ runner.temp }}/open-editorial-pilot.json
+          retention-days: 7
+          if-no-files-found: warn
