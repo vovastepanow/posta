@@ -105,6 +105,17 @@ func queryPlanIncludeOriginal(query string, plan QueryPlan) QueryPlan {
 	return plan
 }
 
+// The index has only four slots including the literal intent. Alternate
+// language variants so a long Russian list cannot consume all slots.
+func queryPlanInventoryVariants(plan QueryPlan) []string {
+	var variants []string
+	for i:=0;i<max(len(plan.RU),len(plan.EN));i++ {
+		if i<len(plan.EN) { variants=append(variants,plan.EN[i]) }
+		if i<len(plan.RU) { variants=append(variants,plan.RU[i]) }
+	}
+	return variants
+}
+
 // queryPlanFallback — без модели: сам запрос, хэштег из него и самое длинное слово как обязательное.
 func queryPlanFallback(query string) QueryPlan {
 	return QueryPlan{RU: []string{query}, EN: []string{query}, Hashtags: []string{"#" + spacesAllRe.ReplaceAllString(query, "")}, Must: []string{longestWord(query)}}
@@ -188,7 +199,7 @@ func (u *U) QuerySearchCollect(key string) map[string][]jx.M {
 	if !u.TopicIsRestricted(topic) && !u.TopicIsRestricted(query) && !u.TopicIsRestricted(retrievalQuery) {
 		if policy, err := u.collectorSourcePolicy(key); err == nil {
 			allowed := func(id string) bool { return policy(jx.M{"source_key": id}) == "" }
-			for platform, posts := range u.searchPublicInventory(retrievalQuery, allowed, append(append([]string(nil), plan.RU...), plan.EN...)...) {
+			for platform, posts := range u.searchPublicInventory(retrievalQuery, allowed, queryPlanInventoryVariants(plan)...) {
 				ranked[platform] = mergePublicPosts(ranked[platform], posts)
 			}
 		}

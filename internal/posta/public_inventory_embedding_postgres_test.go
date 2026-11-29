@@ -103,3 +103,13 @@ func TestPublicInventoryTerms(t *testing.T) {
 		t.Fatalf("unexpected query variants: %v",got)
 	}
 }
+
+func TestInventoryQueryPlanKeepsBothLanguages(t *testing.T) {
+	plan:=QueryPlan{RU:[]string{"морские суда без рекламы","судостроение","морской транспорт","судоверфи","флот"},EN:[]string{"shipbuilding","maritime vessels"}}
+	got:=publicInventoryTerms(plan.RU[0],queryPlanInventoryVariants(plan))
+	want:=[]string{plan.RU[0],plan.EN[0],plan.EN[1],plan.RU[1]}
+	if len(got)!=len(want) {t.Fatalf("terms=%v",got)}
+	for i:=range want {if got[i]!=want[i] {t.Fatalf("terms=%v want %v",got,want)}}
+	fallback:=publicInventoryTerms("literal",queryPlanInventoryVariants(QueryPlan{RU:[]string{"literal"},EN:[]string{"literal"}}))
+	if len(fallback)!=1 || fallback[0]!="literal" {t.Fatalf("fallback=%v",fallback)}
+}
