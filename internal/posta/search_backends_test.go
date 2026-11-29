@@ -131,3 +131,23 @@ func TestLemmyParseKeepsShortCoverlessVideo(t *testing.T) {
 		}
 	}
 }
+
+func TestMastodonUnsupportedAttachmentsRemainUnknown(t *testing.T) {
+	body := []byte(`[
+		{"content":"Audio caption with enough text", "created_at":"2026-11-26T12:00:00Z", "url":"https://mastodon.social/@test/1","account":{"id":"1"},"media_attachments":[{"type":"audio","url":"https://cdn.example.org/talk.mp3"}]},
+		{"content":"Photo and unknown attachment", "created_at":"2026-11-26T12:00:00Z", "url":"https://mastodon.social/@test/2","account":{"id":"1"},"media_attachments":[{"type":"image","url":"https://cdn.example.org/p.jpg"},{"type":"unknown"}]},
+		{"content":"", "created_at":"2026-11-26T12:00:00Z", "url":"https://mastodon.social/@test/3","account":{"id":"1"},"media_attachments":[{"type":"video"}]}
+	]`)
+	posts, err := MastodonParse(body)
+	if err != nil || len(posts) != 3 {
+		t.Fatalf("attachment observations lost: %v %v", posts, err)
+	}
+	for _, p := range posts {
+		if !jx.Bool(p,"media_incomplete") || jx.Bool(p,"text_post") || postMediaInventoryComplete(p) {
+			t.Fatalf("partial attachment accepted: %v",p)
+		}
+	}
+	if !jx.Bool(posts[0],"audio_declared") || len(jx.Strs(posts[0],"audios")) != 1 {
+		t.Fatal("declared audio lost")
+	}
+}

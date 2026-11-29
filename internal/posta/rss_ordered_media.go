@@ -124,7 +124,7 @@ func rssMediaGroupChoice(group *xnode) *xnode {
 	var best *xnode
 	bestScore:=-1
 	for _,n:=range group.kids("media:content"){
-		if n.A["url"]==""&&n.A["href"]==""{continue}
+		if n.A["url"]==""&&n.A["href"]=="" && !rssIsAudio(rssFile{Type:n.A["type"],Medium:n.A["medium"]}) {continue}
 		t:=strings.ToLower(strings.TrimSpace(strings.Split(n.A["type"],";")[0]))
 		raw:=n.A["url"];if raw==""{raw=n.A["href"]}
 		score:=0

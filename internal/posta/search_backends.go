@@ -309,20 +309,33 @@ func MastodonParse(data []byte) ([]jx.M, error) {
 			continue
 		}
 		var media []jx.M
+		var audios []string
+		audioDeclared, incomplete := false, false
 		for _, m := range s.Media {
 			switch m.Type {
 			case "image":
-				if strings.HasPrefix(m.URL, "https://") {
+				if rssHTTPS(m.URL, "") != "" {
 					media = append(media, jx.M{"image": m.URL, "video": ""})
+				} else {
+					incomplete = true
 				}
 			case "video", "gifv":
-				if strings.HasPrefix(m.URL, "https://") {
+				if rssHTTPS(m.URL, "") != "" {
 					media = append(media, jx.M{"image": m.PreviewURL, "video": m.URL})
+				} else {
+					incomplete = true
 				}
+			case "audio":
+				audioDeclared, incomplete = true, true
+				if rssHTTPS(m.URL, "") != "" && !contains(audios, m.URL) {
+					audios = append(audios, m.URL)
+				}
+			default:
+				incomplete = true
 			}
 		}
 		text := CleanHTMLText(s.Content)
-		if len(media) == 0 && runeLen(strings.TrimSpace(text)) < 20 {
+		if len(media) == 0 && !incomplete && runeLen(strings.TrimSpace(text)) < 20 {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, s.CreatedAt)
@@ -333,8 +346,14 @@ func MastodonParse(data []byte) ([]jx.M, error) {
 		post["publisher_name"] = trimRunes(CleanHTMLText(s.Account.DisplayName), 180)
 		post["source_sensitive"] = s.Sensitive
 		setPostMedia(post, media)
-		if len(media) > 0 {
+		if len(media) > 0 || incomplete {
 			post["text_post"] = false
+		}
+		if incomplete {
+			post["media_incomplete"] = true
+		}
+		if audioDeclared {
+			post["audio_declared"], post["audios"] = true, audios
 		}
 		out = append(out, post)
 	}

@@ -11,6 +11,7 @@ func TestCompletePostAlbumRejectsMissingAndUnknownAttachments(t *testing.T) {
 	video := jx.M{"image": "cover", "video": "two"}
 	for _, post := range []jx.M{
 		{"audio": "audio.mp3", "text": "a caption"},
+		{"audio_declared": true, "text": "a caption"},
 		{"image": "one", "attachment_inventory_incomplete": true},
 		{"image": "one", "gallery": []jx.M{photo, {}}},
 		{"image": "one", "images": []string{"one", "two", "three"}, "gallery": []jx.M{photo, video}},

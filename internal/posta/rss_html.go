@@ -96,7 +96,7 @@ func rssHTMLAttachments(raw string)[]rssFile{
 						if ct=="video/mp4"||ct=="video/webm"{raw,typ=src,ct;break}
 					}
 				}
-				if raw!=""{out=append(out,rssFile{URL:raw,Type:typ,Medium:"video",Poster:rssHTMLAttr(n,"poster")})}
+				out=append(out,rssFile{URL:raw,Type:typ,Medium:"video",Poster:rssHTMLAttr(n,"poster")})
 				return
 			}
 		}
