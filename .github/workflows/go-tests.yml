@@ -109,6 +109,12 @@ jobs:
           pg_dump --version
           pg_restore --version
           go test ./internal/db -run '^TestMigrationBackupPostgres$' -count=1 -timeout=12m
+      - name: Install FFmpeg for queued video tests
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
       - name: Verify public source hint staging and owner-safe delivery
         run: go test ./internal/posta -run '^(TestAutopilotConsumesAcceptedSourceHintsPostgres|TestAutopilotDeliversContentPerOwnerPostgres|TestAutopilotDirectDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectComplexPostgres|TestAutopilotEvidenceDedupPostgres|TestAutopilotAuditFunnelPostgres|TestAutopilotYieldEvidencePostgres|TestAutopilotAvailableSupplyPostgres)$' -count=1 -timeout=12m
       - name: Verify candidate queue, probation and activation with PostgreSQL
@@ -117,12 +123,6 @@ jobs:
         env:
           POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
         run: go test ./internal/posta -run '^(TestVotePoolAtomicPostgres|TestRepeatMemoryPostgres|TestOutboxEditAndClaimPostgres|TestLostCoverlessVideoKeepsTextPostPostgres|TestOutboxFinalizeAtomicPostgres|TestOutboxConfirmedReceiptRecoveryPostgres|TestOutboxRepairDoesNotOverwriteClaimPostgres|TestOutboxDuplicateEditedPayloadPostgres|TestOutboxLegacySharedCoverSurvivesRemovalPostgres|TestMediaRemoveKeepsFilesOnDatabaseFailurePostgres|TestPoolUpdatePreservesUnchangedRowsPostgres|TestTextProposalAndMarkPostedPostgres|TestNativeSettleAndSlotConflictPostgres|TestVideoJobFollowsLikedRecordPostgres|TestVotesKeepDifferentVideosWithSameCoverPostgres|TestHistoryDeltaAndCancelGuardPostgres|TestCollectorTextCacheReusesPublicVerdictsPostgres|TestVisiblePoolQuotaPostgres|TestSettingsConcurrentIndependentChangesPostgres|TestNetworkOAuthStateSingleUsePostgres|TestPublicPostPartialRefreshPostgres|TestPublicPostRevisionInvalidatesMediaClaimPostgres|TestInventoryBenchmarkPostgres|TestPublicInventorySearchPostgres|TestPublicEmbeddingRetrievalPostgres|TestPublicMediaObservationSearchPostgres|TestPublicClassificationQueuePostgres|TestPublicMediaSafetyRevisionPostgres|TestOpenMediaQueueDoesNotClassifyTextPostgres|TestPrivateMediaAccessPostgres|TestLLMFreeQuotaConcurrentPostgres|TestMaxServiceBotProfileLinkPostgres)$' -count=1 -timeout=5m
-      - name: Install FFmpeg for queued video tests
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
       - name: Verify queued editor edits and video cover persistence
         env:
           POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable

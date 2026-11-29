@@ -6,6 +6,8 @@ import (
  "image"
  "image/png"
  "os"
+ "os/exec"
+ "path/filepath"
  "testing"
  "time"
 
@@ -91,4 +93,43 @@ func TestAutopilotDirectComplexPostgres(t *testing.T) {
  if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(post));err!=nil {t.Fatal(err)}
  if err=a.autopilotAssessDirectComplexWith(ctx,job,candidates,prepare,model);err!=nil {t.Fatal(err)}
  if prepares!=2 || models!=1 {t.Fatal("obsolete revision reassessed")}
+
+ // Exercise a separately discovered, actual MP4. Only the neutral video
+ // observation and editorial model are injected; the database, cache,
+ // search, delivery, and deduplication are real.
+ ffmpeg,err:=exec.LookPath("ffmpeg")
+ if err!=nil {t.Fatal("FFmpeg required for video delivery integration")}
+ videoPath:=filepath.Join(t.TempDir(),"video.mp4")
+ if output,err:=exec.Command(ffmpeg,"-v","error","-f","lavfi","-i","color=c=red:s=32x32:d=1","-c:v","mpeg4","-y",videoPath).CombinedOutput();err!=nil {t.Fatalf("video fixture: %s %v",output,err)}
+ videoBytes,err:=os.ReadFile(videoPath)
+ if err!=nil {t.Fatal(err)}
+ video:=jx.M{"source_url":"https://t.me/direct_complex_digest","url":"https://t.me/direct_complex_digest/2","posted_at":time.Now().Unix(),"text":"Новая публикация с видео.","video":"https://example.org/v.mp4"}
+ defer d.Pool.Exec(ctx,`DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(video))
+ if !autopilotDirectComplexInput(source,video,time.Now().Unix()) {t.Fatal("coverless video not selected")}
+ vCandidates:=[]autopilotDirectCandidate{{source:source,post:video}}
+ vModels,vPrepares:=0,0
+ vPrepare:=func(p jx.M,m []jx.M)(preparedAutopilotMedia,error){
+  vPrepares++
+  return prepareAutopilotMedia(ctx,p,m,nil,func(url,caption string)([]byte,[][]byte,string,error){
+   if vPrepares==1 {return videoBytes,[][]byte{first},"",nil}
+   return videoBytes,[][]byte{first,second.Bytes()},"Редкая нейтральная метка: спектрофотометрия.",nil
+  })
+ }
+ vModel:=func(p jx.M,b preparedAutopilotMedia)(Analysis,error){
+  vModels++
+  if len(b.frames)!=2 || !bytes.Equal(b.files[0].video,videoBytes) {t.Fatal("video evidence differs")}
+  return jx.M{"advertising":false,"relevance":95,"topic_match":true,"model":"test","description":"Полезный ролик","why_relevant":"Соответствует запросу","tags":[]any{},"format":"video"},nil
+ }
+ for i:=0;i<3;i++ {if err=a.autopilotAssessDirectComplexWith(ctx,job,vCandidates,vPrepare,vModel);err!=nil {t.Fatal(err)}}
+ if vModels!=1 || vPrepares!=2 {t.Fatalf("video prepares=%d models=%d",vPrepares,vModels)}
+ if err=d.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results WHERE topic_key=$1 AND source_id=$2 AND post_hash=$3`,key,source,repeatDigest(CandidatePostKey(video))).Scan(&raw,&proof);err!=nil {t.Fatal(err)}
+ saved=jx.Unmarshal(raw)
+ if !autopilotDirectPostProof(source,saved,jx.Unmarshal(proof),time.Now().Unix()) {t.Fatal("video proof invalid")}
+ if a.MediaExisting(jx.Str(saved,"video_local"))=="" || a.MediaExisting(jx.Str(saved,"image_local"))=="" {t.Fatal("video or poster missing")}
+ found:=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return id==source})
+ if len(found)!=1 || CandidatePostKey(found[0].post)!=CandidatePostKey(video) {t.Fatalf("neutral video search=%v",found)}
+ if err=a.deliverAutopilotDirectTopicContent(ctx,job);err!=nil {t.Fatal(err)}
+ if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM pool_items WHERE user_id=$1 AND data->>'video_local'=$2`,owner,jx.Str(saved,"video_local")).Scan(&count);err!=nil || count!=1 {t.Fatalf("video delivery: %d %v",count,err)}
+ if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(video));err!=nil {t.Fatal(err)}
+ if found=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return id==source});len(found)!=0 {t.Fatal("edited video still searchable")}
 }
