@@ -193,3 +193,37 @@ func TestAutopilotBlueskyAlbumRequiresAllOriginalBlobsInOrder(t *testing.T) {
  members,ok:=autopilotDirectComplexMembers("rss:https://bsky.app/profile/"+did+"/rss",posts[0],at.Unix())
  if !ok || len(members)!=2 || jx.Str(members[0],"image")!=full1 || jx.Str(members[1],"image")!=full2 {t.Fatalf("album=%v",members)}
 }
+
+func TestAutopilotBlueskyFallbackRotatesPastInactiveAuthors(t *testing.T) {
+	at := time.Now()
+	var actors []jx.M
+	for _, suffix := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		actors = append(actors, jx.M{"did": "did:plc:" + strings.Repeat("a", 23) + suffix, "displayName": "Astronomy"})
+	}
+	var visited []string
+	fetch := func(raw string) ([]byte, error) {
+		p, _ := url.Parse(raw)
+		if strings.HasSuffix(p.Path, "searchActors") {
+			return json.Marshal(jx.M{"actors": actors})
+		}
+		did := p.Query().Get("actor")
+		visited = append(visited, did)
+		if did != jx.Str(actors[6], "did") {
+			return []byte(`{"feed":[]}`), nil
+		}
+		return json.Marshal(jx.M{"feed": []jx.M{{"post": jx.M{
+			"uri": "at://" + did + "/app.bsky.feed.post/own",
+			"author": jx.M{"did": did},
+			"record": jx.M{"$type": "app.bsky.feed.post", "text": "A detailed original telescope calibration tutorial.", "createdAt": at.Format(time.RFC3339Nano)},
+		}}}})
+	}
+	posts, err := autopilotBlueskyAuthorFallbackAt("astronomy", at.Unix(), 0, fetch)
+	if err != nil || len(posts) != 0 || len(visited) != 6 {
+		t.Fatalf("first pass exceeded bounded window: posts=%d visited=%v err=%v", len(posts), visited, err)
+	}
+	visited = nil
+	posts, err = autopilotBlueskyAuthorFallbackAt("astronomy", at.Unix(), 1, fetch)
+	if err != nil || len(posts) != 1 || len(visited) != 6 || visited[0] != jx.Str(actors[1], "did") {
+		t.Fatalf("later active author starved: posts=%d visited=%v err=%v", len(posts), visited, err)
+	}
+}

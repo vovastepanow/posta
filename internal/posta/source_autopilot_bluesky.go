@@ -251,6 +251,10 @@ func autopilotBlueskyAuthorTextPosts(data []byte, did string, at int64) ([]jx.M,
 // A bounded fallback uses public actor search and author feeds. The
 // individual posts still go through the existing independent AI gate.
 func autopilotBlueskyAuthorFallback(query string, at int64, fetch func(string)([]byte,error)) ([]jx.M,error) {
+	return autopilotBlueskyAuthorFallbackAt(query, at, 0, fetch)
+}
+
+func autopilotBlueskyAuthorFallbackAt(query string, at, turn int64, fetch func(string) ([]byte, error)) ([]jx.M, error) {
 	body,err := fetch(autopilotBlueskyAPI+"app.bsky.actor.searchActors?limit=12&q="+url.QueryEscape(query))
 	if err!=nil {
 		return nil,err
@@ -266,6 +270,13 @@ func autopilotBlueskyAuthorFallback(query string, at int64, fetch func(string)([
 		return discoveryQueryEvidenceMatch(query, jx.Str(c.Info, "title")+" "+jx.Str(c.Info, "handle")+" "+jx.Str(c.Info, "description"))
 	}
 	sort.SliceStable(actors, func(i, j int) bool { return matches(actors[i]) && !matches(actors[j]) })
+	// Rotate the ranked actor window across attempts. A stable directory
+	// can put inactive accounts first forever, hiding recent publishers.
+	// Keep the same six-fetch cap and original-post identity checks.
+	if len(actors) > 1 {
+		offset := int(max(int64(0), turn) % int64(len(actors)))
+		actors = append(append([]DiscoveryCandidate(nil), actors[offset:]...), actors[:offset]...)
+	}
 	seen := map[string]bool{}
 	var out []jx.M
 	var lastErr error
@@ -311,18 +322,22 @@ func autopilotBlueskyAuthorFallback(query string, at int64, fetch func(string)([
 	return out,nil
 }
 
-func (u *U) autopilotSearchBlueskyPosts(query string) ([]jx.M, error) {
+func (u *U) autopilotSearchBlueskyPosts(query string, turns ...int64) ([]jx.M, error) {
+	turn := int64(0)
+	if len(turns) > 0 {
+		turn = turns[0]
+	}
 	data, err := u.autopilotBlueskySearchData(query)
 	at := time.Now().Unix()
 	if errors.Is(err, errAutopilotBlueskySearchRestricted) {
-		return autopilotBlueskyAuthorFallback(query, at, u.autopilotBlueskyFeedJSON)
+		return autopilotBlueskyAuthorFallbackAt(query, at, turn, u.autopilotBlueskyFeedJSON)
 	}
 	if err != nil {
 		return nil, err
 	}
 	posts, err := autopilotBlueskyDirectPosts(data, at,true)
 	if err == nil && len(posts) == 0 {
-		return autopilotBlueskyAuthorFallback(query, at, u.autopilotBlueskyFeedJSON)
+		return autopilotBlueskyAuthorFallbackAt(query, at, turn, u.autopilotBlueskyFeedJSON)
 	}
 	return posts, err
 }

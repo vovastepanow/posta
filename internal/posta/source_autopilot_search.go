@@ -672,7 +672,21 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	var bluesky []jx.M
 	if a.TBool("search_bluesky") {
 		var err error
-		bluesky, err = u.autopilotSearchBlueskyPosts(query)
+		// Track actual visits per query; a global turn divisible by the
+		// directory length would repeatedly inspect the same authors.
+		checkpoint := jx.Unmarshal(job.Checkpoint)
+		if checkpoint == nil {
+			checkpoint = jx.M{}
+		}
+		turns := jx.Map(checkpoint, "bluesky_query_turns")
+		if turns == nil || len(turns) >= 64 && !jx.Has(turns, query) {
+			turns = jx.M{}
+		}
+		turn := max(int64(0), jx.Int(turns, query))
+		turns[query] = turn + 1
+		checkpoint["bluesky_query_turns"] = turns
+		job.Checkpoint = jx.Marshal(checkpoint)
+		bluesky, err = u.autopilotSearchBlueskyPosts(query, turn)
 		status := "unknown"
 		if err != nil {
 			status = "unavailable"
