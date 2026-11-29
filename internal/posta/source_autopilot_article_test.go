@@ -41,3 +41,27 @@ func TestAutopilotRSSBodyCanUseTextAdmissionWithoutCover(t *testing.T) {
 		}
 	}
 }
+
+func TestRSSArticleBodyUsesFullContentInsteadOfSummary(t *testing.T) {
+	full := strings.Repeat("Full editorial body with concrete examples and original evidence. ", 25) + "FINAL PARAGRAPH"
+	summary := "A short preview, not the publication body."
+	for _, tc := range []struct {
+		name, xml string
+	}{
+		{"RSS", `<rss><channel><item><title>Article</title><link>https://example.com/story</link><description>` + summary + `</description><content><![CDATA[<p>` + full + `</p>]]></content></item></channel></rss>`},
+		{"Atom", `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Article</title><link href="https://example.com/story"/><summary>` + summary + `</summary><content type="html"><![CDATA[<p>` + full + `</p>]]></content></entry></feed>`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			posts, err := RSSParse([]byte(tc.xml), 1, "", "https://example.com/feed", true, true, 0)
+			if err != nil || len(posts) != 1 || !jx.Bool(posts[0], "rss_article_body") ||
+				!strings.Contains(AnalysisText(posts[0]), "FINAL PARAGRAPH") || strings.Contains(AnalysisText(posts[0]), summary) {
+				t.Fatalf("full body not selected: %v %v", posts, err)
+			}
+		})
+	}
+	raw := `<rss><channel><item><title>Article</title><link>https://example.com/story</link><description>` + full + `</description><content>Short body</content></item></channel></rss>`
+	posts, err := RSSParse([]byte(raw), 1, "", "https://example.com/feed", true, true, 0)
+	if err != nil || len(posts) != 1 || jx.Bool(posts[0], "rss_article_body") {
+		t.Fatalf("non-substantive body marked complete: %v %v", posts, err)
+	}
+}

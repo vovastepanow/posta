@@ -434,7 +434,9 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 			base = feedURL
 		}
 		var body []string
-		for _, tag := range []string{"content:encoded", "description", "content", "summary", "media:description"} {
+		// Prefer the actual published body (RSS content:encoded or Atom
+		// content) over a description/summary, including for inline media.
+		for _, tag := range []string{"content:encoded", "content", "description", "summary", "media:description"} {
 			body = append(body, item.kid(tag).html())
 		}
 		files := rssItemMedia(item)
@@ -522,10 +524,14 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 		}
 		title := CleanHTMLText(item.kid("title").html())
 		desc := ""
-		for _, h := range body {
+		fullBodySelected := false
+		for i, h := range body {
 			if h != "" {
 				desc = rssBodyText(h)
-				if desc!="" { break }
+				if desc != "" {
+					fullBodySelected = i < 2
+					break
+				}
 			}
 		}
 		text := title
@@ -582,11 +588,8 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 			// Distinguish a substantive published body from a headline or
 			// description; only the former can independently stand alone
 			// when an optional cover image is not part of the text format.
-			for _, tag := range []string{"content:encoded", "content"} {
-				if runeLen(rssBodyText(item.kid(tag).html())) >= 800 {
-					p["rss_article_body"] = true
-					break
-				}
+			if fullBodySelected && runeLen(desc) >= 800 {
+				p["rss_article_body"] = true
 			}
 		}
 		if imageFallback != "" && img != "" {
