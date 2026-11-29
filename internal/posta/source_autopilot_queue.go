@@ -320,6 +320,18 @@ func claimAutopilotJobKind(ctx context.Context, q *pgxpool.Pool, at time.Time, d
 		 AND EXISTS (SELECT 1 FROM public_warm_profiles p WHERE p.topic_key=j.topic_key AND p.enabled)
 		 AND NOT EXISTS (SELECT 1 FROM source_autopilot_demands d WHERE d.topic_key=j.topic_key AND d.mode='auto' AND NOT d.paused AND d.posts_per_day>0)
 		 THEN 1 ELSE 0 END,
+		 -- At the UTC budget reset, several starter profiles become due
+		 -- together. Prefer those receiving less recent warm capacity, not
+		 -- the same lexicographically first profiles every day. Real owner
+		 -- jobs retain their existing priority and ordering.
+		 CASE WHEN j.scope='public' AND j.kind='auto_discovery'
+		  AND EXISTS (SELECT 1 FROM public_warm_profiles p WHERE p.topic_key=j.topic_key AND p.enabled)
+		  AND NOT EXISTS (SELECT 1 FROM source_autopilot_demands d WHERE d.topic_key=j.topic_key AND d.mode='auto' AND NOT d.paused AND d.posts_per_day>0)
+		  THEN COALESCE((SELECT SUM(b.used::numeric * CASE WHEN b.resource='llm_attempt' THEN 5 ELSE 1 END)
+		   FROM source_autopilot_budget b WHERE b.scope='warm:public:'||j.topic_key
+		   AND b.resource IN ('llm_attempt','public_fetch')
+		   AND b.day BETWEEN (to_timestamp($3) AT TIME ZONE 'UTC')::date-6 AND (to_timestamp($3) AT TIME ZONE 'UTC')::date),0)
+		  ELSE 0 END,
 		 j.next_run_at, j.requested_at, j.priority DESC, j.scope, j.topic_key, j.kind
 		FOR UPDATE SKIP LOCKED LIMIT 1)
 		RETURNING scope,topic_key,kind,topic,generation,checkpoint`, job.Token, int64(duration/time.Second), at.Unix(), kind).

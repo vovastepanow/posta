@@ -77,3 +77,35 @@ func TestPublicWarmupDemandPostgres(t *testing.T) {
 	if err=a.reconcileAutopilotMode(ctx,true,"auto",autopilotAutoScope,autopilotAutoKind);err!=nil{t.Fatal(err)}
 	if err=withAutopilotLease(ctx,d,job,func(tx pgx.Tx)error{return ensureAutopilotShadowDemand(ctx,tx,job)});!errors.Is(err,errAutopilotLeaseLost){t.Fatalf("disabled warmup retains lease: %v",err)}
 }
+
+
+func TestPublicWarmupFairSharePostgres(t *testing.T) {
+ dsn:=os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
+ if dsn=="" {t.Skip("requires isolated PostgreSQL")}
+ ctx:=context.Background()
+ d,err:=db.Open(ctx,dsn)
+ if err!=nil {t.Fatal(err)}
+ defer d.Close()
+ if _,err=d.Migrate(ctx);err!=nil {t.Fatal(err)}
+ a:=&App{DB:d}
+ suffix:=randHex(6)
+ first,second:="Warm first "+suffix,"Warm second "+suffix
+ firstKey,secondKey:=autopilotTopicKey(first),autopilotTopicKey(second)
+ keys:=[]string{firstKey,secondKey}
+ defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_jobs WHERE scope='public' AND topic_key=ANY($1::text[])`,keys)
+ defer d.Pool.Exec(ctx,`DELETE FROM public_warm_profiles WHERE topic_key=ANY($1::text[])`,keys)
+ defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_budget WHERE scope=$1 OR scope=$2`,"warm:public:"+firstKey,"warm:public:"+secondKey)
+ if _,err=d.Pool.Exec(ctx,`INSERT INTO public_warm_profiles(topic_key,query) VALUES($1,$2),($3,$4)`,firstKey,first,secondKey,second);err!=nil {t.Fatal(err)}
+ if err=a.reconcileAutopilotMode(ctx,true,"auto",autopilotAutoScope,autopilotAutoKind);err!=nil {t.Fatal(err)}
+ at:=time.Now()
+ if _,err=d.Pool.Exec(ctx,`UPDATE source_autopilot_jobs SET next_run_at=CASE WHEN topic_key=$1 THEN $3::bigint ELSE $4::bigint END
+  WHERE scope='public' AND topic_key=ANY($2::text[])`,firstKey,keys,at.Add(-1000*time.Hour).Unix(),at.Add(-900*time.Hour).Unix());err!=nil {t.Fatal(err)}
+ // The first profile used a large share yesterday; its earlier due time
+ // must not allow it to take the first share at every midnight reset.
+ if _,err=d.Pool.Exec(ctx,`INSERT INTO source_autopilot_budget(scope,resource,day,used) VALUES($1,'llm_attempt',$2::date,20)`,"warm:public:"+firstKey,at.UTC().AddDate(0,0,-1).Format("2006-01-02"));err!=nil {t.Fatal(err)}
+ job,err:=claimAutopilotJobKind(ctx,d.Pool,at,time.Minute,autopilotAutoKind)
+ if err!=nil || job==nil || job.TopicKey!=secondKey {t.Fatalf("under-served profile not selected: %+v %v",job,err)}
+ if err=finishAutopilotJob(ctx,d,job,at.Add(time.Hour),job.Checkpoint,"");err!=nil {t.Fatal(err)}
+ job,err=claimAutopilotJobKind(ctx,d.Pool,at,time.Minute,autopilotAutoKind)
+ if err!=nil || job==nil || job.TopicKey!=firstKey {t.Fatalf("older profile starved: %+v %v",job,err)}
+}
