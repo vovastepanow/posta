@@ -17,7 +17,7 @@ func openSearchProfileKey(query string) string {
 
 func openSearchProfileID(query string) string {
 	sum := sha256.Sum256([]byte("open-search-profile:" + openSearchProfileKey(query)))
-	return "t" + hex.EncodeToString(sum[:4])
+	return "t" + hex.EncodeToString(sum[:16])
 }
 
 func (a *App) openProfilesEnabled() bool {
@@ -44,10 +44,40 @@ func (a *App) ensureOpenSearchProfile(ctx context.Context, query string) (*Topic
 	if e := a.exactSearchProfile(query); e != nil {
 		return e, nil
 	}
-	return a.TopicSave(ctx, &Topic{
+	// Check again inside the catalog transaction. A different process may
+	// have created the profile (and generated criteria) since our read.
+	// An ensure operation must never overwrite that profile.
+	key := openSearchProfileKey(query)
+	entry := NormalizeTopicEntry(&Topic{
 		ID: openSearchProfileID(query), Title: query, Scope: "narrow",
 		Classified: true, Smart: true, Manual: true,
 	})
+	var conflict bool
+	next, err := a.UpdateCatalog(ctx, func(d *SourceDB) bool {
+		for _, t := range d.Topics {
+			if openSearchProfileKey(t.Title) == key {
+				return false
+			}
+			if t.ID == entry.ID {
+				conflict = true
+				return false
+			}
+		}
+		d.Topics = append(d.Topics, entry)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	if conflict {
+		return nil, Bad("Конфликт идентификаторов поисковых профилей.")
+	}
+	for _, t := range next.Topics {
+		if openSearchProfileKey(t.Title) == key {
+			return t, nil
+		}
+	}
+	return nil, Bad("Поисковый профиль не сохранён.")
 }
 
 // Full compound intent keys must not truncate to the primary topic length.

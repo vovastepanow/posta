@@ -1,6 +1,8 @@
 package posta
 
 import (
+	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -152,5 +154,74 @@ func TestVisibleSearchProfilesDoNotExposeOtherUserIntents(t *testing.T) {
 	}
 	for _, topic := range []string{"C#", "C", "личный запрос другого пользователя"} {
 		if keys[literalIntentKey(topic)] { t.Fatalf("exposed unrelated profile %q", topic) }
+	}
+}
+
+func TestOpenProfileIDsKeepLegacyAndUse128BitsForNew(t *testing.T) {
+	query := "C++ ? без рекламы"
+	id := openSearchProfileID(query)
+	if len(id) != 33 || !topicIDRe.MatchString(id) {
+		t.Fatalf("new profile ID is not a valid 128-bit identifier: %q", id)
+	}
+	for _, existing := range []string{"t12345678", id} {
+		entry := NormalizeTopicEntry(&Topic{ID: existing, Title: query, Manual: true})
+		if entry.ID != existing {
+			t.Fatalf("stored profile ID rewritten: %s", entry.ID)
+		}
+	}
+	entry := NormalizeTopicEntry(&Topic{Title: query, Manual: true})
+	if entry.ID != id {
+		t.Fatalf("missing ID fell back to lossy legacy identity: %s", entry.ID)
+	}
+}
+
+func TestOpenProfilesConcurrentEnsurePostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a, b := &App{DB: d}, &App{DB: d}
+	for _, app := range []*App{a, b} {
+		if err := app.LoadCatalog(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query := "C++ без рекламы " + randHex(6)
+	created, err := a.ensureOpenSearchProfile(ctx, query)
+	if err != nil || created == nil {
+		t.Fatalf("profile creation: %v %v", created, err)
+	}
+	withCriteria := *created
+	withCriteria.Profile = &TopicProfile{OpenIntent: literalIntentKey(query), V: TopicProfileVersion, Criteria: "Практические примеры", Question: "Соответствует запросу?", Smart: true}
+	if _, err := a.TopicSave(ctx, &withCriteria); err != nil {
+		t.Fatal(err)
+	}
+	// B still has the snapshot from before A created this profile.
+	got, err := b.ensureOpenSearchProfile(ctx, query)
+	if err != nil || got == nil || got.ID != created.ID || openProfileCriteria(got) == nil {
+		t.Fatalf("stale ensure overwrote existing criteria: %v %v", got, err)
+	}
+	other := withCriteria
+	other.Title = query + " C#"
+	if _, err := b.TopicSave(ctx, &other); err == nil {
+		t.Fatal("conflicting profile ID overwrote a different query")
+	}
+	if err := a.refreshCatalog(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.TopicLookup(query); got == nil || openProfileCriteria(got) == nil {
+		t.Fatal("original profile was lost")
+	}
+	if a.TopicLookup(other.Title) != nil {
+		t.Fatal("conflicting profile was saved")
 	}
 }

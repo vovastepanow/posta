@@ -70,7 +70,79 @@ func (t *Topic) ParentID() string {
 
 var (
 	topicNormRe = regexp.MustCompile(`[^\p{L}\p{N}\s-]+`)
-	topicIDRe   = regexp.MustCompile(`^t[0-9a-f]{8}$`)
+	topicIDRe   = regexp.MustCompile(`^t(?:[0-9a-f]{8}|[0-9a-f]{32})package posta
+
+import (
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode"
+
+	"posta/internal/config"
+	"posta/internal/jx"
+	"posta/internal/llm"
+)
+
+const (
+	topicParentFallbackMin    = 3
+	topicTitleMax             = config.TopicMaxLength
+	TopicProfileVersion       = 10   // complete albums and revision-bound editorial verdicts
+	topicProfileFallbackRetry = 3600
+	TopicComplaintExamples    = 8
+)
+
+// TopicProfile — профиль темы от умной модели: критерии, вопрос, план поиска. Идёт во все промпты темы.
+type TopicProfile struct {
+	OpenIntent string `json:"open_intent,omitempty"` // exact intent for newly generated criteria
+	Criteria   string   `json:"criteria"`
+	Exclude    string   `json:"exclude"`
+	Question   string   `json:"question"`
+	Queries    []string `json:"queries"`
+	Telegram   []string `json:"telegram"`
+	V          int      `json:"v"`
+	Smart      bool     `json:"smart"`
+	At         int64    `json:"at"`
+	Complaints int      `json:"complaints"`
+	Keywords   []string `json:"keywords"`
+}
+
+// Topic — тема реестра.
+type Topic struct {
+	ID         string        `json:"id"`
+	Title      string        `json:"title"`
+	Scope      string        `json:"scope"` // broad | narrow
+	Parent     *string       `json:"parent"`
+	Aliases    []string      `json:"aliases"`
+	About      string        `json:"about"`
+	Classified bool          `json:"classified"`
+	Smart      bool          `json:"smart"` // описана умной моделью
+	Profile    *TopicProfile `json:"profile"`
+	Manual     bool          `json:"manual"` // место темы поправил пользователь
+	CreatedAt  int64         `json:"created_at"`
+	Key        string        `json:"key"` // ключ из дерева
+	Format     *TopicFormat  `json:"format"`
+	Seed       bool          `json:"seed"`
+	NSFW       bool          `json:"nsfw"`
+	Group      string        `json:"group"`
+	Hint       string        `json:"hint"`
+	Entities   []string      `json:"entities"`
+	Queries    []string      `json:"queries"`
+}
+
+func (t *Topic) ParentID() string {
+	if t.Parent == nil {
+		return ""
+	}
+	return *t.Parent
+}
+
+var (
+	topicNormRe = regexp.MustCompile(`[^\p{L}\p{N}\s-]+`)
+	topicIDRe   = regexp.MustCompile()
 	topicKeyRe  = regexp.MustCompile(`^[a-z_]+(\.[a-z_]+)?$`)
 	quotesRepl  = strings.NewReplacer("«", "", "»", "", `"`, "", "“", "", "”", "")
 )
@@ -143,6 +215,9 @@ func NormalizeTopicEntry(e *Topic) *Topic {
 	}
 	if !topicIDRe.MatchString(t.ID) {
 		t.ID = TopicIDFor(t.Title)
+		if t.Key == "" && t.Manual {
+			t.ID = openSearchProfileID(t.Title)
+		}
 	}
 	if t.Parent == nil || !topicIDRe.MatchString(*t.Parent) {
 		t.Parent = nil
@@ -459,18 +534,30 @@ func (a *App) TopicSave(ctx context.Context, e *Topic) (*Topic, error) {
 	if n == nil {
 		return nil, Bad("Пустое название темы.")
 	}
+	var conflict bool
 	_, err := a.UpdateCatalog(ctx, func(d *SourceDB) bool {
-		var out []*Topic
-		for _, t := range d.Topics {
-			if t.ID != n.ID {
-				out = append(out, t)
+		for i, t := range d.Topics {
+			if t.ID == n.ID {
+				if a.openProfilesEnabled() && openSearchProfileKey(t.Title) != openSearchProfileKey(n.Title) {
+					conflict = true
+					return false
+				}
+				d.Topics[i] = n
+				return true
+			}
+			if a.openProfilesEnabled() && openSearchProfileKey(t.Title) == openSearchProfileKey(n.Title) {
+				conflict = true
+				return false
 			}
 		}
-		d.Topics = append(out, n)
+		d.Topics = append(d.Topics, n)
 		return true
 	})
 	if err != nil {
 		return nil, err
+	}
+	if conflict {
+		return nil, Bad("Конфликт идентификаторов поисковых профилей.")
 	}
 	return a.TopicByID(n.ID), nil
 }
