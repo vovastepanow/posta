@@ -1,0 +1,37 @@
+name: Open editorial audit (public cohort)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/open-editorial-audit.yml'
+      - 'internal/posta/open_editorial_live_corpus_test.go'
+      - 'internal/posta/open_editorial_pilot_test.go'
+      - 'internal/posta/testdata/open_editorial_text_pilot.json'
+
+permissions:
+  contents: read
+
+jobs:
+  public-cohort:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Capture the fixed public cohort with production parsers
+        env:
+          POSTA_OPEN_AUDIT_CORPUS: ${{ runner.temp }}/open-editorial-corpus.json
+        run: go test ./internal/posta -run '^TestOpenEditorialLiveCorpus$' -v -count=1 -timeout=9m
+      - name: Retain public URLs and evidence hashes only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-editorial-corpus
+          path: ${{ runner.temp }}/open-editorial-corpus.json
+          retention-days: 7
+          if-no-files-found: warn
