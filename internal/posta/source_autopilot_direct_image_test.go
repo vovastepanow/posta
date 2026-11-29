@@ -84,7 +84,7 @@ func TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres(t *testing.T)
 	}
 	defer d.Pool.Exec(ctx,`DELETE FROM users WHERE id=$1`,owner)
 	defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_demands WHERE user_id=$1`,owner)
-	a:=&App{DB:d,LLM:llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter("","","")),Cfg:config.Server{MediaDir:t.TempDir(),MediaURL:"/media"}}
+	a:=&App{DB:d,LLM:llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter("","","","")),Cfg:config.Server{MediaDir:t.TempDir(),MediaURL:"/media"}}
 	if err=a.LoadCatalog(ctx);err!=nil {t.Fatal(err)}
 	if _,err=d.Pool.Exec(ctx,`INSERT INTO users(id,created_at) VALUES($1,0) ON CONFLICT DO NOTHING`,owner);err!=nil {t.Fatal(err)}
 	if err=a.User(ctx,owner,nil).SaveSettings(jx.M{"topic":"Другая тема","active_sources_only":false,"topic_formats":jx.M{TopicNorm(topic):jx.M{"media":"optional"}}});err!=nil {t.Fatal(err)}
