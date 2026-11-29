@@ -8,6 +8,39 @@ import (
 	"posta/internal/jx"
 )
 
+// Recognize explicit audio as well as common untyped audio enclosures.
+// A missing URL is still evidence that the publisher declared an attachment.
+func rssIsAudio(f rssFile) bool {
+	typ := strings.ToLower(strings.TrimSpace(strings.Split(f.Type, ";")[0]))
+	if strings.EqualFold(f.Medium, "audio") || strings.HasPrefix(typ, "audio/") {
+		return true
+	}
+	if typ != "" && typ != "application/octet-stream" && typ != "application/ogg" {
+		return false
+	}
+	u, err := url.Parse(f.URL)
+	if err != nil {
+		return false
+	}
+	return contains([]string{".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".wav", ".flac"}, strings.ToLower(path.Ext(u.Path)))
+}
+
+// Audio has its own inventory, never an image/video surrogate. A URL may
+// remain unavailable; callers must retain the incomplete flag in that case.
+func rssAudioInventory(files []rssFile, base string) (urls []string, declared bool) {
+	for _, f := range files {
+		if !rssIsAudio(f) {
+			continue
+		}
+		declared = true
+		raw := rssHTTPS(f.URL, base)
+		if raw != "" && !contains(urls, raw) {
+			urls = append(urls, raw)
+		}
+	}
+	return
+}
+
 // A thumbnail is a poster, not an additional attachment. Explicit enclosure
 // URLs take precedence over description images, which may contain tracking
 // pixels or duplicates. Keep unsupported declared videos visibly incomplete.
@@ -28,6 +61,12 @@ func rssOrderedMedia(files []rssFile, base string, fallbackImages []string) ([]j
 	incomplete := false
 	for _, f := range files {
 		if f.Medium == "thumbnail" {
+			continue
+		}
+		if rssIsAudio(f) {
+			// Until audio analysis and delivery are supported, retain the
+			// post as unresolved rather than assessing just its cover/text.
+			incomplete = true
 			continue
 		}
 		typ := strings.ToLower(strings.TrimSpace(strings.Split(f.Type, ";")[0]))

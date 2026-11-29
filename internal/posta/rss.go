@@ -297,12 +297,12 @@ func rssItemMedia(item *xnode) []rssFile {
 		if u == "" {
 			u = n.A["href"]
 		}
-		if u == "" {
-			return
-		}
 		m := strings.ToLower(n.A["medium"])
 		if m == "" {
 			m = medium
+		}
+		if u == "" && !rssIsAudio(rssFile{Type: n.A["type"], Medium: m}) {
+			return
 		}
 		poster := ""
 		if thumb:=n.kid("media:thumbnail");thumb!=nil{poster=thumb.A["url"]}
@@ -445,6 +445,16 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 				if len(inline)>0 { files=append(files,inline...);break }
 			}
 		}
+		// Explicit photos do not prove that inline audio is absent.
+		// Keep any declared audio even if the body and enclosures overlap.
+		for _, h := range body {
+			for _, f := range rssHTMLAttachments(h) {
+				if rssIsAudio(f) {
+					files = append(files, f)
+				}
+			}
+		}
+		audioURLs, audioDeclared := rssAudioInventory(files, base)
 		imageFallback := ""
 		// Lemmy RSS exposes the original as an enclosure and a resized copy as
 		// media:content. They are alternative representations, not an album.
@@ -521,6 +531,7 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 		}
 		text = strings.TrimSpace(text)
 		media, video, incomplete := rssOrderedMedia(files, base, images)
+		incomplete = incomplete || audioDeclared
 		textOnly := img == "" && video == "" && !incomplete && withText && runeLen(text) >= minText
 		if img == "" && video == "" && !incomplete && !keepNoImage && !textOnly {
 			continue
@@ -541,6 +552,7 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 			guid = img
 		}
 		if guid == "" { guid = video }
+		if guid == "" && len(audioURLs) > 0 { guid = audioURLs[0] }
 		if guid == "" {
 			if text == "" { continue }
 			guid = feedURL + "\n" + text + "\n" + item.kid("pubDate").text() + item.kid("published").text()
@@ -553,6 +565,10 @@ func rssParseLoadedDocument(doc *xnode, count int, name, feedURL string, keepNoI
 			"posted_at": rssItemTime(item), "url": link, "video_unavailable": false, "engagement": nil, "text_post": textOnly}
 		if len(media)>0 && videoID=="" { setPostMedia(p,media) }
 		if incomplete { p["media_incomplete"] = true }
+		if audioDeclared {
+			p["audios"] = audioURLs
+			p["audio_declared"] = true
+		}
 		if item.A["json_feed"]=="true" {
 			p["feed_format"]="json_feed"
 			if author:=item.kid("author").text();author!="" {p["author_name"]=author}

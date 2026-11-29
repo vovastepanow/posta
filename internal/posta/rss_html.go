@@ -72,6 +72,18 @@ func rssHTMLAttachments(raw string)[]rssFile{
 				}
 				if raw!=""&&!strings.HasPrefix(raw,"data:"){out=append(out,rssFile{URL:raw,Medium:"image"})}
 				return
+			case "audio":
+				raw, typ := rssHTMLAttr(n,"src"), rssHTMLAttr(n,"type")
+				if raw == "" {
+					for child := n.FirstChild; child != nil; child = child.NextSibling {
+						if child.Type == xhtml.ElementNode && child.Data == "source" && rssHTMLAttr(child,"src") != "" {
+							raw, typ = rssHTMLAttr(child,"src"), rssHTMLAttr(child,"type")
+							break
+						}
+					}
+				}
+				out = append(out, rssFile{URL:raw, Type:typ, Medium:"audio"})
+				return
 			case "video":
 				raw:=rssHTMLAttr(n,"src")
 				typ:=rssHTMLAttr(n,"type")

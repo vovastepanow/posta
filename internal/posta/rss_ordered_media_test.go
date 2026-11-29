@@ -28,3 +28,31 @@ func TestRSSUnsupportedVideoNotComplete(t *testing.T){
 func TestRSSRejectsCredentialMediaURL(t *testing.T){
 	if raw:=rssHTTPS("https://user:pass@example.org/a.jpg","");raw!=""{t.Fatal(strings.Split(raw,"@")[1])}
 }
+
+func TestRSSAudioAttachmentsAreNotTextOrCoverOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name, attachment, want string
+	}{
+		{"enclosure", `<enclosure url="https://example.org/talk.mp3" type="audio/mpeg"/>`, "https://example.org/talk.mp3"},
+		{"untyped", `<enclosure url="https://example.org/talk.m4a"/>`, "https://example.org/talk.m4a"},
+		{"inline with explicit cover", `<enclosure url="https://example.org/cover.jpg" type="image/jpeg"/><description><![CDATA[<audio><source src="/talk.ogg" type="audio/ogg"></audio>]]></description>`, "https://example.org/talk.ogg"},
+		{"unknown URL", `<enclosure type="audio/mpeg"/>`, ""},
+		{"unknown inline URL", `<description><![CDATA[<audio controls></audio>]]></description>`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(`<rss><channel><item><guid>audio</guid><title>Meaningful caption</title>`+tc.attachment+`</item></channel></rss>`)
+			posts, err := RSSParse(raw, 1, "", "https://example.org/feed", false, true, 0)
+			if err != nil || len(posts) != 1 {
+				t.Fatalf("audio observation lost: %v %v", posts, err)
+			}
+			p := posts[0]
+			urls := jx.Strs(p, "audios")
+			if !jx.Bool(p,"media_incomplete") || !jx.Bool(p,"audio_declared") || jx.Bool(p,"text_post") || jx.Bool(p,"article_source") || postMediaInventoryComplete(p) {
+				t.Fatalf("audio misclassified as complete: %v", p)
+			}
+			if tc.want == "" && len(urls) != 0 || tc.want != "" && (len(urls) != 1 || urls[0] != tc.want) {
+				t.Fatalf("audio inventory %v, want %q", urls, tc.want)
+			}
+		})
+	}
+}
