@@ -15,7 +15,8 @@ import { openAccountSection } from './account.js';
 import { itemCheck, videoProgress, watchVideo } from './video-pending.js';
 import { articleBrief, cardKind, clampText } from './card.js';
 import { fromRecord, recordSlides, recordMediaIncomplete, hasRecordContent } from './post-adapters.js';
-import { renderPostSheet } from './post-view.js';
+import { renderPostSheet, releasePostSheet } from './post-view.js';
+import { reconcileChildren } from './dom-reconcile.js';
 import { sourceEditorText, articleEditorContent, editorRecordKey, editorArticleURL, editorDestinationSelection } from './source-format.js';
 
 const state = { item: null, slides: [], index: 0, poll: null, voting: false, preloaded: [], channels: [], networkChannels: [], networks: {}, nativeAccount: false };
@@ -24,6 +25,15 @@ export { TOPIC_CONFIRM };
 
 /** Одна из областей вкладки: card | empty | error | searching. */
 function showArea(area, message = '') {
+    if (area !== 'card') {
+        stopItemVideo();
+        state.item = null;
+        state.shownText = undefined;
+        state.preloaded = [];
+        releasePostSheet($('item-post'));
+        refreshFutureDraftButton($('item-draft-add'));
+        markPoolSelection();
+    }
     show('item-card-wrapper', area === 'card');
     show('item-empty', area === 'empty');
     setMessage('item-error', area === 'error' ? message : '');
@@ -137,15 +147,19 @@ function formatPostedAt(seconds) {
 }
 
 /** Запись без ролика, который ещё качается: оверлей «Видео загружается…», карточка обновляется на месте; не вышло — следующая запись. */
-function watchItemVideo(item) {
+function stopItemVideo() {
     state.videoWait?.stop();
     state.videoWait = null;
+}
+
+function watchItemVideo(item) {
+    stopItemVideo();
     if (!item.video_via || item.video || item.video_unavailable) return;
     // Полоса — на плитке ролика в карточке (post-view помечает её .is-video-pending); плитку рисуют позже, поэтому ищем при каждом опросе
     let bar = null;
     const tile = () => document.querySelector('#item-post .is-video-pending');
     const stop = () => { bar?.stop(); bar = null; };
-    state.videoWait = watchVideo(itemCheck(item.item_key || item.image), {
+    const watch = watchVideo(itemCheck(item.item_key || item.image), {
         onProgress: p => {
             if (bar && !bar.host?.isConnected) stop();
             const host = tile();
@@ -161,6 +175,7 @@ function watchItemVideo(item) {
             } else if (!/^https:\/\/www\.youtube\.com\//.test(item.video_page || '')) loadCurrentItem();
         }
     });
+    state.videoWait = { stop() { watch.stop(); stop(); } };
 }
 
 function renderCard(item, archiveInfo = null) {
@@ -225,7 +240,7 @@ let lastParserRuntimeLogAt = 0;
 let itemRequest = 0;
 let poolRequest = 0;
 let lastPoolRefresh = 0;
-let lastPoolSnapshot = '';
+let poolCards = new Map();
 
 function markPoolSelection() {
     const key = state.item?.item_key || state.item?.image;
@@ -244,13 +259,15 @@ async function refreshContentPool() {
         $('content-pool-count').textContent = String(items.length);
         $('content-pool-status').textContent = items.length ? '' : 'Нет постов, подходящих текущим фильтрам.';
         $('content-pool-status').hidden = items.length > 0;
-        const snapshot = JSON.stringify(items);
-        if (snapshot === lastPoolSnapshot) {
-            markPoolSelection();
-            return;
-        }
-        lastPoolSnapshot = snapshot;
-        const cards = items.map(item => {
+        const nextCards = new Map();
+        for (const item of items) {
+            const signature = JSON.stringify([item.image, item.video, item.text_post, item.article,
+                item.source, item.relevance, item.posted_at, item.text]);
+            const old = poolCards.get(item.item_key);
+            if (old?.signature === signature) {
+                nextCards.set(item.item_key, old);
+                continue;
+            }
             const card = el('button', { type: 'button', className: 'content-pool-card', onclick: () => loadCurrentItem(item.item_key) });
             card.dataset.key = item.item_key;
             const img = !item.text_post && /^(https?:\/\/|\/?(?:media|media_cache)\/)/i.test(item.image || '') ? el('img', { src: item.image, alt: '', loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer', onerror: e => { e.currentTarget.parentElement.hidden = true; } }) : null;
@@ -259,9 +276,10 @@ async function refreshContentPool() {
             card.append(el('span', { className: 'content-pool-card-body' },
                 el('span', { className: 'content-pool-card-text', textContent: item.text || (item.video ? 'Видео' : 'Пост без подписи') }),
                 el('span', { className: 'content-pool-card-meta', textContent: meta })));
-            return card;
-        });
-        $('content-pool-grid').replaceChildren(...cards);
+            nextCards.set(item.item_key, { signature, card });
+        }
+        reconcileChildren($('content-pool-grid'), [...nextCards.values()].map(entry => entry.card));
+        poolCards = nextCards;
         markPoolSelection();
     } catch (error) {
         if (request !== poolRequest) return;
@@ -269,7 +287,7 @@ async function refreshContentPool() {
         $('content-pool-status').textContent = `Не удалось загрузить пул: ${error.message}`;
         $('content-pool-grid').replaceChildren();
         $('content-pool-count').textContent = '';
-        lastPoolSnapshot = '';
+        poolCards.clear();
     }
 }
 

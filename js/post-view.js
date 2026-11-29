@@ -707,6 +707,13 @@ function releaseSheet(container) {
     for (const frame of container.querySelectorAll('iframe.pv-youtube')) frame.remove();
 }
 
+// Embedded sheets can disappear without being replaced by another post.
+export function releasePostSheet(container) {
+    if (!container) return;
+    releaseSheet(container);
+    container.replaceChildren();
+}
+
 function beginSheet(container) {
     releaseSheet(container);
     const resources = new Set();
