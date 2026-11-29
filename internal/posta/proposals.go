@@ -41,7 +41,7 @@ func (u *U) SavedProposalRecord(key string) jx.M {
 // ProposalItems — записи «Предложки» текущей темы для показа, новые первыми.
 func (u *U) ProposalItems(h History) []jx.M {
 	items := []jx.M{}
-	topic := u.CurrentTopic()
+	topic := u.SearchTopicKey()
 	adult := u.AdultAllowed()
 	for _, c := range []string{"liked"} {
 		for _, r := range h[c] {
@@ -127,7 +127,7 @@ func pruneSelectedHistory(h History, topic string, same func(string, string) boo
 
 // PruneSelectedPosts удаляет старое содержимое, сохраняя оценки. Общие файлы остаются, пока на них кто-то ссылается.
 func (u *U) PruneSelectedPosts() error {
-	topic, at := u.CurrentTopic(), now()
+	topic, at := u.SearchTopicKey(), now()
 	// Inspect only liked records on the common read-only path. The full
 	// history transaction is needed only when there is something to compact.
 	rows, err := u.DB.Pool.Query(u.Ctx, "SELECT data FROM history_items WHERE user_id = $1 AND collection = 'liked' ORDER BY position", u.ID)

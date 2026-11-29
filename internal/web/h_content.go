@@ -432,9 +432,6 @@ func studioLive(c *Ctx) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := u.PruneSelectedPosts(); err != nil {
-		return nil, err
-	}
 	// The badge and recent feed describe the same visible pool snapshot.
 	poolCount := len(pool)
 	sort.SliceStable(pool, func(i, j int) bool { return jx.Int(pool[i], "timestamp") > jx.Int(pool[j], "timestamp") })
@@ -512,7 +509,11 @@ func vote(c *Ctx) (any, error) {
 		}
 	}
 	if v != "postpone" {
-		u.MarkSourceRest(u.SearchTopicKey(), item)
+		topic := jx.Str(item, "topic")
+		if topic == "" {
+			topic = u.SearchTopicKey()
+		}
+		u.MarkSourceRest(topic, item)
 	}
 	if !contains(config.ProposalCollections, coll) {
 		c.A.MediaReleaseRemoved(c.R.Context(), before, after)

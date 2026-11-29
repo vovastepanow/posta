@@ -51,6 +51,14 @@ func TestQuerySwitchKeepsPoolPostgres(t *testing.T) {
 	if _, err := u.PoolUpdate(func([]jx.M) []jx.M { return records }); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := u.HistoryUpdate(func(h posta.History) posta.History {
+		for _, topic := range []string{first, second, combined} {
+			h["liked"] = append(h["liked"], jx.M{"topic": topic, "text": "Saved " + topic, "text_post": true, "timestamp": now})
+		}
+		return h
+	}); err != nil {
+		t.Fatal(err)
+	}
 	save := func(action string, input jx.M, want string) {
 		t.Helper()
 		_, err := routes[action].fn(&Ctx{A: a, U: u, R: httptest.NewRequest("POST", "/", nil), In: input})
@@ -63,6 +71,10 @@ func TestQuerySwitchKeepsPoolPostgres(t *testing.T) {
 		items := u.PoolForCurrentTopic()
 		if len(items) != 1 || jx.Str(items[0], "topic") != want {
 			t.Fatalf("%s mixed query results: %v, want %q", action, items, want)
+		}
+		liked := u.ProposalItems(u.History())
+		if len(liked) != 1 || jx.Str(liked[0], "topic") != want {
+			t.Fatalf("%s mixed liked posts: %v, want %q", action, liked, want)
 		}
 	}
 	save("save_topic", jx.M{"topic": second}, second)
