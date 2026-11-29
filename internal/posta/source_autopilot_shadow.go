@@ -427,7 +427,11 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 	ctx = llm.WithSourceAutopilotFreeFallback(ctx)
 	err = runAutopilotLeased(ctx, a.DB, job, 10*time.Minute, 2*time.Minute,
 		int64(sm), int64(tm), int64(sf), int64(tf),
-		func(workCtx context.Context) error { return a.autopilotShadowSearch(workCtx, job) })
+		func(workCtx context.Context) error {
+			return autopilotRunPrimaryBeforeControl(workCtx, job.WarmOnly,
+				func(ctx context.Context) error { return a.autopilotShadowSearch(ctx, job) },
+				func(ctx context.Context) error { return a.autopilotRunControlAudit(ctx, job) })
+		})
 	if ctx.Err() != nil || errors.Is(err, errAutopilotLeaseLost) {
 		return
 	}

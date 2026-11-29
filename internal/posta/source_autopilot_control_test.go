@@ -1,6 +1,8 @@
 package posta
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -50,5 +52,29 @@ func TestAutopilotControlRetryIsBounded(t *testing.T) {
 	jx.Map(results, autopilotSMMControlFeeds[1].name)["at"] = at.Unix()
 	if got := autopilotControlNextPublisher(results, at); got != -1 {
 		t.Fatalf("retry backoff ignored: %d", got)
+	}
+}
+
+func TestAutopilotControlCannotPreemptPrimaryWork(t *testing.T) {
+	failure := errors.New("primary failed")
+	for _, tc := range []struct {
+		name      string
+		warm      bool
+		primary   error
+		wantOrder string
+	}{
+		{"normal", false, nil, "primary control"},
+		{"warm", true, nil, "primary"},
+		{"failed", false, failure, "primary"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			err := autopilotRunPrimaryBeforeControl(context.Background(), tc.warm,
+				func(context.Context) error { calls = append(calls, "primary"); return tc.primary },
+				func(context.Context) error { calls = append(calls, "control"); return nil })
+			if !errors.Is(err, tc.primary) || strings.Join(calls, " ") != tc.wantOrder {
+				t.Fatalf("calls=%v err=%v", calls, err)
+			}
+		})
 	}
 }

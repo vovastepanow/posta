@@ -22,6 +22,22 @@ var autopilotSMMControlFeeds = []struct{ name, raw string }{
 
 const autopilotControlPanelKey = "smm_control_audit_v1"
 
+// The read-only control panel must not consume the last model/network
+// allowance before real discovery, source review and subscriber delivery.
+// Background starter profiles use their smaller quota only for production.
+func autopilotRunPrimaryBeforeControl(ctx context.Context, warmOnly bool, primary, control func(context.Context) error) error {
+	if err := primary(ctx); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if warmOnly {
+		return nil
+	}
+	return control(ctx)
+}
+
 // Run at most one publisher in a cycle and no more often than 15 minutes.
 // Only the diagnostic checkpoint is changed. No source, evidence, cache
 // media, direct result, projection, or subscriber pool is created.
@@ -53,6 +69,14 @@ func (a *App) autopilotRunControlAudit(ctx context.Context, job *autopilotJob) e
 	index := autopilotControlNextPublisher(results, at)
 	if index < 0 {
 		return nil
+	}
+	// Save the attempt before the external calls. A quota failure or
+	// cancelled diagnostic must not reset its retry interval.
+	panel["last_attempt_at"] = at.Unix()
+	checkpoint[autopilotControlPanelKey] = panel
+	job.Checkpoint = jx.Marshal(checkpoint)
+	if err := saveAutopilotCheckpoint(ctx, a.DB, job); err != nil {
+		return err
 	}
 	f := autopilotSMMControlFeeds[index]
 	result, err := a.autopilotControlPublisher(ctx, job, f.raw, at)
