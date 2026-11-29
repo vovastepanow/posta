@@ -90,6 +90,23 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 	if len(found) != 2 || !found[matching] || !found["https://example.com/inventory/english"] {
 		t.Fatalf("profile fallback lost a candidate or bypassed filtering: %v", found)
 	}
+	// With the planner unavailable, the UI's explicit refinement must not
+	// suppress all subject candidates. The original intent still remains
+	// first and is used for admission; no negative phrase becomes a hint.
+	refined := "социальные сети ? без рекламы"
+	if got := find(refined); len(got) != 0 {
+		t.Fatalf("fixture no longer demonstrates refinement retrieval gap: %v", got)
+	}
+	fallback := queryPlanFallbackForMode(refined, true)
+	found = map[string]bool{}
+	for _, term := range publicInventoryTerms(refined, topicInventoryVariants(refined, fallback, nil)) {
+		for _, raw := range find(term) {
+			found[raw] = true
+		}
+	}
+	if len(found) != 1 || !found[matching] {
+		t.Fatalf("no-model refinement fallback failed candidate retrieval: %v", found)
+	}
 	// A content refresh must update the index without an AI classification.
 	a.storePublicPosts(ctx, PlatformRSS, source, []jx.M{{"url": matching, "text": "История Древнего Рима"}})
 	if got := find("социальные сети"); len(got) != 0 {

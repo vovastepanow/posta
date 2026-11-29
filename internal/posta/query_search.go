@@ -137,6 +137,14 @@ func queryPlanFallbackForMode(query string, open bool) QueryPlan {
 	plan := queryPlanFallback(query)
 	if open {
 		plan.Must = nil
+		// The UI's explicit subject/refinement separators are not natural
+		// language. With no model, the full conjunction can yield nothing
+		// (especially for exclusions such as "без рекламы"). Also retrieve
+		// the subject and explicit components, never the refinement alone.
+		// The complete literal intent remains the editorial admission rule.
+		terms := append(plan.RU, TopicBase(query))
+		terms = append(terms, TopicParts(query)...)
+		plan.RU = cleanPhrases(terms, 5)
 	}
 	return plan
 }

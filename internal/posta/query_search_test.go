@@ -298,8 +298,18 @@ func TestOpenNativeSearchKeepsBoundedUnmatchedCandidates(t *testing.T) {
 func TestOpenQueryPlanAndTelegramRecallDoNotRequireExcludedWords(t *testing.T) {
 	query := "C++ ? без рекламы"
 	plan := queryPlanFallbackForMode(query, true)
-	if len(plan.Must) != 0 || len(plan.RU) != 1 || plan.RU[0] != query {
-		t.Fatalf("fallback added a false requirement: %+v", plan)
+	if len(plan.Must) != 0 || len(plan.RU) != 2 || plan.RU[0] != query || plan.RU[1] != "C++" {
+		t.Fatalf("fallback lost the original subject or added a false requirement: %+v", plan)
+	}
+	compound := "C++ + Rust ? без рекламы"
+	compoundPlan := queryPlanFallbackForMode(compound, true)
+	wantTerms := []string{compound, "C++ + Rust", "C++", "Rust"}
+	if len(compoundPlan.Must) != 0 || !jx.Equal(compoundPlan.RU, wantTerms) {
+		t.Fatalf("compound fallback broke punctuation or emitted an exclusion: %+v", compoundPlan)
+	}
+	literal := "Как продавать без рекламы"
+	if p := queryPlanFallbackForMode(literal, true); !jx.Equal(p.RU, []string{literal}) {
+		t.Fatalf("fallback guessed a new subject from free-form wording: %+v", p)
 	}
 	post := jx.M{"text": "Шаблоны и указатели", "url": "https://t.me/example/1", "posted_at": now()}
 	if !queryTelegramCandidate(post, []string{"реклама"}, true) {
