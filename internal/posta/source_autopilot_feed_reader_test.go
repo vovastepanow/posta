@@ -74,3 +74,26 @@ func TestAutopilotParseReviewListingKeepsFailuresIndependent(t *testing.T) {
 		t.Fatalf("valid empty feed: %v, %q", posts, reason)
 	}
 }
+
+func TestAutopilotRSSRejectsForeignRedirectBeforeReview(t *testing.T) {
+	const feed = "https://example.org/news"
+	body := []byte(`<rss><channel><title>Foreign source</title><item><title>A publication</title></item></channel></rss>`)
+	for _, final := range []string{"https://foreign.example/feed", "http://example.org/feed", "https://example.org:8080/feed", "https://user@example.org/feed"} {
+		res := FetchResultURL{URL:final, FetchResult:FetchResult{OK:true,Status:200,Bytes:body}}
+		got, doc := autopilotReadRSSDocument(feed, func(string,int64,time.Duration,string) FetchResultURL{return res})
+		if got.OK || doc!=nil {
+			t.Fatalf("unverified redirect accepted: %s", final)
+		}
+		if posts,reason:=autopilotParseReviewListing(PlatformRSS,feed,feed,res);len(posts)!=0 || reason!="feed_identity_unverified" {
+			t.Fatalf("review accepted foreign response: %s %v %s",final,posts,reason)
+		}
+	}
+	if !autopilotRSSReadMatchesSource(feed,"https://www.example.org/new-feed") {
+		t.Fatal("same-publisher migration rejected")
+	}
+	first:=YouTubeChannelFeedURL("UCabcdefghijklmnopqrstuv")
+	second:=YouTubeChannelFeedURL("UCbcdefghijklmnopqrstuvw")
+	if !autopilotRSSReadMatchesSource(first,first) || autopilotRSSReadMatchesSource(first,second) {
+		t.Fatal("YouTube channel identity not enforced")
+	}
+}

@@ -210,7 +210,7 @@ func autopilotReviewFetchFailure(state, reason string, at, nextCheck time.Time) 
 	}
 	if state == "candidate" {
 		switch reason {
-		case "feed_unavailable", "rate_limited", "feed_access_restricted", "feed_too_large":
+		case "feed_unavailable", "rate_limited", "feed_access_restricted", "feed_too_large", "feed_identity_unverified":
 			return "cooldown", nextCheck
 		case "unrecognized_feed", "feed_parse_failed":
 			return "cooldown", at.Add(7 * 24 * time.Hour)

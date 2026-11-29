@@ -58,6 +58,26 @@ func autopilotReadRSS(feed string, fetch func(string, int64, time.Duration, stri
 	return r
 }
 
+// Validate the transport identity independently of XML syntax. A redirect
+// to a different publisher (or another YouTube channel) must not supply
+// evidence for the originally nominated source. Ordinary same-host feed
+// migrations and the www alias remain valid.
+func autopilotRSSReadMatchesSource(feed, final string) bool {
+	if canonical, ok := canonicalYouTubeFeed(feed); ok {
+		resolved, ok := canonicalYouTubeFeed(final)
+		return ok && canonical == resolved
+	}
+	original, err := url.Parse(feed)
+	resolved, finalErr := url.Parse(final)
+	if err != nil || finalErr != nil || original.Scheme != "https" || resolved.Scheme != "https" ||
+		original.User != nil || resolved.User != nil || original.Port() != "" || resolved.Port() != "" ||
+		original.Hostname() == "" || resolved.Hostname() == "" || resolved.Fragment != "" {
+		return false
+	}
+	host := func(u *url.URL) string { return strings.TrimPrefix(strings.ToLower(u.Hostname()), "www.") }
+	return host(original) == host(resolved)
+}
+
 // Return the validated document with the response so callers can reuse the
 // parse tree rather than decoding the same feed again.
 func autopilotReadRSSDocument(feed string, fetch func(string, int64, time.Duration, string) FetchResultURL) (FetchResultURL, *xnode) {
@@ -65,20 +85,17 @@ func autopilotReadRSSDocument(feed string, fetch func(string, int64, time.Durati
 	if !r.OK {
 		return r, nil
 	}
+	if r.Status == http.StatusPartialContent || !autopilotRSSReadMatchesSource(feed, r.URL) {
+		r.OK = false
+		return r, nil
+	}
 	doc := rssLoad(r.Bytes)
 	if _, youtube := canonicalYouTubeFeed(feed); youtube {
 		return r, doc
 	}
-	// The initial final URL must still belong to the nominated publisher.
-	original, err := url.Parse(feed)
-	final, finalErr := url.Parse(r.URL)
-	if err != nil || finalErr != nil || !strings.EqualFold(original.Hostname(), final.Hostname()) {
-		return r, doc
-	}
 	if alternate := autopilotRSSAlternateDocument(r, doc); alternate != "" {
 		replacement := autopilotReadListing(alternate, HTTPUA, fetch)
-		p, err := url.Parse(replacement.URL)
-		if err == nil && strings.EqualFold(p.Hostname(), original.Hostname()) && replacement.OK {
+		if replacement.OK && replacement.Status != http.StatusPartialContent && autopilotRSSReadMatchesSource(feed, replacement.URL) {
 			if replacementDoc := rssLoad(replacement.Bytes); rssIsFeed(replacementDoc) {
 				return replacement, replacementDoc
 			}
@@ -125,6 +142,9 @@ func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) 
 	} else if source := pikabuCommunityURL(feed); source != "" {
 		posts, err = pikabuCommunityPosts(res.Bytes, source, 20, true)
 	} else {
+		if !autopilotRSSReadMatchesSource(feed, res.URL) {
+			return nil, "feed_identity_unverified"
+		}
 		doc := rssLoad(res.Bytes)
 		if !rssIsFeed(doc) {
 			return nil, "unrecognized_feed"
