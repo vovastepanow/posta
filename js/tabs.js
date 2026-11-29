@@ -62,7 +62,7 @@ async function chooseProfile(text) {
     $('tree-save').disabled = $('tree-input').disabled = true;
     setMessage('tree-status', 'Сохраняю запрос…');
     try {
-        const result = await saveTopic(typed, false, 'tree-notice');
+        const result = await saveTopic(typed);
         $('tree-input').value = '';
         selectedProfile = result.topic_info?.id;
         await loadProfiles();

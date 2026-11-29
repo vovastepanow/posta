@@ -38,8 +38,6 @@
 .topic-mode { margin: 0; }
 .topic-mode-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2); }
 .topic-mode-judge select { margin-left: 4px; }
-.topic-children { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
-.topic-children-label, .topic-children-more { color: var(--muted); font-size: 13px; }
 .tag-chip.is-topic-chip, .tag-chip.is-hashtag { cursor: pointer; }
 .topic-mode-box > .topic-link { justify-self: start; }
 .tag-chip.is-topic-chip::before { content: none; }

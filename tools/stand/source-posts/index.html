@@ -124,12 +124,10 @@
         <button id="mode-reset" class="topic-link" type="button">Вернуть как у темы</button>
       </div>
     </div>
-    <div id="topic-children" class="topic-children" hidden></div>
     <div id="topic2-field" class="topic2-field">
       <span class="topic2-plus" aria-hidden="true">+</span>
       <input id="topic2-input" type="text" maxlength="200" list="topic-options" placeholder="вторая тема: поиск по двум сразу" autocomplete="off" readonly aria-label="Вторая тема: контент ищется по обеим темам">
     </div>
-    <div id="topic-notice" class="topic-notice" role="status" hidden><span id="topic-notice-text"></span><button id="topic-force-new" class="topic-link" type="button">Нет, это другая тема</button></div>
     <div class="filter-row" role="group" aria-label="Фильтры подбора">
       <label class="check-chip" title="Только посты за последние сутки"><input id="filter-fresh" type="checkbox"><span class="check-box" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span><span>Только новый контент</span></label>
       <label class="check-chip" title="Только живые паблики, каналы и треды: пропускать те, где давно или редко публикуют"><input id="filter-active" type="checkbox" checked><span class="check-box" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span><span>Только актуальные источники</span></label>
@@ -418,7 +416,6 @@
       <datalist id="tree-options"></datalist>
       <button id="tree-save" type="submit">Выбрать</button>
     </div>
-    <div id="tree-notice" class="topic-notice" role="status" hidden><span id="tree-notice-text"></span><button id="tree-force-new" class="topic-link" type="button">Нет, это другая тема</button></div>
   </form>
   <p class="tree-legend"><span>📍 текущая тема</span><span>число — свои источники</span><span>нажмите тему, чтобы открыть её справа</span></p>
   <div id="tree-status" class="proposals-status" role="status"></div>

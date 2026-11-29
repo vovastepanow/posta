@@ -191,7 +191,7 @@ function renderCard(item, archiveInfo = null) {
     // Свой контент: подбора и оценки не было — жалобы на «ошибку подбора» и проценты не показываем
     $('complaint-button').hidden = Boolean(item.own);
     if (item.own) { $('item-rating').hidden = true; $('item-relevance').textContent = 'Свой контент'; }
-    renderTags($('item-tags'), item.tags_info, async t => { if (await ask('Тема подбора изменится.', { title: `Искать по теме «${t.title}»?`, ok: 'Искать' })) saveTopic(t.title, false, 'topic-notice').then(() => refreshTopicLabel()).catch(error => log(`Не удалось сменить тему: ${error.message}`)); });
+    renderTags($('item-tags'), item.tags_info, async t => { if (await ask('Тема подбора изменится.', { title: `Искать по теме «${t.title}»?`, ok: 'Искать' })) await submitTopic(t.title); });
     $('item-source').textContent = `Источник: ${item.source || 'неизвестно'}${item.found_by ? ` · ${item.found_by}` : ''} · ${item.board ? `Тред по теме: ${qualityText(item.source_quality)} · Доска по теме: ${qualityText(item.board_quality)}` : qualityText(item.source_quality)}`;
     const posted = formatPostedAt(item.posted_at);
     setMessage('item-date', posted && `Опубликовано: ${posted}`);
@@ -388,8 +388,11 @@ function modeSentence(f) {
     return `Ищем: ${what} · ${judge}`;
 }
 
+let topicInfoRequest = 0;
 async function renderTopicInfo() {
+    const request = ++topicInfoRequest;
     const info = await api('topic_info');
+    if (request !== topicInfoRequest) return;
     const box = $('topic-mode-box');
     box.hidden = false;
     $('topic-mode').textContent = modeSentence(info.format) + (info.overridden ? ' (изменено вами)' : '');
@@ -398,22 +401,14 @@ async function renderTopicInfo() {
     $('mode-judge').value = info.format.judge;
     topicFormat = info.format;
     syncMediaFilters();
-    const chips = $('topic-children');
-    const parts = [];
-    if (info.parent) parts.push(el('button', { className: 'topic-link', type: 'button', textContent: `← вся тема «${info.parent.title}»`, onclick: () => saveTopic(info.parent.title, false, 'topic-notice').then(() => refreshTopicLabel()) }));
-    if (info.children.length) {
-        parts.push(el('span', { className: 'topic-children-label', textContent: 'Уточнить:' }));
-        parts.push(...info.children.map(c => el('button', { className: 'tag-chip is-topic-chip', type: 'button', textContent: c.title,
-            onclick: () => saveTopic(c.title, false, 'topic-notice').then(() => refreshTopicLabel()) })));
-        if (info.children_total > info.children.length) parts.push(el('span', { className: 'topic-children-more', textContent: `ещё ${info.children_total - info.children.length}…` }));
-    }
-    chips.replaceChildren(...parts);
-    chips.hidden = !parts.length;
 }
 
+let topicLabelRequest = 0;
 export async function refreshTopicLabel() {
+    const request = ++topicLabelRequest;
     try {
         const data = await api('settings');
+        if (request !== topicLabelRequest) return;
         const topic = data.topic || '';
         $('topic-input').value = $('topic-input').dataset.saved = topic;
         $('topic2-input').value = $('topic2-input').dataset.saved = data.topic2 || '';
@@ -428,6 +423,7 @@ export async function refreshTopicLabel() {
         // Тема в заголовке: одна кнопка в стиле вкладки и выпадающий список всех тем
         try {
             const topics = (await api('topics')).topics || [];
+            if (request !== topicLabelRequest) return;
             renderTopicSwitch(topics, topic);
             $('topic-options').replaceChildren(...topics.map(t => el('option', { value: t.title, label: t.path })));
         } catch { /* подсказок не будет */ }
@@ -458,30 +454,23 @@ function renderTopicSwitch(topics, currentTopic) {
     }));
 }
 
-/** Сохраняет тему (общий код с вкладкой «Дерево»): показывает, во что превратился ввод, и даёт возразить. Возвращает ответ сервера. */
-export async function saveTopic(topic, forceNew, notice) {
-    const data = await api('save_topic', { body: { topic, force_new: forceNew } });
-    if (data.matched && data.typed && data.topic.toLowerCase() !== data.typed.toLowerCase()) {
-        $(`${notice}-text`).textContent = `«${data.typed}» — это тема «${data.topic}».`;
-        $(`${notice.replace('notice', 'force-new')}`).dataset.typed = data.typed;
-        show(notice);
-    }
+/** Сохраняет буквальный поисковый запрос, без выбора категории или синонима. */
+export async function saveTopic(topic) {
+    const data = await api('save_topic', { body: { topic } });
     log(`Тема поиска: «${data.topic}».`);
-    if (data.created && data.topic_info?.parent) log(`Новая тема «${data.topic}» — частная тема внутри «${data.topic_info.parent.title}».`);
-    if (data.discovery) log('У темы пока мало своих источников — сначала ищу новые (поиск в Telegram, VK, на Дваче). Ход поиска — в журнале.');
+    if (data.discovery) log('У запроса пока мало своих источников — ищу новые. Ход поиска — в журнале.');
     watchParser();
-    refreshTopicLabel();
     return data;
 }
 
-async function submitTopic(topic, forceNew = false) {
+async function submitTopic(topic) {
     const [buttonEl, input] = [$('topic-save'), $('topic-input')];
+    if (buttonEl.disabled) return;
     buttonEl.disabled = input.disabled = true;
-    hide('topic-notice');
     try {
-        const data = await saveTopic(topic, forceNew, 'topic-notice');
+        const data = await saveTopic(topic);
         input.value = input.dataset.saved = data.topic;
-        refreshTopicLabel();
+        await refreshTopicLabel();
         await loadCurrentItem();
     } catch (error) {
         setMessage('item-error', `Тема не сохранена: ${error.message}`);
@@ -925,7 +914,6 @@ export function initializeContentTab({ onAddItem }) {
         const topic = $('topic-input').value.trim();
         if (topic && topic !== currentTopic().topic && await ask(TOPIC_CONFIRM, { ok: 'Сменить тему' })) submitTopic(topic);
     });
-    $('topic-force-new').addEventListener('click', e => submitTopic(e.currentTarget.dataset.typed || $('topic-input').value.trim(), true));
     Object.entries(FILTERS).forEach(([key, id]) => $(id).addEventListener('change', key === 'auto_translate' ? onTranslateToggle : key === 'media_no_text' ? onMediaNoTextToggle : saveFilters));
     $('filter-adult').addEventListener('change', saveAdult);
     $('filter-personal-blogs').addEventListener('change', savePersonalBlogs);
