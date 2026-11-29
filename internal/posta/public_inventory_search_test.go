@@ -69,6 +69,23 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 	if got := find("run campaign"); len(got) != 1 || got[0] != "https://example.com/inventory/english" {
 		t.Fatalf("unexpected English candidates: %v", got)
 	}
+	// A complex literal request can miss every record. Its existing
+	// profile alternatives should still retrieve both languages without
+	// weakening the source or incomplete-content filters.
+	query := "Практические кейсы продвижения без рекламных предложений"
+	if got := find(query); len(got) != 0 {
+		t.Fatalf("fixture no longer demonstrates literal retrieval gap: %v", got)
+	}
+	profile := &TopicProfile{Queries: []string{"социальные сети", "run campaign"}}
+	found := map[string]bool{}
+	for _, term := range publicInventoryTerms(query, topicInventoryVariants(query, QueryPlan{}, profile)) {
+		for _, raw := range find(term) {
+			found[raw] = true
+		}
+	}
+	if len(found) != 2 || !found[matching] || !found["https://example.com/inventory/english"] {
+		t.Fatalf("profile fallback lost a candidate or bypassed filtering: %v", found)
+	}
 	// A content refresh must update the index without an AI classification.
 	a.storePublicPosts(ctx, PlatformRSS, source, []jx.M{{"url": matching, "text": "История Древнего Рима"}})
 	if got := find("социальные сети"); len(got) != 0 {
