@@ -135,19 +135,21 @@ func recordKnownKeys(records []jx.M) *knownKeys {
 		for _, key := range repeatKeys(r) {
 			k.keys["remember:"+key] = true
 		}
-		if img := ContentImageKey(r); img != "" && !repeatFileIsVideo(r) {
-			k.keys[img] = true
-		}
-		for _, g := range jx.Maps(r, "gallery") {
-			if s := jx.Str(g, "image"); s != "" && !repeatFileIsVideo(g) {
-				k.keys[s] = true
+		if articleRepeatKey(r) == "" {
+			if img := ContentImageKey(r); img != "" && !repeatFileIsVideo(r) {
+				k.keys[img] = true
+			}
+			for _, g := range jx.Maps(r, "gallery") {
+				if s := jx.Str(g, "image"); s != "" && !repeatFileIsVideo(g) {
+					k.keys[s] = true
+				}
+			}
+			if t := CandidateTextKey(r); t != "" {
+				k.keys[t] = true
 			}
 		}
 		if p := CandidatePostKey(r); p != "" {
 			k.keys[p] = true
-		}
-		if t := CandidateTextKey(r); t != "" {
-			k.keys[t] = true
 		}
 		if w := jx.Strs(r, "news_words"); len(w) > 0 {
 			at := jx.Int(r, "pooled_at")
@@ -189,19 +191,15 @@ func candidateIsKnown(item jx.M, k *knownKeys) bool {
 			return true
 		}
 	}
-	var imgs []string
-	for _, f := range append([]jx.M{item}, jx.Maps(item, "gallery")...) {
-		if !PostItemHasVideo(f) {
-			imgs = append(imgs, jx.Str(f, "image"))
+	if articleRepeatKey(item) == "" {
+		for _, f := range append([]jx.M{item}, jx.Maps(item, "gallery")...) {
+			if image := jx.Str(f, "image"); image != "" && !PostItemHasVideo(f) && k.keys[image] {
+				return true
+			}
 		}
-	}
-	for _, i := range imgs {
-		if i != "" && k.keys[i] {
+		if t := CandidateTextKey(item); t != "" && k.keys[t] {
 			return true
 		}
-	}
-	if t := CandidateTextKey(item); t != "" && k.keys[t] {
-		return true
 	}
 	if w := jx.Strs(item, "news_words"); len(w) > 0 {
 		for _, n := range k.news {

@@ -231,3 +231,28 @@ func TestRepeatMemoryPostgres(t *testing.T) {
 		t.Fatal("queued post forgotten")
 	}
 }
+
+func TestArticleRepeatIdentityIgnoresSharedDecoration(t *testing.T) {
+	cover := "https://example.org/shared-cover.jpg"
+	hash := strings.Repeat("a", 64)
+	first := jx.M{"article_source": true, "url": "https://example.org/a", "image": cover, "phash": hash, "repeat_file_hashes": []string{"same-cover"}}
+	second := jx.Copy(first)
+	second["url"] = "https://example.org/b"
+	photo := jx.M{"image": cover, "phash": hash, "repeat_file_hashes": []string{"same-cover"}}
+	known := recordKnownKeys([]jx.M{first})
+	if repeatMatches(second, known, map[string]string{hash: ""}) || candidateIsKnown(photo, known) {
+		t.Fatal("article cover suppressed a different article or photo")
+	}
+	if repeatMatches(first, recordKnownKeys([]jx.M{photo}), map[string]string{hash: ""}) {
+		t.Fatal("known photo suppressed an unrelated article")
+	}
+	duplicate := jx.Copy(first)
+	duplicate["url"] = "https://example.org/a?utm_source=feed"
+	duplicate["image"] = "https://example.org/new-cover.jpg"
+	if !candidateIsKnown(duplicate, known) || len(repeatKeys(first)) != 1 || len(repeatPhashes(first)) != 0 {
+		t.Fatal("same article must match by stable post identity")
+	}
+	if collectorPrescreenComplete(first) || !collectorPrescreenComplete(photo) {
+		t.Fatal("an article must not be rejected based on decorative media alone")
+	}
+}

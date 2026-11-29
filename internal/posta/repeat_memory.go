@@ -23,9 +23,20 @@ func repeatDigest(value string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// repeatKeys never uses a video's cover as its identity: different videos may
-// share a cover. Each gallery member has its own identity.
+// An article is identified by its permalink, not decorative media shared
+// by unrelated articles. Keep the existing fallback if identity is missing.
+func articleRepeatKey(item jx.M) string {
+	if len(jx.Map(item, "article")) > 0 || jx.Bool(item, "article_source") {
+		return CandidatePostKey(item)
+	}
+	return ""
+}
+
+// repeatKeys never uses a video's or article's cover as its identity.
 func repeatKeys(item jx.M) []string {
+	if key := articleRepeatKey(item); key != "" {
+		return []string{repeatDigest(key)}
+	}
 	keys := map[string]bool{}
 	add := func(s string) {
 		if s != "" {
@@ -65,6 +76,9 @@ func repeatKeys(item jx.M) []string {
 }
 
 func repeatPhashes(item jx.M) []string {
+	if articleRepeatKey(item) != "" {
+		return nil
+	}
 	var hashes []string
 	for _, f := range append([]jx.M{item}, jx.Maps(item, "gallery")...) {
 		if h := jx.Str(f, "phash"); !repeatFileIsVideo(f) && len(h) == 64 {
@@ -79,6 +93,9 @@ func repeatPhashes(item jx.M) []string {
 // Compute file hashes only on admission, outside the database transaction.
 // They survive local media deletion, without retaining a second copy of a file.
 func (a *App) prepareRepeatFiles(item jx.M) {
+	if articleRepeatKey(item) != "" {
+		return
+	}
 	for _, f := range append([]jx.M{item}, jx.Maps(item, "gallery")...) {
 		if len(jx.Strs(f, "repeat_file_hashes")) > 0 {
 			continue
