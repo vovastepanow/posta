@@ -53,7 +53,7 @@ func searchBackends() []SearchBackend {
 		{"YouTube", PlatformRSS, "search_youtube", func(p QueryPlan) []string { return append(append([]string{}, p.RU...), p.EN...) },
 			once(func(u *U, q string) []jx.M { return u.PostSearchYouTube(q, PostSearchLimit) }), false},
 		{"Новости", PlatformRSS, "search_news", ru(1), once(func(u *U, q string) []jx.M { return u.queryNewsRSS(q) }), false},
-		{"vc/dtf", PlatformRSS, "search_vc", ru(1), once(func(u *U, q string) []jx.M { return u.queryOsnovaSearch(q) }), false},
+		{"vc/dtf", PlatformRSS, "search_vc", ru(1), func(u *U, q string, _ int) ([]jx.M, bool, error) { return u.queryOsnovaSearch(q) }, false},
 		{"TikTok", PlatformTikTok, "search_tiktok", tags(1), once(func(u *U, q string) []jx.M { return u.PostSearchTikTok(q, PostSearchLimit) }), false},
 		{"Rutube", PlatformRutube, "search_rutube", ru(1), func(u *U, q string, page int) ([]jx.M, bool, error) { return u.SearchRutube(q, page) }, true},
 		{"9GAG", Platform9GAG, "search_9gag", en(1), func(u *U, q string, page int) ([]jx.M, bool, error) { return u.SearchNineGAG(q, page) }, false},
@@ -73,29 +73,46 @@ func searchBackendCacheKey(name, query string, page int, publicAutopilot bool) s
 }
 
 // searchBackendCall — один вызов площадки с кэшем на час; паника или ошибка — пусто, остальные площадки идут дальше.
-func (u *U) searchBackendCall(b SearchBackend, q string, page int) (posts []jx.M) {
+func (u *U) searchBackendCall(b SearchBackend, q string, page int) (posts []jx.M, status string) {
 	defer func() {
 		if r := recover(); r != nil {
 			u.Log("Поиск «%s»: %s — ошибка, пропускаю: %v", q, b.Name, r)
-			posts = nil
+			posts, status = nil, "unavailable"
 		}
 	}()
 	_, leased := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob)
 	key := searchBackendCacheKey(b.Name, q, page, leased)
 	var cached []jx.M
 	if u.CacheGet(u.Ctx, key, &cached) {
-		return cached
+		return cached, searchBackendResultStatus(b.Name, cached, nil)
 	}
 	posts, _, err := b.Search(u, q, page)
 	if err != nil {
 		u.Log("Поиск «%s»: %s — %s", q, b.Name, err)
-		return nil
+		return nil, "unavailable"
 	}
 	// пустой ответ не кэшируем: временный сбой площадки не должен держаться час
 	if len(posts) > 0 {
 		u.CacheSet(u.Ctx, key, posts, postSearchCacheTTL)
 	}
-	return posts
+	return posts, searchBackendResultStatus(b.Name, posts, nil)
+}
+
+// Some old adapters return a slice only and swallow transport failures.
+// An empty slice from such an adapter is not proof of a healthy empty response.
+func searchBackendResultStatus(name string, posts []jx.M, err error) string {
+	if err != nil {
+		return "unavailable"
+	}
+	if len(posts) > 0 {
+		return "ok"
+	}
+	switch name {
+	case "vc/dtf", "Lemmy", "Mastodon":
+		return "empty"
+	default:
+		return "unknown"
+	}
 }
 
 // SearchEngineRun — опрос включённых площадок по формулировкам плана. off — сдвиг по кругу (страница и формулировка).
@@ -107,6 +124,13 @@ func (u *U) SearchEngineRun(plan QueryPlan, off int, budget time.Duration) (map[
 // searchEngineRun can restrict a topic pass to the platforms absent from the
 // built-in Telegram/VK/YouTube search.
 func (u *U) searchEngineRun(plan QueryPlan, off int, budget time.Duration, only map[string]bool) (map[string][]jx.M, map[string]int) {
+	got, counts, _ := u.searchEngineRunObserved(plan, off, budget, only)
+	return got, counts
+}
+
+// Statuses are accumulated only by the receiving goroutine. Late workers
+// cannot mutate the discovery checkpoint after the search budget expires.
+func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duration, only map[string]bool) (map[string][]jx.M, map[string]int, map[string]string) {
 	groups := map[string][]SearchBackend{}
 	var order []string
 	for _, b := range searchBackends() {
@@ -125,8 +149,8 @@ func (u *U) searchEngineRun(plan QueryPlan, off int, budget time.Duration, only 
 		groups[group] = append(groups[group], b)
 	}
 	type result struct {
-		plat, name string
-		posts      []jx.M
+		plat, name, status string
+		posts              []jx.M
 	}
 	deadline := time.Now().Add(budget)
 	results := make(chan result, 256)
@@ -145,7 +169,8 @@ func (u *U) searchEngineRun(plan QueryPlan, off int, budget time.Duration, only 
 					if time.Now().After(deadline) || !u.Alive() {
 						return
 					}
-					results <- result{b.Platform, b.Name, u.searchBackendCall(b, q, page)}
+					posts, status := u.searchBackendCall(b, q, page)
+					results <- result{b.Platform, b.Name, status, posts}
 				}
 			}
 		}(groups[plat])
@@ -157,12 +182,17 @@ func (u *U) searchEngineRun(plan QueryPlan, off int, budget time.Duration, only 
 	}()
 	got := map[string][]jx.M{}
 	counts := map[string]int{}
+	statuses := map[string]string{}
+	accept := func(r result) {
+		got[r.plat] = append(got[r.plat], r.posts...)
+		counts[r.name] += len(r.posts)
+		recordAutopilotBackendStatus(statuses, r.name, r.status)
+	}
 	timedOut := false
 	for waiting := true; waiting; {
 		select {
 		case r := <-results:
-			got[r.plat] = append(got[r.plat], r.posts...)
-			counts[r.name] += len(r.posts)
+			accept(r)
 		case <-done:
 			waiting = false
 		case <-time.After(time.Until(deadline)):
@@ -172,14 +202,13 @@ func (u *U) searchEngineRun(plan QueryPlan, off int, budget time.Duration, only 
 	// уже лежащее в канале после выхода из цикла — тоже в выдачу (поздних ответов не ждём)
 	for len(results) > 0 {
 		r := <-results
-		got[r.plat] = append(got[r.plat], r.posts...)
-		counts[r.name] += len(r.posts)
+		accept(r)
 	}
 	if timedOut {
 		u.Log("Поиск: истёк общий бюджет; поздние ответы площадок пропущены.")
 	}
 	u.Log("%s", searchCountsLine(plan, counts))
-	return got, counts
+	return got, counts, statuses
 }
 
 // searchCountsLine — строка по площадкам для журнала прохода.

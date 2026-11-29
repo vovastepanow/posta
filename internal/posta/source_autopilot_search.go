@@ -163,7 +163,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 		if job.Scope == autopilotAutoScope && ctx.Err() == nil && autopilotBudgetError(ctx) == nil {
 			directAttempted = true
 			postCtx := withAutopilotSearchFetchCap(searchCtx, 30)
-			postCandidates, nominations, postErr := a.autopilotFindSourcesFromPosts(postCtx, job, query, autopilotDirectMaxPerRun*autopilotPostHintLimit)
+			postCandidates, nominations, postErr := a.autopilotFindSourcesFromPosts(postCtx, job, query, autopilotDirectMaxPerRun*autopilotPostHintLimit, statuses)
 			if !directOnly {
 				postNominations = nominations
 			}
@@ -316,10 +316,7 @@ func autopilotDiscoveryOutcome(backends, sourceCount, directCount int, observed,
 	if sourceCount+directCount > 0 {
 		return "results"
 	}
-	if backends == 0 {
-		if directAttempted {
-			return "empty"
-		}
+	if backends == 0 && !directAttempted {
 		return "disabled"
 	}
 	if !observed {
@@ -615,7 +612,7 @@ func autopilotPostSearchNominations(by map[string][]jx.M, query string, at int64
 	return autopilotCandidatesFromPosts(filtered, at, limit)
 }
 
-func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJob, query string, limit int) ([]DiscoveryCandidate, []DiscoveryCandidate, error) {
+func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJob, query string, limit int, statuses map[string]string) ([]DiscoveryCandidate, []DiscoveryCandidate, error) {
 	if job == nil || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || strings.TrimSpace(query) == "" || limit <= 0 || ctx.Err() != nil || autopilotBudgetError(ctx) != nil {
 		return nil, nil, autopilotBudgetError(ctx)
 	}
@@ -628,10 +625,21 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	// budget. The worker uses no user's private VK/Telegram session.
 	var bluesky []jx.M
 	if a.TBool("search_bluesky") {
-		bluesky, _ = u.autopilotSearchBlueskyPosts(query)
+		var err error
+		bluesky, err = u.autopilotSearchBlueskyPosts(query)
+		status := "unknown"
+		if err != nil {
+			status = "unavailable"
+		} else if len(bluesky) > 0 {
+			status = "ok"
+		}
+		recordAutopilotBackendStatus(statuses, "posts:bluesky", status)
 	}
 	only := map[string]bool{"vc/dtf": true, "Lemmy": true, "Mastodon": true}
-	posts, _ := u.searchEngineRun(plan, 0, 25*time.Second, only)
+	posts, _, observed := u.searchEngineRunObserved(plan, 0, 25*time.Second, only)
+	for backend, status := range observed {
+		recordAutopilotBackendStatus(statuses, "posts:"+backend, status)
+	}
 	if len(bluesky) > 0 {
 		posts["bluesky"] = bluesky
 	}

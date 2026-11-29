@@ -238,6 +238,9 @@ func LemmyParse(data []byte) ([]jx.M, error) {
 	if err := json.Unmarshal(data, &resp); err != nil {
 		return nil, err
 	}
+	if resp.Posts == nil {
+		return nil, fmt.Errorf("Lemmy: missing posts array")
+	}
 	var out []jx.M
 	for _, p := range resp.Posts {
 		v := p.Post

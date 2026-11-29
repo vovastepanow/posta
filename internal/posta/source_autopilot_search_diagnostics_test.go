@@ -19,7 +19,9 @@ func TestAutopilotDiscoveryOutcome(t *testing.T) {
 		{"healthy empty search", 3, 0, 0, true, true, false, "empty"},
 		{"normal source results", 3, 2, 0, true, true, false, "results"},
 		{"public post results", 0, 0, 2, false, false, true, "results"},
-		{"only direct search empty", 0, 0, 0, false, false, true, "empty"},
+		{"only direct search unobserved", 0, 0, 0, false, false, true, "unknown"},
+		{"only direct search unavailable", 0, 0, 0, true, false, true, "unavailable"},
+		{"only direct search healthy empty", 0, 0, 0, true, true, true, "empty"},
 		{"partial platform failure", 3, 1, 0, true, false, false, "results"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,5 +51,20 @@ func TestAutopilotRecordDiscoveryMetricsPreservesCheckpoint(t *testing.T) {
 	}
 	if jx.Str(got, "last_search_outcome") != "results" {
 		t.Fatalf("missing search outcome: %v", got)
+	}
+}
+
+func TestSearchBackendResultStatus(t *testing.T) {
+	if searchBackendResultStatus("Telegram", nil, nil) != "unknown" {
+		t.Fatal("opaque adapter empty result must remain unknown")
+	}
+	if searchBackendResultStatus("Lemmy", nil, nil) != "empty" {
+		t.Fatal("valid empty structured response was not recorded")
+	}
+	if searchBackendResultStatus("vc/dtf", nil, nil) != "empty" {
+		t.Fatal("valid empty structured response was not recorded")
+	}
+	if _, err := LemmyParse([]byte(`{"error":"unavailable"}`)); err == nil {
+		t.Fatal("missing posts array is not a valid empty result")
 	}
 }

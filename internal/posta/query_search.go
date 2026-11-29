@@ -333,8 +333,9 @@ func googleNewsPublishers(doc *xnode) map[string]string {
 }
 
 // queryOsnovaSearch — статьи vc.ru и dtf.ru по запросу: в ответе поиска уже есть текст статьи.
-func (u *U) queryOsnovaSearch(q string) []jx.M {
+func (u *U) queryOsnovaSearch(q string) ([]jx.M, bool, error) {
 	var out []jx.M
+	available := false
 	for _, host := range []string{"vc.ru", "dtf.ru"} {
 		endpoint := "https://api." + host + "/v2.10/search/posts?q=" + url.QueryEscape(q)
 		var body []byte
@@ -343,7 +344,7 @@ func (u *U) queryOsnovaSearch(q string) []jx.M {
 			// as all other source adapters, not the legacy App HTTP path.
 			r := u.RSSGet(endpoint, rssMaxBytes, 15*time.Second, HTTPUA)
 			final, err := url.Parse(r.URL)
-			if !r.OK || err != nil || final.Scheme != "https" || final.Host != "api."+host ||
+			if !r.OK || r.Status == 206 || err != nil || final.Scheme != "https" || final.Host != "api."+host ||
 				final.User != nil || final.Path != "/v2.10/search/posts" || final.Query().Get("q") != q {
 				continue
 			}
@@ -356,13 +357,27 @@ func (u *U) queryOsnovaSearch(q string) []jx.M {
 				continue
 			}
 		}
-		for _, it := range jx.Maps(jx.Map(jx.Unmarshal(body), "result"), "items") {
-			if p := osnovaSearchPost(jx.Map(it, "data"), host, q); p != nil {
+		var response struct {
+			Result struct {
+				Items []struct {
+					Data jx.M `json:"data"`
+				} `json:"items"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(body, &response) != nil || response.Result.Items == nil {
+			continue
+		}
+		available = true
+		for _, it := range response.Result.Items {
+			if p := osnovaSearchPost(it.Data, host, q); p != nil {
 				out = append(out, p)
 			}
 		}
 	}
-	return out
+	if !available {
+		return nil, false, fmt.Errorf("vc/dtf: no valid search response")
+	}
+	return out, false, nil
 }
 
 // osnovaSearchPost — запись из результата поиска Osnova; nil — нет ссылки или статьи.
