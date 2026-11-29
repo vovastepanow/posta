@@ -15,7 +15,54 @@ import (
 	"posta/internal/jx"
 )
 
-var redditSourcePath = regexp.MustCompile(`^/r/([A-Za-z0-9_]{3,21})(?:/|/\.rss)?$`)
+var redditSourcePath = regexp.MustCompile(`^/r/([A-Za-z0-9_]{3,21})(?:/|/\.rss)?package posta
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"posta/internal/jx"
+)
+
+)
+var redditPostPath = regexp.MustCompile(`^/r/([A-Za-z0-9_]{3,21})/comments/[A-Za-z0-9]+(?:/[^/]+)?/?package posta
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"html"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"posta/internal/jx"
+)
+
+)
+
+// A post permalink must identify the same subreddit, not just Reddit.
+// Comment deep links, search pages and credentials are not post identities.
+func redditPostMatchesCommunity(community, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host != "www.reddit.com" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	m := redditPostPath.FindStringSubmatch(u.Path)
+	return m != nil && strings.EqualFold(m[1], community)
+}
 
 func redditSourceName(raw string) string {
 	u, err := url.Parse(raw)
@@ -139,7 +186,9 @@ func redditListingPosts(data []byte, community string, count int, withText bool)
 	var out []jx.M
 	for _, row := range response.Data.Children {
 		p := row.Data
-		if p.Removed != "" || !strings.EqualFold(p.Subreddit, community) || !strings.HasPrefix(p.Permalink, "/r/") || p.Title == "" {
+		link := "https://www.reddit.com" + p.Permalink
+		if p.Removed != "" || !strings.EqualFold(p.Subreddit, community) ||
+			!redditPostMatchesCommunity(community, link) || p.Title == "" {
 			continue
 		}
 		var images []string
@@ -171,7 +220,6 @@ func redditListingPosts(data []byte, community string, count int, withText bool)
 		if !incomplete && len(images) == 0 && video == "" && (!withText || runeLen(text) < 120) {
 			continue
 		}
-		link := "https://www.reddit.com" + p.Permalink
 		post := searchPost("Reddit", "reddit:"+strings.ToLower(community), "https://www.reddit.com/r/"+community+"/.rss", p.Title, text, "", "", link, int64(p.Created))
 		post["source_sensitive"] = p.Over18
 		if len(images) > 0 {

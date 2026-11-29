@@ -56,6 +56,27 @@ func TestAutopilotRedditPostSafetyAndRedirect(t *testing.T) {
 	if err != nil || len(posts) != 1 {
 		t.Fatalf("posts=%v err=%v", posts, err)
 	}
+	if !autopilotPostMatchesSource("rss:"+feed, posts[0]) ||
+		len(autopilotSafePostHints("rss:"+feed, posts, time.Now().Unix())) != 1 {
+		t.Fatalf("public post not assessable: %v", posts)
+	}
+	for _, raw := range []string{
+		"https://www.reddit.com/r/dogs/comments/one/post/",
+		"https://www.reddit.com/r/cats/comments/one/post/comment/",
+		"https://www.reddit.com/r/cats/search/",
+		"https://www.reddit.com.evil.example/r/cats/comments/one/post/",
+	} {
+		post := jx.Copy(posts[0])
+		post["url"] = raw
+		if autopilotPostMatchesSource("rss:"+feed, post) {
+			t.Fatalf("foreign or non-post permalink accepted: %s", raw)
+		}
+	}
+	private := jx.Copy(posts[0])
+	delete(private, "public_reddit_listing")
+	if autopilotPostMatchesSource("rss:"+feed, private) {
+		t.Fatal("ordinary authenticated read claimed public provenance")
+	}
 	if _, err = autopilotRedditListing(data, feed, "https://example.org/r/cats/new.json"); err == nil {
 		t.Fatal("unexpected redirect accepted")
 	}

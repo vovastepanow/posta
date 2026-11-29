@@ -86,6 +86,9 @@ func autopilotPostMatchesSource(source string, post jx.M) bool {
 		if err != nil || feed.Hostname() == "" {
 			return false
 		}
+		if autopilotPublicRedditFeed(id) {
+			return jx.Bool(post, "public_reddit_listing") && redditPostMatchesCommunity(redditSourceName(id), link.String())
+		}
 		if site, publisherID := osnovaTimelineSource(id); site != "" {
 			return autopilotOsnovaPostMatchesSource(site, publisherID, link, post)
 		}

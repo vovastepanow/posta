@@ -71,7 +71,16 @@ func autopilotRedditListing(data []byte, feed, finalURL string) ([]jx.M, error) 
 	if err != nil {
 		return nil, err
 	}
-	return redditListingPosts(clean, redditSourceName(feed), 10, true)
+	posts, err := redditListingPosts(clean, redditSourceName(feed), 10, true)
+	if err != nil {
+		return nil, err
+	}
+	// The anonymous listing is the provenance boundary. Personal OAuth
+	// reads use the same decoder but must not claim public-review identity.
+	for _, post := range posts {
+		post["public_reddit_listing"] = true
+	}
+	return posts, nil
 }
 
 func (u *U) autopilotFindReddit(query string) []DiscoveryCandidate {

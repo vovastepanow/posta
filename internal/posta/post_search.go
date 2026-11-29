@@ -675,6 +675,10 @@ func PostSearchAuthor(p jx.M) *DiscoveryCandidate {
 	if author := jx.Str(p, "source_author_url"); author != "" {
 		u = author
 	}
+	if jx.Bool(p, "public_reddit_listing") && autopilotPublicRedditFeed(u) &&
+		redditPostMatchesCommunity(redditSourceName(u), jx.Str(p, "url")) {
+		return &DiscoveryCandidate{Platform: PlatformRSS, ID: u}
+	}
 	if did := autopilotBlueskyProfileDID(u); did != "" {
 		return &DiscoveryCandidate{Platform: PlatformRSS, ID: "https://bsky.app/profile/" + did + "/rss"}
 	}
