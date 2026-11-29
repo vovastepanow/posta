@@ -32,11 +32,11 @@ func autopilotBlueskyProfileDID(raw string) string {
 	return parts[1]
 }
 
-// Match a single original record blob to its full-size public CDN view.
+// Match every original record blob to its ordered full-size public CDN view.
 // Never use a thumbnail, quote, external card, or mismatched author/blob.
 var autopilotBlueskyImageCID = regexp.MustCompile(`^b[a-z2-7]{20,100}$`)
 
-func autopilotBlueskySingleImage(record, view json.RawMessage, did string) string {
+func autopilotBlueskyImages(record, view json.RawMessage, did string) []string {
 	var r struct {
 		Type string `json:"$type"`
 		Images []struct {
@@ -53,16 +53,22 @@ func autopilotBlueskySingleImage(record, view json.RawMessage, did string) strin
 	}
 	if json.Unmarshal(record,&r)!=nil || json.Unmarshal(view,&v)!=nil ||
 		r.Type!="app.bsky.embed.images" || v.Type!="app.bsky.embed.images#view" ||
-		len(r.Images)!=1 || len(v.Images)!=1 {return ""}
-	blob:=r.Images[0].Image
-	if blob.Type!="blob" || !autopilotBlueskyImageCID.MatchString(blob.Ref.Link) ||
-		(blob.Mime!="image/jpeg" && blob.Mime!="image/png") {return ""}
-	raw:=v.Images[0].Fullsize
-	p,err:=url.Parse(raw)
-	if err!=nil || p.Scheme!="https" || p.Host!="cdn.bsky.app" || p.User!=nil || p.RawQuery!="" || p.Fragment!="" {return ""}
-	prefix:="/img/feed_fullsize/plain/"+did+"/"+blob.Ref.Link
-	if p.Path!=prefix+"@jpeg" && p.Path!=prefix+"@png" {return ""}
-	return raw
+		len(r.Images)==0 || len(r.Images)>4 || len(v.Images)!=len(r.Images) {return nil}
+	var images []string
+	seen:=map[string]bool{}
+	for i, entry:=range r.Images {
+		blob:=entry.Image
+		if blob.Type!="blob" || !autopilotBlueskyImageCID.MatchString(blob.Ref.Link) ||
+			(blob.Mime!="image/jpeg" && blob.Mime!="image/png") || seen[blob.Ref.Link] {return nil}
+		raw:=v.Images[i].Fullsize
+		p,err:=url.Parse(raw)
+		if err!=nil || p.Scheme!="https" || p.Host!="cdn.bsky.app" || p.User!=nil || p.RawQuery!="" || p.Fragment!="" {return nil}
+		prefix:="/img/feed_fullsize/plain/"+did+"/"+blob.Ref.Link
+		if p.Path!=prefix+"@jpeg" && p.Path!=prefix+"@png" {return nil}
+		seen[blob.Ref.Link]=true
+		images=append(images,raw)
+	}
+	return images
 }
 
 func autopilotBlueskyTextPosts(data []byte, at int64) ([]jx.M, error) {
@@ -108,10 +114,12 @@ func autopilotBlueskyDirectPosts(data []byte, at int64, allowImage bool) ([]jx.M
 			continue
 		}
 		image := ""
+		var images []string
 		if hasValue(row.Record.Embed) || hasValue(row.Embed) {
 			if !allowImage {continue}
-			image=autopilotBlueskySingleImage(row.Record.Embed,row.Embed,did)
-			if image=="" {continue}
+			images=autopilotBlueskyImages(row.Record.Embed,row.Embed,did)
+			if len(images)==0 {continue}
+			image=images[0]
 		}
 		key := strings.TrimPrefix(row.URI, prefix)
 		stamp, err := time.Parse(time.RFC3339Nano, row.Record.CreatedAt)
@@ -123,7 +131,10 @@ func autopilotBlueskyDirectPosts(data []byte, at int64, allowImage bool) ([]jx.M
 		source := "rss:" + profile + "/rss"
 		post := searchPost(PlatformRSS, source, profile, "", strings.TrimSpace(row.Record.Text), image, "", profile+"/post/"+key, stamp.Unix())
 		post["source"] = row.Author.DisplayName
-		if image!="" {
+		if len(images)>1 {
+			post["images"]=images
+			if !autopilotDirectComplexInput(source,post,at) {continue}
+		} else if image!="" {
 			if !autopilotDirectImageInput(source,post,at) {continue}
 		} else if len(autopilotSafePostHints(source, []jx.M{post}, at)) != 1 {
 			continue

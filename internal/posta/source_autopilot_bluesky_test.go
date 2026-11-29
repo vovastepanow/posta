@@ -171,3 +171,25 @@ func TestAutopilotBlueskySingleImageMatchesOriginalBlob(t *testing.T) {
 	if err!=nil || len(got)!=1 || ContentImageKey(got[0])!=full || !strings.HasSuffix(jx.Str(got[0],"url"),"/good") {t.Fatalf("posts=%v err=%v",got,err)}
 	if text,err:=autopilotBlueskyTextPosts(body,at.Unix());err!=nil || len(text)!=0 {t.Fatalf("text-only parser accepted images: %v %v",text,err)}
 }
+
+func TestAutopilotBlueskyAlbumRequiresAllOriginalBlobsInOrder(t *testing.T) {
+ at:=time.Now()
+ did:="did:plc:abcdefghijklmnopqrstuvwx"
+ cid1,cid2:="b"+strings.Repeat("a",58),"b"+strings.Repeat("c",58)
+ full1,full2:="https://cdn.bsky.app/img/feed_fullsize/plain/"+did+"/"+cid1+"@jpeg","https://cdn.bsky.app/img/feed_fullsize/plain/"+did+"/"+cid2+"@png"
+ row:=func(key, first, second string)jx.M {
+  return jx.M{"uri":"at://"+did+"/app.bsky.feed.post/"+key,"author":jx.M{"did":did},"record":jx.M{
+   "$type":"app.bsky.feed.post","text":"Two related images","createdAt":at.Format(time.RFC3339Nano),
+   "embed":jx.M{"$type":"app.bsky.embed.images","images":[]jx.M{
+    {"image":jx.M{"$type":"blob","ref":jx.M{"$link":cid1},"mimeType":"image/jpeg"}},
+    {"image":jx.M{"$type":"blob","ref":jx.M{"$link":cid2},"mimeType":"image/png"}},
+   }},
+  },"embed":jx.M{"$type":"app.bsky.embed.images#view","images":[]jx.M{{"fullsize":first},{"fullsize":second}}}}
+ }
+ body,err:=json.Marshal(jx.M{"posts":[]jx.M{row("good",full1,full2),row("swapped",full2,full1),row("partial",full1,""),row("duplicate",full1,full1)}})
+ if err!=nil {t.Fatal(err)}
+ posts,err:=autopilotBlueskyDirectPosts(body,at.Unix(),true)
+ if err!=nil || len(posts)!=1 {t.Fatalf("posts=%v err=%v",posts,err)}
+ members,ok:=autopilotDirectComplexMembers("rss:https://bsky.app/profile/"+did+"/rss",posts[0],at.Unix())
+ if !ok || len(members)!=2 || jx.Str(members[0],"image")!=full1 || jx.Str(members[1],"image")!=full2 {t.Fatalf("album=%v",members)}
+}
