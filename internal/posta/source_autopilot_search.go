@@ -697,6 +697,14 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	// Images have their own bounded, fair window and do not crowd out text.
 	imageAuthors, imageBySource := autopilotAssessablePostCandidatesWith(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"), autopilotSafeDirectImageHints)
 	images := autopilotInterleaveDirectPosts(imageAuthors, func(source string) []jx.M { return imageBySource[source] }, limit*autopilotPostHintLimit)
+	if len(images) > 1 {
+		turn := jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn")
+		offset := int(turn % int64(len(images)))
+		if offset < 0 {
+			offset += len(images)
+		}
+		images = append(append([]autopilotDirectCandidate(nil), images[offset:]...), images[:offset]...)
+	}
 	return autopilotInterleaveSearchResults([][]DiscoveryCandidate{candidates, imageAuthors}), nominations, images, nil
 }
 

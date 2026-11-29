@@ -157,7 +157,7 @@ func (u *U) autopilotBlueskyFeedJSON(raw string) ([]byte, error) {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return nil, errAutopilotBlueskyFeedRestricted
 	}
-	if !r.OK {
+	if !r.OK || r.Status == http.StatusPartialContent {
 		return nil, fmt.Errorf("Bluesky author feed HTTP %d", r.Status)
 	}
 	return r.Bytes, nil
@@ -186,7 +186,7 @@ func (u *U) autopilotBlueskySearchData(query string) ([]byte, error) {
 		autopilotBlueskyPostSearchPause.Unlock()
 		return nil, errAutopilotBlueskySearchRestricted
 	}
-	if !r.OK {
+	if !r.OK || r.Status == http.StatusPartialContent {
 		return nil, fmt.Errorf("Bluesky post search HTTP %d", r.Status)
 	}
 	return r.Bytes, nil

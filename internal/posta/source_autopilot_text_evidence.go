@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"posta/internal/imgx"
 	"posta/internal/jx"
 )
 
