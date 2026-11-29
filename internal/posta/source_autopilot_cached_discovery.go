@@ -2,6 +2,7 @@ package posta
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"posta/internal/jx"
@@ -109,4 +110,52 @@ func autopilotCachedListingCandidates(platform, id, source string, res FetchResu
 		out = append(out, post)
 	}
 	return out
+}
+
+// Backpressure protects the review queue, not the content pool. A cycle
+// dedicated to draining that queue may independently assess the listings
+// it has already read, using the same limits and proof checks as search.
+// No extra external search, source nomination, or collection pass.
+func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJob) error {
+	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || a.LLM == nil {
+		return nil
+	}
+	if err := autopilotBudgetError(ctx); err != nil {
+		return err
+	}
+	posts, err := a.autopilotCachedDiscoveryPosts(ctx, job)
+	if err != nil {
+		return err
+	}
+	if len(posts) == 0 {
+		return nil
+	}
+	checkpoint := jx.Unmarshal(job.Checkpoint)
+	if checkpoint == nil {
+		checkpoint = jx.M{}
+	}
+	turn := jx.Int(checkpoint, "cached_backlog_turn")
+	checkpoint["cached_backlog_turn"] = turn + 1
+	checkpoint["last_cached_backlog_at"] = time.Now().Unix()
+	count := 0
+	for _, items := range posts {
+		count += len(items)
+	}
+	checkpoint["last_cached_backlog_posts"] = count
+	job.Checkpoint = jx.Marshal(checkpoint)
+	if err := saveAutopilotCheckpoint(ctx, a.DB, job); err != nil {
+		return err
+	}
+	candidates, _, media, err := a.autopilotPrepareDirectCandidates(ctx, job, posts, job.Topic, autopilotDirectMaxPerRun*autopilotPostHintLimit, turn)
+	if err != nil {
+		return err
+	}
+	resultErr := a.autopilotAssessDirectPosts(ctx, job, candidates)
+	if ctx.Err() == nil && autopilotBudgetError(ctx) == nil && !errors.Is(resultErr, errAutopilotLeaseLost) {
+		resultErr = errors.Join(resultErr, a.autopilotAssessDirectImages(ctx, job, media))
+	}
+	if ctx.Err() == nil && autopilotBudgetError(ctx) == nil && !errors.Is(resultErr, errAutopilotLeaseLost) {
+		resultErr = errors.Join(resultErr, a.autopilotAssessDirectComplex(ctx, job, media))
+	}
+	return resultErr
 }

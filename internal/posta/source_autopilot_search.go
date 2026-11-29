@@ -110,10 +110,26 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 			if err := a.autopilotMarkPhase(ctx, job, "review"); err != nil {
 				return err
 			}
-			if err := a.autopilotReviewShadowCandidates(ctx, job, 30); err != nil {
-				return err
+			// A backlog-only pass still has the fresh listings from the
+			// first review batch. Use them before their cache expires;
+			// this never launches new directory or native post searches.
+			cacheErr := a.autopilotAssessCachedBacklog(ctx, job)
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-			return a.autopilotFinishBacklog(ctx, job)
+			if errors.Is(cacheErr, errAutopilotLeaseLost) {
+				return cacheErr
+			}
+			if err := a.deliverAutopilotDirectTopicContent(ctx, job); err != nil {
+				return errors.Join(cacheErr, err)
+			}
+			if budgetErr := autopilotBudgetError(ctx); budgetErr != nil {
+				return errors.Join(cacheErr, budgetErr)
+			}
+			if err := a.autopilotReviewShadowCandidates(ctx, job, 30); err != nil {
+				return errors.Join(cacheErr, err)
+			}
+			return errors.Join(cacheErr, a.autopilotFinishBacklog(ctx, job))
 		}
 	}
 	// An unavailable assessment is inconclusive for that source, not proof that
@@ -718,8 +734,13 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	if ctx.Err() != nil {
 		return nil, nil, nil, ctx.Err()
 	}
+	return a.autopilotPrepareDirectCandidates(ctx, job, posts, query, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"))
+}
+
+// Shared staging logic for network discovery and cache-only backlog recovery.
+func (a *App) autopilotPrepareDirectCandidates(ctx context.Context, job *autopilotJob, posts map[string][]jx.M, query string, limit int, turn int64) ([]DiscoveryCandidate, []DiscoveryCandidate, []autopilotDirectCandidate, error) {
 	at := time.Now().Unix()
-	candidates, bySource := autopilotAssessablePostCandidates(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"))
+	candidates, bySource := autopilotAssessablePostCandidates(posts, at, limit, turn)
 	nominations := autopilotPostSearchNominations(posts, query, at, min(8, limit), bySource)
 	// Stage only actually assessable posts tied to the selected authors.
 	// The model still evaluates at most autopilotDirectMaxPerRun posts.
@@ -733,21 +754,19 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		}
 	}
 	// Images have their own bounded, fair window and do not crowd out text.
-	imageAuthors, imageBySource := autopilotAssessablePostCandidatesWith(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"), autopilotSafeDirectImageHints)
+	imageAuthors, imageBySource := autopilotAssessablePostCandidatesWith(posts, at, limit, turn, autopilotSafeDirectImageHints)
 	images := autopilotInterleaveDirectPosts(imageAuthors, func(source string) []jx.M { return imageBySource[source] }, limit*autopilotPostHintLimit)
 	if len(images) > 1 {
-		turn := jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn")
 		offset := int(turn % int64(len(images)))
 		if offset < 0 {
 			offset += len(images)
 		}
 		images = append(append([]autopilotDirectCandidate(nil), images[offset:]...), images[:offset]...)
 	}
-	complexAuthors, complexBySource := autopilotAssessablePostCandidatesWith(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"), autopilotSafeDirectComplexHints)
+	complexAuthors, complexBySource := autopilotAssessablePostCandidatesWith(posts, at, limit, turn, autopilotSafeDirectComplexHints)
 	complex := autopilotInterleaveDirectPosts(complexAuthors, func(source string) []jx.M { return complexBySource[source] }, limit*autopilotPostHintLimit)
 	if len(complex) > 1 {
-		turn := max(int64(0), jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"))
-		offset := int(turn % int64(len(complex)))
+		offset := int(max(int64(0), turn) % int64(len(complex)))
 		complex = append(append([]autopilotDirectCandidate(nil), complex[offset:]...), complex[:offset]...)
 	}
 	return autopilotInterleaveSearchResults([][]DiscoveryCandidate{candidates, imageAuthors, complexAuthors}), nominations, append(images, complex...), nil
