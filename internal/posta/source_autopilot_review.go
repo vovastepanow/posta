@@ -559,7 +559,8 @@ func (a *App) autopilotReviewShadowCandidatesWith(ctx context.Context, job *auto
 					}
 					if (pilotAllowed || policy.YieldEnabled) && jx.Bool(jx.Map(evidence, "preliminary_post_probe"), "has_eligible") {
 						// Preserve the old outcome, but allow normal bounded
-						// probation. The probe itself never delivers posts.
+						// probation. A complete independently accepted text can
+						// enter the direct results without changing this decision.
 						evidence["strict_preliminary_outcome"] = decisionReason
 						pilot, policy.YieldEnabled = pilotAllowed, true
 					} else {

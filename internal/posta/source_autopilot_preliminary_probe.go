@@ -38,20 +38,36 @@ func (a *App) autopilotProbePreliminaryRejection(ctx context.Context, job *autop
 	if already || (!scheduled && (reserved >= autopilotPreliminaryProbeLimit || unreserved >= 10 || pending > 0)) {
 		return nil, false, nil
 	}
-	out, err := a.autopilotProbeTextSample(ctx, job, source, posts)
+	u := a.User(ctx, "", nil)
+	out, err := a.autopilotProbeTextSampleWith(ctx, job, source, posts, func(texts []string) ([]Analysis, error) {
+		return u.AnalyzeTextBatch(texts, job.Topic, EmptyHistory())
+	}, func(post, analysis jx.M) (bool, error) {
+		return a.saveAutopilotDirectResult(ctx, job, source, post, analysis)
+	})
 	return out, err == nil, err
 }
 
-// Assess public text without changing source state or delivery. Reused by
-// the historical rejection probe and the independent publisher control panel.
+// The independent publisher control panel remains read-only. A real review
+// of a registered source can preserve positive, complete original text
+// verdicts without spending a second model call or approving the source.
 func (a *App) autopilotProbeTextSample(ctx context.Context, job *autopilotJob, source string, posts []jx.M) (jx.M, error) {
 	u := a.User(ctx, "", nil)
+	return a.autopilotProbeTextSampleWith(ctx, job, source, posts, func(texts []string) ([]Analysis, error) {
+		return u.AnalyzeTextBatch(texts, job.Topic, EmptyHistory())
+	}, nil)
+}
+
+func (a *App) autopilotProbeTextSampleWith(ctx context.Context, job *autopilotJob, source string, posts []jx.M, analyze func([]string) ([]Analysis, error), save func(jx.M, jx.M) (bool, error)) (jx.M, error) {
+	u := a.User(ctx, "", nil)
 	var inputs []jx.M
+	var directInputs []bool
 	var texts []string
 	mediaExcluded, localExcluded := 0, 0
 	for _, post := range posts {
+		originalText := true
 		if alternative := autopilotTextArticleAlternative(source, post, u.TopicsAcceptText([]string{job.Topic})); alternative != nil {
 			post = alternative
+			originalText = false
 		}
 		if !postMediaInventoryComplete(post) || PostItemHasMedia(post) {
 			mediaExcluded++
@@ -67,6 +83,7 @@ func (a *App) autopilotProbeTextSample(ctx context.Context, job *autopilotJob, s
 		if len(inputs) < 6 {
 			inputs = append(inputs, post)
 			texts = append(texts, txt)
+			directInputs = append(directInputs, originalText && len(autopilotSafePostHints(source, []jx.M{post}, time.Now().Unix())) == 1)
 		}
 	}
 	out := jx.M{"at": time.Now().Unix(), "policy_version": TopicProfileVersion, "fresh_sample": len(posts), "media_excluded": mediaExcluded,
@@ -75,7 +92,7 @@ func (a *App) autopilotProbeTextSample(ctx context.Context, job *autopilotJob, s
 		out["status"] = "no_text_only_input"
 		return out, nil
 	}
-	analyses, err := u.AnalyzeTextBatch(texts, job.Topic, EmptyHistory())
+	analyses, err := analyze(texts)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
@@ -88,7 +105,7 @@ func (a *App) autopilotProbeTextSample(ctx context.Context, job *autopilotJob, s
 		return out, nil
 	}
 	traceCtx, trace := newAutopilotPostAudit(ctx, inputs)
-	completed, eligibleCount := 0, 0
+	completed, eligibleCount, savedCount := 0, 0, 0
 	for i, post := range inputs {
 		entry := autopilotPostAuditEntry(traceCtx, post)
 		entry["sent_text_runes"] = len([]rune(textAnalysisRecord(texts[i])))
@@ -98,7 +115,7 @@ func (a *App) autopilotProbeTextSample(ctx context.Context, job *autopilotJob, s
 		}
 		analysis := analyses[i]
 		ad, ok := analysis["advertising"].(bool)
-		if !ok {
+		if !ok || jx.Str(analysis, "model") == "" || !validModelPercent(analysis["relevance"]) {
 			continue
 		}
 		threshold := u.LLM.ThresholdForModel(jx.Str(analysis, "model"), u.TInt("relevance_threshold"))
@@ -109,11 +126,23 @@ func (a *App) autopilotProbeTextSample(ctx context.Context, job *autopilotJob, s
 		completed++
 		if eligible {
 			eligibleCount++
+			if save != nil && directInputs[i] && autopilotDirectPostEligible(u, source, job.Topic, post, analysis, time.Now().Unix()) {
+				saved, err := save(post, analysis)
+				if err != nil {
+					return nil, err
+				}
+				if saved {
+					savedCount++
+				}
+			}
 		}
 	}
 	out["status"] = "completed_or_partial"
 	out["completed"], out["eligible"] = completed, eligibleCount
 	out["has_eligible"] = eligibleCount > 0
+	if save != nil {
+		out["direct_saved"] = savedCount
+	}
 	autopilotAttachPostAudit(out, trace, time.Now())
 	return out, nil
 }

@@ -175,6 +175,26 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		}
 		return []Analysis{analysis}, nil
 	}
+	// A diagnostic feed probe may preserve the exact positive text once.
+	// The separate read-only control panel must not save anything.
+	readOnly, err := a.autopilotProbeTextSampleWith(ctx, job, source, []jx.M{post}, assess, nil)
+	if err != nil || !jx.Bool(readOnly, "has_eligible") || readOnly["direct_saved"] != nil {
+		t.Fatalf("read-only probe: %v %v", readOnly, err)
+	}
+	var savedProbe int
+	if err := d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_direct_results WHERE scope='public' AND topic_key=$1 AND source_id=$2`, key, source).Scan(&savedProbe); err != nil || savedProbe != 0 {
+		t.Fatalf("control probe wrote results: %d %v", savedProbe, err)
+	}
+	probe, err := a.autopilotProbeTextSampleWith(ctx, job, source, []jx.M{post}, assess, func(p, v jx.M) (bool, error) {
+		return a.saveAutopilotDirectResult(ctx, job, source, p, v)
+	})
+	if err != nil || jx.Int(probe, "direct_saved") != 1 {
+		t.Fatalf("positive probe was not preserved: %v %v", probe, err)
+	}
+	// The ordinary direct search now reuses the saved proof, without
+	// requesting a duplicate evaluation. Existing assertions expect a
+	// single call, so count only calls after the read-only control.
+	modelCalls = 1
 	candidate := DiscoveryCandidate{Platform: PlatformTelegram, ID: "marketing_digest"}
 	if err := a.autopilotAssessDirectPostsWith(ctx, job, []DiscoveryCandidate{candidate}, assess); err != nil {
 		t.Fatal(err)
