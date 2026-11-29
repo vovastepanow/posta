@@ -12,13 +12,15 @@ import (
 // sourceRestKeepHours — отметки старше этого срока не храним (больше отдыха не бывает).
 const sourceRestKeepHours = 168
 
-func sourceRestKey(uid, topic string) string { return "source_rest:" + uid + ":" + TopicNorm(topic) }
+func sourceRestKey(uid, topic string) string {
+	return "source_rest:v2:" + uid + ":" + literalIntentDigest(topic)
+}
 
 // sourcePoolCount — сколько записей этой темы из этого источника уже в пуле.
 func sourcePoolCount(pool []jx.M, topic, src string) int {
-	t, n := TopicNorm(topic), 0
+	t, n := literalIntentKey(topic), 0
 	for _, it := range pool {
-		if TopicNorm(jx.Str(it, "topic")) == t && ContentSourceKey(it) == src {
+		if literalIntentKey(jx.Str(it, "topic")) == t && ContentSourceKey(it) == src {
 			n++
 		}
 	}
@@ -26,9 +28,9 @@ func sourcePoolCount(pool []jx.M, topic, src string) int {
 }
 
 func topicPoolCount(pool []jx.M, topic string) int {
-	t, n := TopicNorm(topic), 0
+	t, n := literalIntentKey(topic), 0
 	for _, it := range pool {
-		if TopicNorm(jx.Str(it, "topic")) == t {
+		if literalIntentKey(jx.Str(it, "topic")) == t {
 			n++
 		}
 	}
@@ -97,7 +99,7 @@ func (u *U) PruneSourceDuplicates() int {
 	after, _ := u.PoolUpdate(func(pool []jx.M) []jx.M {
 		groups := map[string][]int{}
 		for i, it := range pool {
-			k := TopicNorm(jx.Str(it, "topic")) + "\x00" + ContentSourceKey(it)
+			k := literalIntentKey(jx.Str(it, "topic")) + "\x00" + ContentSourceKey(it)
 			groups[k] = append(groups[k], i)
 		}
 		drop := map[int]bool{}

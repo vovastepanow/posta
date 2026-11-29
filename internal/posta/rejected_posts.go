@@ -15,7 +15,7 @@ import (
 var rejectedPostsMu sync.Mutex
 
 func (u *U) rejectedPostsKey(topic string) string {
-	return fmt.Sprintf("rejected_posts:%s:%s", u.ID, TopicNorm(topic))
+	return fmt.Sprintf("rejected_posts:v2:%s:%s", u.ID, literalIntentDigest(topic))
 }
 
 func (u *U) RejectedPosts(topic string) []jx.M {

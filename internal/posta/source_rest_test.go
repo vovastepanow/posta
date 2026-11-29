@@ -47,3 +47,32 @@ func TestSourcePoolLimitRelaxesOnlyWhileFeedIsSparse(t *testing.T) {
 		t.Fatalf("half-full feed limit: want 1, got %d", got)
 	}
 }
+
+func TestLiteralIntentSourceLimitsAndRejectionHistory(t *testing.T) {
+	pool := []jx.M{
+		{"topic": "C", "source_key": "tg:a"},
+		{"topic": "C++", "source_key": "tg:a"},
+		{"topic": " c++ ", "source_key": "tg:a"},
+		{"topic": "C#", "source_key": "tg:a"},
+		{"topic": "C++ ? без рекламы", "source_key": "tg:a"},
+	}
+	u := &U{ID: "test-owner"}
+	for query, want := range map[string]int{"C": 1, "C++": 2, "C#": 1, "C++ ? без рекламы": 1} {
+		if sourcePoolCount(pool, query, "tg:a") != want || topicPoolCount(pool, query) != want {
+			t.Fatalf("wrong profile count for %q", query)
+		}
+	}
+	rest, rejected := map[string]bool{}, map[string]bool{}
+	for _, query := range []string{"C", "C++", "C#", "C++ ? без рекламы", "C++ + Linux"} {
+		r, k := sourceRestKey("test-owner", query), u.rejectedPostsKey(query)
+		if rest[r] || rejected[k] {
+			t.Fatalf("profile cache collision for %q", query)
+		}
+		rest[r], rejected[k] = true, true
+	}
+	if sourceRestKey("test-owner", " C++ ") != sourceRestKey("test-owner", "c++") ||
+		u.rejectedPostsKey(" C++ ") != u.rejectedPostsKey("c++") ||
+		sourceRestKey("other-owner", "c++") == sourceRestKey("test-owner", "c++") {
+		t.Fatal("profile equivalence or owner isolation broken")
+	}
+}

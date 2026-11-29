@@ -55,6 +55,13 @@ func literalIntentKey(query string) string {
 	return strings.ToLower(collapseSpaces(query))
 }
 
+// Ephemeral profile caches use a full digest, rather than a punctuation-
+// stripping legacy key or the short identifier used by the profile UI.
+func literalIntentDigest(query string) string {
+	sum := sha256.Sum256([]byte(literalIntentKey(query)))
+	return hex.EncodeToString(sum[:])
+}
+
 // The complete request may contain two primary expressions and a refinement.
 // Do not truncate it to the length of one UI input.
 func normalizeSearchIntent(query string) string {
