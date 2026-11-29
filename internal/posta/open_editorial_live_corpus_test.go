@@ -93,6 +93,8 @@ type openAuditSample struct {
 	Fresh     bool   `json:"fresh"`
 	// "candidate" is not a proof of full evidence; only a review input.
 	TextCandidate bool `json:"text_candidate"`
+	ArticlePreview bool `json:"article_preview"`
+	HasVideo bool `json:"has_video"`
 }
 
 type openAuditSourceResult struct {
@@ -174,6 +176,7 @@ func openAuditAdd(c *openAuditCorpus, src openAuditSource, p jx.M, seenURL, seen
 		Kind: kind, TextHash: hash, TextRunes: runeLen(body), Published: at,
 		Fresh: at > 0 && at <= c.AsOf+300 && c.AsOf-at <= 2*86400,
 		TextCandidate: kind == "text",
+		ArticlePreview: jx.Bool(p,"article_source")&&!jx.Bool(p,"rss_article_body"), HasVideo:PostItemHasVideo(p),
 	})
 	c.ByKind[kind]++
 	c.ByPlatform[src.Platform]++
@@ -207,6 +210,8 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 	u:=(&App{}).User(ctx,"",nil)
 	c:=openAuditCorpus{Schema:1,AsOf:now(),Target:500,ByKind:map[string]int{},ByPlatform:map[string]int{},ByCohort:map[string]int{}}
 	urls,texts:=map[string]bool{},map[string]bool{}
+	mediaPath:=os.Getenv("POSTA_OPEN_AUDIT_MEDIA")
+	var mediaCandidates []openAuditMediaCandidate
 	// A fixed upper limit of 20 parsed entries per source, no pagination.
 	// Keep every source's status, even if the target has already been reached.
 	for _,src:=range openAuditSources {
@@ -233,7 +238,14 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 				if reason=="" {
 					for _,p:=range posts[:min(20,len(posts))] {
 						switch openAuditAdd(&c,src,p,urls,texts) {
-						case "added": row.Added++
+						case "added":
+							row.Added++
+							if mediaPath!="" {
+								sample:=c.Samples[len(c.Samples)-1]
+								if sample.Fresh && (sample.Kind=="image" || sample.Kind=="album") && !sample.HasVideo {
+									mediaCandidates=append(mediaCandidates,openAuditMediaCandidate{Sample:sample,Post:p})
+								}
+							}
 						case "duplicate":row.Duplicates++
 						default:row.Excluded++
 						}
@@ -254,4 +266,5 @@ func TestOpenEditorialLiveCorpus(t *testing.T) {
 	if len(c.Samples)==0 {t.Fatal("no public candidate evidence captured")}
 	// A small sample is a measurable shortfall, never an accuracy failure.
 	if len(c.Samples)<c.Target {t.Logf("INTAKE_SHORTFALL missing=%d",c.Target-len(c.Samples))}
+	if mediaPath!="" {runOpenAuditMediaIntake(t,mediaPath,mediaCandidates)}
 }

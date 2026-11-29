@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/open-editorial-audit.yml'
       - 'internal/posta/open_editorial_live_corpus_test.go'
+      - 'internal/posta/open_editorial_media_intake_test.go'
       - 'internal/posta/open_editorial_pilot_test.go'
       - 'internal/posta/open_editorial_image_pilot_test.go'
       - 'internal/posta/testdata/open_editorial_image_pilot.json'
@@ -18,7 +19,7 @@ permissions:
 jobs:
   public-cohort:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v6
@@ -28,13 +29,16 @@ jobs:
       - name: Capture the fixed public cohort with production parsers
         env:
           POSTA_OPEN_AUDIT_CORPUS: ${{ runner.temp }}/open-editorial-corpus.json
-        run: go test ./internal/posta -run '^TestOpenEditorialLiveCorpus$' -v -count=1 -timeout=9m
+          POSTA_OPEN_AUDIT_MEDIA: ${{ runner.temp }}/open-editorial-media-intake.json
+        run: go test ./internal/posta -run '^TestOpenEditorialLiveCorpus$' -v -count=1 -timeout=12m
       - name: Retain public URLs and evidence hashes only
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: open-editorial-corpus
-          path: ${{ runner.temp }}/open-editorial-corpus.json
+          path: |
+            ${{ runner.temp }}/open-editorial-corpus.json
+            ${{ runner.temp }}/open-editorial-media-intake.json
           retention-days: 7
           if-no-files-found: warn
 
