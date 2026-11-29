@@ -201,9 +201,9 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	unassessed := jx.Merge(post, jx.M{"url": "https://t.me/marketing_digest/1338", "source_key": source})
 	a.storePublicPosts(ctx, PlatformTelegram, source, []jx.M{unassessed})
 	defer d.Pool.Exec(ctx, "DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2", source, CandidatePostKey(unassessed))
-	findDirect := func(sql string, blocked []string, version int, since, cutoff int64) int {
+	findDirect := func(sql string, sources []string, version int, since, cutoff int64) int {
 		t.Helper()
-		rows, err := d.Pool.Query(ctx, sql, "результаты эксперимента", version, since, 120, blocked, cutoff)
+		rows, err := d.Pool.Query(ctx, sql, "результаты эксперимента", version, since, 120, sources, cutoff)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,32 +228,43 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		return count
 	}
 	since := time.Now().Add(-autopilotDirectMaxAge).Unix()
-	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion, since, since); got != 1 {
+	inventoryUser := a.User(ctx, owners[0], nil)
+	onlyFixture := func(id string) bool { return id == source }
+	if sources := inventoryUser.directInventorySearchSources(ctx, []string{}, onlyFixture); len(sources) != 1 || sources[0] != source {
+		t.Fatalf("direct source snapshot lost eligible source: %v", sources)
+	}
+	if sources := inventoryUser.directInventorySearchSources(ctx, []string{source}, onlyFixture); len(sources) != 0 {
+		t.Fatalf("globally blocked source in snapshot: %v", sources)
+	}
+	if sources := inventoryUser.directInventorySearchSources(ctx, []string{}, func(string) bool { return false }); len(sources) != 0 {
+		t.Fatalf("personal exclusion in direct source snapshot: %v", sources)
+	}
+	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, since, since); got != 1 {
 		t.Fatalf("direct inventory found %d, want 1", got)
 	}
-	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, since, since); got != 0 {
+	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion, since, since); got != 0 {
 		t.Fatal("blocked source entered direct retrieval")
 	}
-	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion-1, since, since); got != 0 {
+	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion-1, since, since); got != 0 {
 		t.Fatal("old policy proof entered direct retrieval")
 	}
-	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion, time.Now().Unix()+1, since); got != 0 {
+	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, time.Now().Unix()+1, since); got != 0 {
 		t.Fatal("expired proof entered direct retrieval")
 	}
 	// The per-user publication age is independent of the lifetime of proof.
 	postDate := jx.Int(post, "posted_at")
-	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion, since, postDate); got != 1 {
+	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, since, postDate); got != 1 {
 		t.Fatal("publication at freshness boundary lost")
 	}
-	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion, since, postDate+1); got != 0 {
+	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, since, postDate+1); got != 0 {
 		t.Fatal("expired publication entered lexical retrieval with valid proof")
 	}
 	// The separate media-description query must use the same age window.
 	if _, err := d.Pool.Exec(ctx, publicMediaObservationSaveSQL, source, CandidatePostKey(post), "результаты эксперимента", now()); err != nil {
 		t.Fatal(err)
 	}
-	if findDirect(publicDirectMediaSearchSQL, []string{}, TopicProfileVersion, since, postDate) != 1 ||
-		findDirect(publicDirectMediaSearchSQL, []string{}, TopicProfileVersion, since, postDate+1) != 0 {
+	if findDirect(publicDirectMediaSearchSQL, []string{source}, TopicProfileVersion, since, postDate) != 1 ||
+		findDirect(publicDirectMediaSearchSQL, []string{source}, TopicProfileVersion, since, postDate+1) != 0 {
 		t.Fatal("direct media search failed publication age boundary")
 	}
 	// Direct semantic indexing must not grant access to the unassessed
@@ -293,9 +304,9 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 			t.Fatalf("test vector save: %v", err)
 		}
 	}
-	findVector := func(blocked []string, version int, since, cutoff int64) int {
+	findVector := func(sources []string, version int, since, cutoff int64) int {
 		t.Helper()
-		rows, err := d.Pool.Query(ctx, publicDirectEmbeddingExactSQL, embeddingModel, version, since, 120, blocked, embedding, cutoff)
+		rows, err := d.Pool.Query(ctx, publicDirectEmbeddingExactSQL, embeddingModel, version, since, 120, sources, embedding, cutoff)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -317,12 +328,12 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		}
 		return count
 	}
-	if findVector([]string{}, TopicProfileVersion, since, since) != 1 ||
-		findVector([]string{source}, TopicProfileVersion, since, since) != 0 ||
-		findVector([]string{}, TopicProfileVersion-1, since, since) != 0 ||
-		findVector([]string{}, TopicProfileVersion, time.Now().Unix()+1, since) != 0 ||
-		findVector([]string{}, TopicProfileVersion, since, postDate) != 1 ||
-		findVector([]string{}, TopicProfileVersion, since, postDate+1) != 0 {
+	if findVector([]string{source}, TopicProfileVersion, since, since) != 1 ||
+		findVector([]string{}, TopicProfileVersion, since, since) != 0 ||
+		findVector([]string{source}, TopicProfileVersion-1, since, since) != 0 ||
+		findVector([]string{source}, TopicProfileVersion, time.Now().Unix()+1, since) != 0 ||
+		findVector([]string{source}, TopicProfileVersion, since, postDate) != 1 ||
+		findVector([]string{source}, TopicProfileVersion, since, postDate+1) != 0 {
 		t.Fatal("direct vector search failed proof, exclusion, age or policy fence")
 	}
 	// A repeated assessment cannot resurrect an older public observation.
@@ -345,10 +356,10 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		t.Fatalf("newer observation overwritten: %v %v", incomplete, err)
 	}
 
-	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion, since, since); got != 0 {
+	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, since, since); got != 0 {
 		t.Fatal("changed/incomplete observation retained direct proof")
 	}
-	if findVector([]string{}, TopicProfileVersion, since, since) != 0 {
+	if findVector([]string{source}, TopicProfileVersion, since, since) != 0 {
 		t.Fatal("changed/incomplete observation retained semantic proof")
 	}
 	if err := a.autopilotAssessDirectPostsWith(ctx, job, []DiscoveryCandidate{candidate}, assess); err != nil {

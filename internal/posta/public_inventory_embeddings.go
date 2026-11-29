@@ -277,18 +277,18 @@ const publicEmbeddingFreshVectorSQL = publicEmbeddingFreshBaseSQL + publicEmbedd
 // checks proof, age, exclusion and the actual post revision at query time.
 const publicDirectEmbeddingExactSQL = `SELECT p.source_key,p.platform,p.data
 FROM public_post_embeddings e JOIN public_posts p USING(source_key,post_key)
-WHERE e.model=$1 AND ` + publicDirectInventoryProofSQL + `
+WHERE e.model=$1 AND ` + publicDirectSearchProofSQL + `
 AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($7::bigint-1)
 ORDER BY posta_public_embedding_dot(e.embedding,$6::real[]) DESC,p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
 
-func (u *U) searchDirectPublicEmbeddingVector(model string, vector []float32, blocked []string, allowed func(string) bool) []publicInventoryCandidate {
+func (u *U) searchDirectPublicEmbeddingVector(model string, vector []float32, sources []string, allowed func(string) bool) []publicInventoryCandidate {
 	if model == "" || vector == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(u.Ctx, 3*time.Second)
 	defer cancel()
 	rows, err := u.DB.Pool.Query(ctx, publicDirectEmbeddingExactSQL, model, TopicProfileVersion,
-		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, blocked, vector, u.publicInventoryCutoff())
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, sources, vector, u.publicInventoryCutoff())
 	if err != nil {
 		return nil
 	}
