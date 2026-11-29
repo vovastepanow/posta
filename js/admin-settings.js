@@ -157,10 +157,15 @@ function renderEditorialAudit(report) {
     if (!report.run_id) { state.textContent = 'Проверка ещё не запускалась.'; return; }
     const labels = { running: 'Выполняется', completed: 'Завершена', partial: 'Частично завершена', interrupted: 'Прервана' };
     const summary = (label, m) => `${label}: ${m?.Judged || 0}/${m?.Total || 0} решений; precision ${auditPercent(m?.Precision)}, recall ${auditPercent(m?.Recall)}, F1 ${auditPercent(m?.F1)}`;
+    const retrieval = report.retrieval_rows || [];
+    const planned = retrieval.filter(row => row.planned);
+    const found = planned.reduce((n, row) => n + (row.planned.RetrievedPositive || 0), 0);
+    const total = planned.reduce((n, row) => n + (row.planned.KnownPositive || 0), 0);
     state.textContent = [labels[report.status] || report.status,
         `версия ${report.server_revision}`, `попыток ${report.attempted_calls}/${report.max_calls}`,
         summary('Текст', report.text_metrics), summary('Изображения', report.image_metrics),
         `Статусы: ${report.text_status || '—'} / ${report.image_status || '—'}`,
+        `Планирование поиска: ${planned.length}/4 запросов; найдено ${found}/${total} известных подходящих (${report.retrieval_status || '—'})`,
         'Неопределённые ответы не считаются отказами.'].join(' · ');
 }
 async function loadEditorialAudit() {

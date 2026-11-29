@@ -119,6 +119,8 @@ type openEditorialAuditReport struct {
 	MaxCalls int `json:"max_calls"`
 	TextStatus string `json:"text_status"`
 	ImageStatus string `json:"image_status"`
+	RetrievalStatus string `json:"retrieval_status"`
+	RetrievalRows []openEditorialRetrievalRow `json:"retrieval_rows,omitempty"`
 	TextRows []openPilotRow `json:"text_rows"`
 	ImageRows []openImagePilotRow `json:"image_rows"`
 	TextMetrics openPilotMetrics `json:"text_metrics"`
@@ -166,7 +168,7 @@ func openEditorialAuditFixtures() ([]openPilotCase,[]openImagePilotCase,map[stri
 func newOpenEditorialAuditReport(texts []openPilotCase,images []openImagePilotCase,data map[string][]byte,at int64) openEditorialAuditReport {
 	r:=openEditorialAuditReport{Schema:1,RunID:randHex(16),Status:"running",Revision:"unknown",Started:at,
 		RetryAt:at+int64(openEditorialAuditCooldown/time.Second),Policy:TopicProfileVersion,MaxCalls:openEditorialTextLimit+openEditorialImageLimit,
-		TextStatus:"not_attempted",ImageStatus:"not_attempted"}
+		TextStatus:"not_attempted",ImageStatus:"not_attempted",RetrievalStatus:"not_attempted"}
 	if info,ok:=debug.ReadBuildInfo();ok {
 		for _,s:=range info.Settings {
 			if s.Key=="vcs.revision" && len(s.Value)>=7 {r.Revision=s.Value[:7];break}
@@ -333,9 +335,9 @@ func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditRe
 	a.Go("open-editorial-audit",func(parent context.Context){
 		runCtx,cancel:=context.WithTimeout(parent,openEditorialAuditTimeout)
 		defer cancel()
-		textCalls,imageCalls:=0,0
+		textCalls,imageCalls,planCalls:=0,0,0
 		persist:=func(){
-			report.AttemptedCalls=textCalls+imageCalls
+			report.AttemptedCalls=textCalls+imageCalls+planCalls
 			report.score()
 			saveCtx,stop:=context.WithTimeout(context.WithoutCancel(parent),5*time.Second)
 			defer stop()
@@ -357,10 +359,22 @@ func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditRe
 			u:=a.User(llm.WithCallGate(runCtx,openEditorialAuditGate(&imageCalls,openEditorialImageLimit)),"",nil)
 			report.ImageStatus=runOpenEditorialImages(u,images,data,report.ImageRows,func()bool{return imageCalls>=openEditorialImageLimit},persist)
 		} else {report.ImageStatus="free_route_or_time_unavailable"}
+		// Retrieval planning is secondary. It may use only the remaining
+		// slots in the existing total cap, never an extra paid request.
+		remaining:=min(4,report.MaxCalls-textCalls-imageCalls)
+		if runCtx.Err()==nil {
+			report.RetrievalStatus="running"
+			free:=openEditorialFreeRole(a.LLM,llm.RoleSmart)
+			u:=a.User(llm.WithCallGate(runCtx,openEditorialAuditGate(&planCalls,remaining)),"",nil)
+			report.RetrievalStatus=runOpenEditorialRetrieval(u,texts,func()bool{return !free || planCalls>=remaining},func(rows []openEditorialRetrievalRow){
+				report.RetrievalRows=rows
+				persist()
+			})
+		} else {report.RetrievalStatus="budget_or_time_limit"}
 		report.score()
 		report.Status="completed"
 		if report.TextStatus!="completed" || report.ImageStatus!="completed" ||
-			report.TextMetrics.Judged!=report.TextMetrics.Labeled || report.ImageMetrics.Judged!=report.ImageMetrics.Labeled {report.Status="partial"}
+			report.TextMetrics.Judged!=report.TextMetrics.Labeled || report.ImageMetrics.Judged!=report.ImageMetrics.Labeled || report.RetrievalStatus!="completed" {report.Status="partial"}
 	})
 	return initial,nil
 }

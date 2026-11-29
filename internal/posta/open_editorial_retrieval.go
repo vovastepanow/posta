@@ -1,0 +1,97 @@
+package posta
+
+import (
+	"context"
+	"strings"
+
+	"posta/internal/db"
+	"posta/internal/jx"
+)
+
+type openRetrievalPilotScore struct {
+	Returned, KnownPositive, KnownNegative, RetrievedPositive, RetrievedNegative, Unjudged int
+	KnownRecall, KnownPrecision *float64
+}
+
+func scoreOpenRetrievalPilot(rows []publicInventoryCandidate,labels map[string]bool,k int) openRetrievalPilotScore {
+	var s openRetrievalPilotScore
+	for _,v:=range labels {if v {s.KnownPositive++} else {s.KnownNegative++}}
+	seen:=map[string]bool{}
+	for _,r:=range rows {
+		key:=CandidatePostKey(r.post)
+		if key=="" || seen[key] {continue}
+		seen[key]=true
+		s.Returned++
+		if v,ok:=labels[key];!ok {s.Unjudged++} else if v {s.RetrievedPositive++} else {s.RetrievedNegative++}
+		if s.Returned>=k {break}
+	}
+	s.KnownRecall=openPilotRatio(s.RetrievedPositive,s.KnownPositive)
+	s.KnownPrecision=openPilotRatio(s.RetrievedPositive,s.RetrievedPositive+s.RetrievedNegative)
+	return s
+}
+
+
+// The exact production lexical SELECT is executed against a small CTE, not
+// inserted into the shared inventory. No temporary table or cache writes.
+func openEditorialFrozenSearch(ctx context.Context,q db.Querier,posts []jx.M,term string) ([]publicInventoryCandidate,error) {
+	const prefix = `WITH public_posts AS (
+		SELECT 'audit'::text AS source_key,'RSS'::text AS platform,
+			value->>'url' AS post_key,value AS data,0::bigint AS last_seen,
+			'[]'::jsonb AS media_safety_review
+		FROM jsonb_array_elements($4::jsonb)
+	), `
+	sql:=prefix+strings.TrimPrefix(publicInventorySearchSQL,"WITH ")
+	return inventoryBenchmarkRead(ctx,q,sql,term,[]string{"audit"},100,jx.Marshal(posts))
+}
+
+type openEditorialRetrievalRow struct {
+	Query string `json:"query"`
+	Outcome string `json:"outcome"`
+	Literal *openRetrievalPilotScore `json:"literal,omitempty"`
+	Planned *openRetrievalPilotScore `json:"planned,omitempty"`
+}
+
+// Only the fixed labeled corpus enters these SELECTs. The model receives
+// the query alone, never the expected labels or sample texts.
+func runOpenEditorialRetrieval(u *U,cases []openPilotCase,stop func() bool,progress func([]openEditorialRetrievalRow)) string {
+	var posts []jx.M
+	var queries []string
+	labels:=map[string]map[string]bool{}
+	seen:=map[string]bool{}
+	for _,c:=range cases {
+		p:=jx.M{"url":c.URL,"text":c.Text,"text_post":true}
+		key:=CandidatePostKey(p)
+		if !seen[key] {posts=append(posts,p);seen[key]=true}
+		if labels[c.Topic]==nil {labels[c.Topic]=map[string]bool{};queries=append(queries,c.Topic)}
+		if c.Want!=nil {labels[c.Topic][key]=*c.Want}
+	}
+	rows:=make([]openEditorialRetrievalRow,len(queries))
+	for i,q:=range queries {rows[i]=openEditorialRetrievalRow{Query:q,Outcome:"not_attempted"}}
+	status:="completed"
+	for i,query:=range queries {
+		if u.Ctx.Err()!=nil {status="budget_or_time_limit";break}
+		row:=&rows[i]
+		literal,err:=openEditorialFrozenSearch(u.Ctx,u.DB.Pool,posts,query)
+		if err!=nil {row.Outcome="database_unavailable";status="partial";continue}
+		base:=scoreOpenRetrievalPilot(literal,labels[query],10)
+		row.Literal=&base
+		if stop() {row.Outcome="budget_or_model_unavailable";status="partial";continue}
+		plan,ok:=u.querySearchPlanModel(query,query)
+		if !ok {row.Outcome="model_unavailable";status="partial";progress(rows);break}
+		plan=queryPlanIncludeOriginal(query,plan)
+		var lists [][]publicInventoryCandidate
+		failed:=false
+		for _,term:=range publicInventoryTerms(query,queryPlanInventoryVariants(plan)) {
+			found,err:=openEditorialFrozenSearch(u.Ctx,u.DB.Pool,posts,term)
+			if err!=nil {failed=true;break}
+			lists=append(lists,found)
+		}
+		if failed {row.Outcome="database_unavailable";status="partial";continue}
+		planned:=scoreOpenRetrievalPilot(rankPublicInventory(lists...),labels[query],10)
+		row.Planned=&planned
+		row.Outcome="completed"
+		progress(rows)
+	}
+	progress(rows)
+	return status
+}
