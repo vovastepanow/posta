@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -145,5 +146,92 @@ func TestIncompleteCurrentRevisionCannotAuthorizePublicEvidence(t *testing.T) {
 	item := jx.M{"source_key":"rss:https://example.org/feed","url":"https://example.org/1","text":"Public article","text_post":true}
 	if publicEvidenceMatches(jx.Merge(item,jx.M{"text_incomplete":true}),item) {
 		t.Fatal("partial current revision reused public evidence")
+	}
+}
+
+// This exercises the real request and response path, not just key helpers.
+// Two literal requests for the same text must have separate model verdicts.
+func TestOpenExactQueryTextPipelinePostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_TEST_PG")
+	if dsn == "" {
+		t.Skip("POSTA_TEST_PG not set")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	const positive = "Разбор C++ ? без рекламы"
+	const negative = "Разбор C# ? без рекламы"
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completions" {
+			json.NewEncoder(w).Encode(jx.M{"data": []any{}})
+			return
+		}
+		calls.Add(1)
+		var body struct {
+			Messages []struct {
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		var prompt strings.Builder
+		for _, message := range body.Messages {
+			for _, content := range message.Content {
+				prompt.WriteString(content.Text)
+			}
+		}
+		match := strings.Contains(prompt.String(), positive)
+		if match == strings.Contains(prompt.String(), negative) {
+			t.Error("model prompt must contain exactly one complete literal request")
+			http.Error(w, "bad prompt", http.StatusBadRequest)
+			return
+		}
+		answer := jx.M{"items": []jx.M{{"index": 0, "relevance": 95, "advertising": false, "topic_match": match, "evidence": "Разбор шаблонов C++", "description": "Разбор шаблонов", "safety": []string{}}}}
+		json.NewEncoder(w).Encode(jx.M{"choices": []jx.M{{"message": jx.M{"content": string(jx.Marshal(answer))}}}})
+	}))
+	defer srv.Close()
+	u := taxonomyTestUser()
+	u.Ctx, u.DB, u.Mem = ctx, d, NewMemCache(100)
+	u.ID = randHex(16)
+	u.LLM = llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"), llm.NewOpenRouter(srv.URL, "test", "", ""))
+	u.LLM.LoadSettings = func() llm.Settings { return llm.Preset("free") }
+	text := "Разбор шаблонов C++ на практическом примере " + randHex(16)
+	h := EmptyHistory()
+	keys := map[string]bool{}
+	for _, topic := range []string{positive, negative} {
+		key := u.collectorTextKey(text, topic, h, false, true, true)
+		if keys[key] {
+			t.Fatal("literal verdict cache collision")
+		}
+		keys[key] = true
+		defer d.Pool.Exec(ctx, "DELETE FROM analysis_cache WHERE key=$1", key)
+	}
+	for i, topic := range []string{positive, negative, positive, negative} {
+		got := u.cachedCollectorTextBatch([]string{text}, topic, h, false, true, true)
+		if len(got) != 1 || got[0] == nil {
+			t.Fatalf("no verdict for %q: %v", topic, got)
+		}
+		if topic == positive {
+			if jx.Int(got[0], "relevance") != 95 || !jx.Bool(got[0], "topic_match") {
+				t.Fatalf("matching post rejected: %v", got)
+			}
+		} else if jx.Int(got[0], "relevance") > 30 || jx.Bool(got[0], "topic_match") {
+			t.Fatalf("wrong literal intent accepted: %v", got)
+		}
+		if want := int32(min(i+1, 2)); calls.Load() != want {
+			t.Fatalf("model calls=%d want=%d", calls.Load(), want)
+		}
 	}
 }

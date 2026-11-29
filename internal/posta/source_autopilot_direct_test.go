@@ -106,10 +106,14 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	if _, err := d.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	const topic = "Проверка прямой доставки публикаций"
+	const topic = "Разбор C++ ? без рекламы"
+	const otherTopic = "Разбор C# ? без рекламы"
 	const source = "telegram:marketing_digest"
 	key := autopilotTopicKey(topic)
-	owners := []string{"autopilot-direct-accepted", "autopilot-direct-blocked", "autopilot-direct-paused"}
+	owners := []string{"autopilot-direct-accepted", "autopilot-direct-blocked", "autopilot-direct-paused", "autopilot-direct-other-intent"}
+	if key == autopilotTopicKey(otherTopic) {
+		t.Fatal("distinct literal delivery intents share a key")
+	}
 	for _, table := range []string{"source_autopilot_direct_results", "source_autopilot_decisions", "source_autopilot_sources", "source_autopilot_jobs"} {
 		if _, err := d.Pool.Exec(ctx, `DELETE FROM `+table+` WHERE scope='public' AND topic_key=$1`, key); err != nil {
 			t.Fatal(err)
@@ -135,6 +139,9 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		if err := u.SaveSettings(jx.M{"topic": "Другая тема", "active_sources_only": false, "topic_formats": jx.M{TopicNorm(topic): jx.M{"media": "optional"}}}); err != nil {
 			t.Fatal(err)
 		}
+		if owner == owners[3] {
+			continue
+		}
 		if err := saveAutopilotDemand(ctx, d.Pool, owner, autopilotDemandSettings{Topic: topic, Mode: "auto", PostsPerDay: 3, HorizonDays: 2}, time.Now().Unix()); err != nil {
 			t.Fatal(err)
 		}
@@ -159,7 +166,10 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	if err != nil || job == nil || job.TopicKey != key {
 		t.Fatalf("claim=%+v err=%v", job, err)
 	}
-	post := jx.M{"source_url": "https://t.me/marketing_digest", "url": "https://t.me/marketing_digest/1337", "posted_at": time.Now().Unix(), "text": "Подробное объяснение решения, конкретные результаты эксперимента и этапы работы. https://t.me/citation_digest/42 https://t.me/citation_blocked https://t.me/citation_digest"}
+	if err := saveAutopilotDemand(ctx, d.Pool, owners[3], autopilotDemandSettings{Topic: otherTopic, Mode: "auto", PostsPerDay: 3, HorizonDays: 2}, time.Now().Unix()); err != nil {
+		t.Fatal(err)
+	}
+	post := jx.M{"source_url": "https://t.me/marketing_digest", "url": "https://t.me/marketing_digest/1337", "posted_at": time.Now().Unix(), "text": "Подробное объяснение решения на C++, конкретные результаты эксперимента и этапы работы. https://t.me/citation_digest/42 https://t.me/citation_blocked https://t.me/citation_digest"}
 	defer d.Pool.Exec(context.Background(), `DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2`, source, CandidatePostKey(post))
 	analysis := jx.M{"advertising": false, "relevance": 95, "topic_match": true, "model": "test", "description": "Содержательная публикация", "why_relevant": "Соответствует теме", "tags": []any{}}
 	defer a.KVDelete(context.Background(), autopilotPostHintKey(key, source))
@@ -399,6 +409,10 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		if count != want {
 			t.Fatalf("owner %s got %d direct posts, want %d", owner, count, want)
 		}
+	}
+	var deliveredTopic string
+	if err := d.Pool.QueryRow(ctx, "SELECT data->>\u0027topic\u0027 FROM pool_items WHERE user_id=$1", owners[0]).Scan(&deliveredTopic); err != nil || deliveredTopic != topic {
+		t.Fatalf("delivery lost complete literal intent: %q, %v", deliveredTopic, err)
 	}
 	// The transaction must verify the entire saved post and model response:
 	// a caller cannot substitute a different body or relevance score while
