@@ -83,7 +83,11 @@ func (a *App) reuseDirectFeedAssessment(ctx context.Context, job *autopilotJob, 
 		current, err := autopilotPublicRevisionCurrent(ctx,tx,source,key,revision,true)
 		if err != nil || !current { return err }
 		fingerprint := ""
-		if PostItemHasMedia(post) {
+		if album, _ := completePostAlbum(post); len(album)>1 {
+			fingerprint = "album:"+repeatDigest(strings.Join(jx.Strs(post,"repeat_file_hashes"),":"))
+		} else if PostItemHasVideo(post) {
+			fingerprint = "video:"+jx.Strs(post,"repeat_file_hashes")[0]
+		} else if PostItemHasMedia(post) {
 			fingerprint = "image:"+jx.Strs(post,"repeat_file_hashes")[0]
 		} else {
 			fingerprint = CandidateTextKey(jx.Merge(post,jx.M{"text_post":true}))

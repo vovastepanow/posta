@@ -181,6 +181,9 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 			if postErr == nil && ctx.Err() == nil && autopilotBudgetError(ctx) == nil {
 				directErr = errors.Join(directErr, a.autopilotAssessDirectImages(ctx, job, imageCandidates))
 			}
+			if postErr == nil && ctx.Err() == nil && autopilotBudgetError(ctx) == nil {
+				directErr = errors.Join(directErr, a.autopilotAssessDirectComplex(ctx, job, imageCandidates))
+			}
 			if postErr == nil && ctx.Err() == nil {
 				var verifyErr error
 				verified, verifyErr = a.autopilotVerifiedDirectSources(ctx, job, postCandidates)
@@ -705,7 +708,14 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		}
 		images = append(append([]autopilotDirectCandidate(nil), images[offset:]...), images[:offset]...)
 	}
-	return autopilotInterleaveSearchResults([][]DiscoveryCandidate{candidates, imageAuthors}), nominations, images, nil
+	complexAuthors, complexBySource := autopilotAssessablePostCandidatesWith(posts, at, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"), autopilotSafeDirectComplexHints)
+	complex := autopilotInterleaveDirectPosts(complexAuthors, func(source string) []jx.M { return complexBySource[source] }, limit*autopilotPostHintLimit)
+	if len(complex) > 1 {
+		turn := max(int64(0), jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"))
+		offset := int(turn % int64(len(complex)))
+		complex = append(append([]autopilotDirectCandidate(nil), complex[offset:]...), complex[:offset]...)
+	}
+	return autopilotInterleaveSearchResults([][]DiscoveryCandidate{candidates, imageAuthors, complexAuthors}), nominations, append(images, complex...), nil
 }
 
 // A verified post is a reason to inspect an author, not to approve its

@@ -70,7 +70,11 @@ func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJo
 		if err != nil {
 			return err
 		}
-		verifiedRevision, err := autopilotInputRevision(ctx, tx, post)
+		originalRepresentation := autopilotDirectOriginalRepresentation(input, post, analysis)
+		if originalRepresentation == nil {
+			return nil
+		}
+		verifiedRevision, err := autopilotInputRevision(ctx, tx, originalRepresentation)
 		if err != nil || verifiedRevision != revision || CandidatePostKey(input) != CandidatePostKey(post) {
 			return err
 		}
@@ -93,7 +97,7 @@ func (a *App) persistAutopilotDirectResult(ctx context.Context, job *autopilotJo
 			WHERE source_autopilot_direct_results.policy_version<>EXCLUDED.policy_version
 			   OR source_autopilot_direct_results.assessed_at < EXCLUDED.assessed_at - 172800
 			   OR COALESCE(NULLIF(source_autopilot_direct_results.input_revision,''),posta_autopilot_input_revision(source_autopilot_direct_results.post))<>EXCLUDED.input_revision
-			   OR EXCLUDED.analysis @> '{"direct_image_assessed":true}'`,
+			   OR EXCLUDED.analysis @> '{"media_evidence_complete":true}'`,
 			job.Scope, job.TopicKey, source, repeatDigest(CandidatePostKey(post)), jx.Marshal(post),
 			jx.Marshal(analysis), jx.Int(post, "posted_at"), time.Now().Unix(), TopicProfileVersion, revision)
 		saved = err == nil && tag.RowsAffected() == 1

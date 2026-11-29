@@ -63,6 +63,9 @@ func autopilotDirectPostProof(source string, post, analysis jx.M, at int64) bool
 	if !PostItemHasMedia(post) {
 		return len(autopilotSafePostHints(source, []jx.M{post}, at)) == 1
 	}
+	if jx.Bool(analysis, "direct_video_assessed") || jx.Bool(analysis, "direct_album_assessed") {
+		return autopilotDirectComplexProof(source, post, analysis, at)
+	}
 	if !autopilotDirectImageInput(source, post, at) ||
 		!jx.Bool(analysis, "direct_image_assessed") || !jx.Bool(analysis, "media_evidence_complete") {
 		return false

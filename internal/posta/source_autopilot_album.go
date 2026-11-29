@@ -5,14 +5,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"posta/internal/imgx"
 	"posta/internal/jx"
 )
 
@@ -69,7 +67,8 @@ func autopilotSavedMediaReady(post, analysis jx.M, existing func(string) string)
 		return true
 	}
 	if PostItemHasVideo(post) {
-		return jx.Str(post, "video") != "" && existing(jx.Str(post, "video_local")) != ""
+		return jx.Str(post, "video") != "" && existing(jx.Str(post, "video_local")) != "" &&
+			(!jx.Bool(analysis, "direct_video_assessed") || existing(jx.Str(post, "image_local")) != "")
 	}
 	if ContentImageKey(post) != "" {
 		return existing(jx.Str(post, "image_local")) != ""
@@ -146,7 +145,7 @@ func (u *U) readAutopilotAlbumVideo(raw, caption string) ([]byte, [][]byte, stri
 			raw = RSSAbsoluteURL(raw, r.Location)
 			continue
 		}
-		loaded = r.OK
+		loaded = r.OK && r.Status != http.StatusPartialContent
 		break
 	}
 	if !loaded {
@@ -216,57 +215,21 @@ func (a *App) assessAutopilotAlbum(ctx context.Context, job *autopilotJob, sourc
 		entry["outcome"] = "already_assessed"
 		return nil
 	}
-	var files []autopilotAlbumFile
-	var observations []string
-	var frames [][]byte
-	var counts []int
-	total := 0
-	for i, member := range album {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	prepared, err := prepareAutopilotMedia(ctx, post, album, func(member jx.M) ([]byte, error) {
+		data, _, err := u.autopilotReadPostImage(member)
+		if err != nil {
+			return nil, autopilotBudgetError(ctx)
 		}
-		var file autopilotAlbumFile
-		var samples [][]byte
-		if jx.Str(member, "video") != "" {
-			var description string
-			file.video, samples, description, err = u.readAutopilotAlbumVideo(jx.Str(member, "video"), PostCaptionForAI(post))
-			if err != nil {
-				return err
-			}
-			if len(file.video) == 0 || len(samples) == 0 || description == "" {
-				entry["outcome"] = "complete_album_deferred"
-				return nil
-			}
-			file.image = samples[0]
-			observations = append(observations, fmt.Sprintf("Вложение %d (видео): %s", i+1, description))
-		} else {
-			file.image, _, err = u.autopilotReadPostImage(member)
-			if err != nil {
-				return autopilotBudgetError(ctx)
-			}
-			samples = [][]byte{file.image}
-		}
-		if len(samples) > 2 {
-			samples = [][]byte{samples[0], samples[len(samples)-1]}
-		}
-		for _, frame := range samples {
-			if imgx.ValidateStatic(frame) != nil {
-				return nil
-			}
-		}
-		total += len(file.image) + len(file.video)
-		if total > autopilotAlbumMaxBytes {
-			entry["outcome"] = "album_size_limit"
-			return nil
-		}
-		files = append(files, file)
-		frames = append(frames, samples...)
-		counts = append(counts, len(samples))
+		return data, nil
+	}, u.readAutopilotAlbumVideo)
+	if err != nil {
+		return err
 	}
-	observation := strings.Join(observations, "\n")
-	if len(observation) > 60000 {
+	if len(prepared.files) != len(album) {
+		entry["outcome"] = "complete_album_deferred"
 		return nil
 	}
+	files, frames, counts, observation := prepared.files, prepared.frames, prepared.counts, prepared.observation
 	item := jx.Merge(post, jx.M{"gallery": album, "_album_frame_counts": counts})
 	entry["outcome"], entry["media_frames_prepared"] = "vision_model_pending", len(frames)
 	analysis, _, err := u.analyzeCandidateVision(frames, item, EmptyHistory(), job.Topic, nil, observation)
