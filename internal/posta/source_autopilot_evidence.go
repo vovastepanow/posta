@@ -39,20 +39,24 @@ func recordAutopilotPostEvidence(ctx context.Context, database *db.DB, job *auto
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising,input_revision)
-			VALUES($1,$2,$3,$4,$5,$6,
-			COALESCE((SELECT min(published_at) FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4),$7),
-			$8,$9,$10,$11,$12)
-			ON CONFLICT(scope,topic_key,source_id,post_hash,policy_version) DO UPDATE SET
-			content_hash=EXCLUDED.content_hash,observed_at=EXCLUDED.observed_at,relevant=EXCLUDED.relevant,
-			eligible=EXCLUDED.eligible,advertising=EXCLUDED.advertising,input_revision=EXCLUDED.input_revision
-			WHERE EXCLUDED.observed_at >= `+autopilotFullRecheckEpochSQL+` AND (
-				source_autopilot_post_evidence.observed_at < `+autopilotFullRecheckEpochSQL+` OR
-				(EXCLUDED.input_revision<>'' AND EXCLUDED.input_revision<>source_autopilot_post_evidence.input_revision))`,
-			job.Scope, job.TopicKey, source, e.PostHash, e.ContentHash, TopicProfileVersion, e.PublishedAt, e.ObservedAt, e.Relevant, e.Eligible, e.Advertising, revision)
-		return err
+		return writeAutopilotPostEvidenceTx(ctx, tx, job, source, e, revision)
 	})
 }
+
+func writeAutopilotPostEvidenceTx(ctx context.Context, tx pgx.Tx, job *autopilotJob, source string, e autopilotPostEvidence, revision string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising,input_revision)
+		VALUES($1,$2,$3,$4,$5,$6,
+		COALESCE((SELECT min(published_at) FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4),$7),
+		$8,$9,$10,$11,$12)
+		ON CONFLICT(scope,topic_key,source_id,post_hash,policy_version) DO UPDATE SET
+		content_hash=EXCLUDED.content_hash,observed_at=EXCLUDED.observed_at,relevant=EXCLUDED.relevant,
+		eligible=EXCLUDED.eligible,advertising=EXCLUDED.advertising,input_revision=EXCLUDED.input_revision
+		WHERE EXCLUDED.observed_at >= `+autopilotFullRecheckEpochSQL+` AND (
+			source_autopilot_post_evidence.observed_at < `+autopilotFullRecheckEpochSQL+` OR
+			(EXCLUDED.input_revision<>'' AND EXCLUDED.input_revision<>source_autopilot_post_evidence.input_revision))`,
+		job.Scope, job.TopicKey, source, e.PostHash, e.ContentHash, TopicProfileVersion, e.PublishedAt, e.ObservedAt, e.Relevant, e.Eligible, e.Advertising, revision)
+	return err
+}}
 
 type autopilotEvidenceStats struct {
 	Evaluated, Relevant, Eligible, Advertising, Duplicates, FreshUnique, CuratedUnique, SuccessfulPasses int

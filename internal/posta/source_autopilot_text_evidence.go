@@ -223,6 +223,14 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			entry["outcome"] = "complete_media_deferred"
 			continue
 		}
+		// Only reuse the original representation, not an article-only fallback.
+		if reused, err := a.reuseDirectFeedAssessment(ctx, job, source, original); err != nil {
+			return err
+		} else if reused {
+			entry["outcome"] = "reused_direct_assessment"
+			entry["cached_eligible"] = true
+			continue
+		}
 		if album, _ := completePostAlbum(post); len(album) > 1 {
 			entry["outcome"] = "complete_album_deferred"
 			if PostItemHasVideo(post) {
