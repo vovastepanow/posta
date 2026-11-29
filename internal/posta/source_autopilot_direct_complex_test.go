@@ -126,15 +126,21 @@ func TestAutopilotDirectComplexPostgres(t *testing.T) {
  saved=jx.Unmarshal(raw)
  if !autopilotDirectPostProof(source,saved,jx.Unmarshal(proof),time.Now().Unix()) {t.Fatal("video proof invalid")}
  if a.MediaExisting(jx.Str(saved,"video_local"))=="" || a.MediaExisting(jx.Str(saved,"image_local"))=="" {t.Fatal("video or poster missing")}
- found:=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return id==source})
+ // Exercise the same source-policy snapshot used by interactive inventory search.
+ inventoryUser:=a.User(ctx,owner,nil)
+ searchVideo:=func(blocked []string,allowed func(string)bool) []publicInventoryCandidate {
+  sources:=inventoryUser.directInventorySearchSources(ctx,blocked,allowed)
+  return inventoryUser.searchDirectPublicMedia(ctx,"спектрофотометрия",sources,allowed)
+ }
+ found:=searchVideo([]string{},func(id string)bool{return id==source})
  if len(found)!=1 || CandidatePostKey(found[0].post)!=CandidatePostKey(video) {t.Fatalf("neutral video search=%v",found)}
- if found=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{source},func(id string)bool{return true});len(found)!=0 {t.Fatal("blocked source searchable")}
- if found=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return false});len(found)!=0 {t.Fatal("disallowed source searchable")}
+ if found=searchVideo([]string{source},func(id string)bool{return true});len(found)!=0 {t.Fatal("blocked source searchable")}
+ if found=searchVideo([]string{},func(id string)bool{return false});len(found)!=0 {t.Fatal("disallowed source searchable")}
 
  if err=a.deliverAutopilotDirectTopicContent(ctx,job);err!=nil {t.Fatal(err)}
  if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM pool_items WHERE user_id=$1 AND data->>'video_local'=$2`,owner,jx.Str(saved,"video_local")).Scan(&count);err!=nil || count!=1 {t.Fatalf("video delivery: %d %v",count,err)}
  if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(video));err!=nil {t.Fatal(err)}
- if found=a.User(ctx,owner,nil).searchDirectPublicMedia(ctx,"спектрофотометрия",[]string{},func(id string)bool{return id==source});len(found)!=0 {t.Fatal("edited video still searchable")}
+ if found=searchVideo([]string{},func(id string)bool{return id==source});len(found)!=0 {t.Fatal("edited video still searchable")}
 
  // Mixed albums need a complete joint assessment, but must never publish
  // the partial video-only observation as a description of the entire album.
