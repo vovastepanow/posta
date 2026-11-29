@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -38,67 +35,6 @@ var ErrPublishUncertain = errors.New("результат публикации н
 
 func uncertainPublish(message string) error {
 	return fmt.Errorf("%s Проверьте целевой канал перед повтором: %w", message, ErrPublishUncertain)
-}
-
-var postIDRe = regexp.MustCompile(`^[a-f0-9]{12}$`)
-
-func (a *App) OutboxMediaDir(postID string) (string, error) {
-	if !postIDRe.MatchString(postID) {
-		return "", Bad("Некорректный номер поста.")
-	}
-	return filepath.Join(a.Cfg.DataDir, "outbox", postID), nil
-}
-
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
-	}
-	return out.Close()
-}
-
-// outboxMediaMove — файлы поста — в папку поста (и из временной папки, и из кэша сайта).
-func (a *App) outboxMediaMove(from, postID string, media []jx.M) ([]jx.M, error) {
-	to, err := a.OutboxMediaDir(postID)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(to, 0o775); err != nil {
-		return nil, Bad("Не удалось создать папку поста.")
-	}
-	var out []jx.M
-	for i, f := range media {
-		src := jx.Str(f, "path")
-		if src == "" || !fileExists(src) {
-			os.RemoveAll(to)
-			return nil, Bad("Не удалось сохранить файлы поста: файл пропал до постановки.")
-		}
-		dest := filepath.Join(to, filepath.Base(src))
-		if fileExists(dest) {
-			dest = filepath.Join(to, fmt.Sprintf("%d-%s", i, filepath.Base(src)))
-		}
-		if err := copyFile(src, dest); err != nil {
-			os.RemoveAll(to)
-			return nil, Bad("Не удалось сохранить файлы поста.")
-		}
-		g := jx.Copy(f)
-		g["path"] = dest
- if cover:=jx.Str(f,"cover_path");cover!=""{cd:=filepath.Join(to,fmt.Sprintf("cover-%d.jpg",i));if err:=copyFile(cover,cd);err!=nil{os.RemoveAll(to);return nil,Bad("Не удалось сохранить обложку видео.")};g["cover_path"]=cd}
-		out = append(out, g)
-	}
-	if from != "" && strings.HasPrefix(from, os.TempDir()) {
-		os.RemoveAll(from)
-	}
-	return out, nil
 }
 
 // PublishArticleInput — признак статьи для записи очереди.
@@ -246,27 +182,12 @@ func (u *U) OutboxDuplicatePost(postID string, publishAt int64) (jx.M, error) {
 	if err := os.MkdirAll(to, 0o775); err != nil {
 		return nil, Bad("Не удалось создать папку поста.")
 	}
-	var media []jx.M
-	for _, f := range jx.Maps(src, "media") {
-		original := jx.Str(f, "path")
-		dest := filepath.Join(to, fmt.Sprintf("media-%d%s", len(media), filepath.Ext(original)))
-		if !outboxRegularFile(from, original) || copyFile(original, dest) != nil {
-			os.RemoveAll(to)
-			return nil, Bad("Не удалось скопировать файлы поста.")
-		}
-		g := jx.Copy(f)
-		g["path"] = dest
-		if cover := jx.Str(f, "cover_path"); cover != "" {
-			// Cover and attachment namespaces must be disjoint even when
-			// a source filename happens to match a later attachment.
-			dest := filepath.Join(to, fmt.Sprintf("cover-%d%s", len(media), filepath.Ext(cover)))
-			if !outboxRegularFile(from, cover) || copyFile(cover, dest) != nil {
-				os.RemoveAll(to)
-				return nil, Bad("Не удалось скопировать обложку видео.")
-			}
-			g["cover_path"] = dest
-		}
-		media = append(media, g)
+	media, err := copyOutboxMedia(to, jx.Maps(src, "media"), func(path string) bool {
+		return outboxRegularFile(from, path)
+	})
+	if err != nil {
+		os.RemoveAll(to)
+		return nil, err
 	}
 	cp := jx.Merge(src, jx.M{"id": id, "created_at": now(), "publish_at": publishAt, "slot_at": nil, "slot": false, "status": "queued", "attempts": 0, "error": "",
 		"next_try_at": 0, "group": randHex(6), "media": media})

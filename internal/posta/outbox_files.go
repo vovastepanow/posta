@@ -2,8 +2,11 @@ package posta
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"posta/internal/jx"
@@ -123,3 +126,75 @@ func outboxRepairDestination(root, dest string) bool {
 	}
 	return true
 }
+
+var postIDRe = regexp.MustCompile(`^[a-f0-9]{12}$`)
+
+func (a *App) OutboxMediaDir(postID string) (string, error) {
+	if !postIDRe.MatchString(postID) {
+		return "", Bad("Некорректный номер поста.")
+	}
+	return filepath.Join(a.Cfg.DataDir, "outbox", postID), nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+// outboxMediaMove — файлы поста — в папку поста (и из временной папки, и из кэша сайта).
+func (a *App) outboxMediaMove(from, postID string, media []jx.M) ([]jx.M, error) {
+	to, err := a.OutboxMediaDir(postID)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(to, 0o775); err != nil {
+		return nil, Bad("Не удалось создать папку поста.")
+	}
+	out, err := copyOutboxMedia(to, media, fileExists)
+	if err != nil {
+		os.RemoveAll(to)
+		return nil, err
+	}
+	if from != "" && strings.HasPrefix(from, os.TempDir()) {
+		os.RemoveAll(from)
+	}
+	return out, nil
+}
+
+// Attachments and covers use disjoint names. The same copying operation
+// serves both a newly prepared post and a duplicate of an existing post;
+// each caller supplies its own source-path validation and cleanup.
+func copyOutboxMedia(to string, media []jx.M, sourceAllowed func(string) bool) ([]jx.M, error) {
+	var out []jx.M
+	for i, f := range media {
+		src := jx.Str(f, "path")
+		dest := filepath.Join(to, fmt.Sprintf("media-%d%s", i, filepath.Ext(src)))
+		if src == "" || !sourceAllowed(src) || copyFile(src, dest) != nil {
+			return nil, Bad("Не удалось сохранить файлы поста.")
+		}
+		g := jx.Copy(f)
+		g["path"] = dest
+		if cover := jx.Str(f, "cover_path"); cover != "" {
+			dest := filepath.Join(to, fmt.Sprintf("cover-%d%s", i, filepath.Ext(cover)))
+			if !sourceAllowed(cover) || copyFile(cover, dest) != nil {
+				return nil, Bad("Не удалось сохранить обложку видео.")
+			}
+			g["cover_path"] = dest
+		}
+		out = append(out, g)
+	}
+	return out, nil
+}
+
