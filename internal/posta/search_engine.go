@@ -151,8 +151,10 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 	ctx, cancel := context.WithTimeout(u.Ctx, budget)
 	defer cancel()
 	groups := map[string][]SearchBackend{}
+	planned := map[string]int{}
 	var order []string
 	for _, b := range backends {
+		planned[b.Name] += min(len(b.Terms(plan)), 2)
 		// YouTube, news and vc/dtf share a result category, not a rate limit.
 		// Run them independently so a slow YouTube lookup cannot starve RSS.
 		group := b.Platform
@@ -203,9 +205,20 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 	got := map[string][]jx.M{}
 	counts := map[string]int{}
 	statuses := map[string]string{}
+	completed := map[string]int{}
+	failed := map[string]bool{}
+	uncertain := map[string]bool{}
 	accept := func(r result) {
 		got[r.plat] = append(got[r.plat], r.posts...)
 		counts[r.name] += len(r.posts)
+		completed[r.name]++
+		switch r.status {
+		case "unavailable":
+			failed[r.name] = true
+		case "ok", "empty":
+		default:
+			uncertain[r.name] = true
+		}
 		recordAutopilotBackendStatus(statuses, r.name, r.status)
 	}
 	timedOut := false
@@ -224,12 +237,20 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 		r := <-results
 		accept(r)
 	}
-	if timedOut {
-		for _, b := range backends {
-			if _, observed := counts[b.Name]; !observed && len(b.Terms(plan)) > 0 {
-				recordAutopilotBackendStatus(statuses, b.Name, "unavailable")
-			}
+	// One empty response cannot establish an empty search when another
+	// planned query failed, was cancelled, or had an unknown outcome.
+	// Keep positive results even if the remaining queries did not complete.
+	for name, n := range planned {
+		if n == 0 || statuses[name] == "ok" {
+			continue
 		}
+		if completed[name] < n || failed[name] {
+			statuses[name] = "unavailable"
+		} else if uncertain[name] {
+			delete(statuses, name)
+		}
+	}
+	if timedOut || ctx.Err() != nil {
 		u.Log("Поиск: истёк общий бюджет; оставшиеся запросы отменены.")
 	}
 	u.Log("%s", searchCountsLine(plan, counts))

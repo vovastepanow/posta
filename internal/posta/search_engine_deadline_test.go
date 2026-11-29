@@ -57,3 +57,37 @@ func TestCancelledFetchDoesNotChargeParentGate(t *testing.T) {
 		t.Fatalf("live fetch blocked: %v %d", err, calls)
 	}
 }
+
+func TestSearchEnginePartialEmptyIsNotConfirmed(t *testing.T) {
+	terms := func(QueryPlan) []string { return []string{"one", "two"} }
+	backends := []SearchBackend{{Name: "partial", Platform: "partial", Terms: terms}}
+	for _, tc := range []struct {
+		name, first, second, want string
+	}{
+		{"cancelled", "empty", "cancelled", "unavailable"},
+		{"failed", "empty", "unavailable", "unavailable"},
+		{"unknown", "empty", "unknown", ""},
+		{"complete", "empty", "empty", "empty"},
+		{"positive", "ok", "cancelled", "ok"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			u := (&App{}).User(context.Background(), "", nil)
+			_, _, statuses := u.searchEngineRunBackends(QueryPlan{}, 0, 100*time.Millisecond, backends, func(worker *U, _ SearchBackend, q string, _ int) ([]jx.M, string) {
+				if q == "one" {
+					if tc.first == "ok" {
+						return []jx.M{{"text": "found"}}, "ok"
+					}
+					return nil, tc.first
+				}
+				if tc.second == "cancelled" {
+					<-worker.Ctx.Done()
+					return nil, "unavailable"
+				}
+				return nil, tc.second
+			})
+			if got := statuses["partial"]; got != tc.want {
+				t.Fatalf("status=%q want %q", got, tc.want)
+			}
+		})
+	}
+}
