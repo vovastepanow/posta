@@ -207,6 +207,9 @@ func markAutopilotEditorialListing(feed, final string, posts []jx.M) {
 	for _, post := range posts {
 		if autopilotEditorialFeedIdentity(feed, post) {
 			post["public_rss_listing"] = strings.TrimPrefix(source, "rss:")
+			if jx.Str(post, "source_url") == "" {
+				post["source_url"] = jx.Str(post, "url")
+			}
 		}
 	}
 }

@@ -194,3 +194,25 @@ func TestSharedSourceLockAcrossAppsPostgres(t *testing.T) {
 		t.Fatalf("source fetched %d times, want 1", calls)
 	}
 }
+
+func TestSharedPublicPostPreservesVerifiedPublisher(t *testing.T) {
+	for _, tc := range []struct {
+		platform, id, author, link string
+	}{
+		{PlatformTelegram, "cached_channel", "https://t.me/cached_channel", "https://t.me/cached_channel/123"},
+		{PlatformOK, "1234567890123", "https://ok.ru/group/1234567890123", "https://ok.ru/group/1234567890123/topic/42"},
+		{PlatformVK, "club12345", "https://vk.com/club12345", "https://vk.com/wall-12345_8"},
+	} {
+		post := jx.M{"source_url": tc.author, "url": tc.link}
+		normalizeSharedPublicPost(tc.platform, tc.id, post)
+		if jx.Str(post, "source_url") != tc.author || jx.Str(post, "url") != tc.link ||
+			!autopilotPostMatchesSource(SourceIDFor(tc.platform, tc.id), post) {
+			t.Fatalf("shared collection lost attribution: %v", post)
+		}
+	}
+	post := jx.M{"url": "https://example.org/article"}
+	normalizeSharedPublicPost(PlatformRSS, "https://example.org/feed", post)
+	if jx.Str(post, "source_url") != jx.Str(post, "url") {
+		t.Fatal("legacy article URL fallback lost")
+	}
+}

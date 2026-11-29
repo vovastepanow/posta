@@ -260,14 +260,7 @@ func (a *App) collectPublicTopic(ctx context.Context, topic string, lastDone int
 				}
 			}
 			for _, p := range posts {
-				if s.platform == PlatformDvach || s.platform == Platform4chan {
-					continue
-				}
-				p["source_key"] = SourceIDFor(s.platform, id)
-				p["source_url"] = jx.Str(p, "url")
-				if !jx.Has(p, "video") {
-					p["video"] = ""
-				}
+				normalizeSharedPublicPost(s.platform, id, p)
 			}
 			a.storePublicPosts(ctx, s.platform, SourceIDFor(s.platform, id), posts)
 			observationSource := SourceIDFor(s.platform, id)
@@ -286,6 +279,22 @@ func (a *App) collectPublicTopic(ctx context.Context, topic string, lastDone int
 		}
 	}
 	return completed, len(sources)
+}
+
+// Preserve the parser's verified publisher URL. Replacing it with the
+// individual post URL loses author attribution for Telegram, OK, Rutube
+// and other native sources when the same post enters the shared index.
+func normalizeSharedPublicPost(platform, id string, post jx.M) {
+	if platform == PlatformDvach || platform == Platform4chan {
+		return
+	}
+	post["source_key"] = SourceIDFor(platform, id)
+	if jx.Str(post, "source_url") == "" {
+		post["source_url"] = jx.Str(post, "url")
+	}
+	if !jx.Has(post, "video") {
+		post["video"] = ""
+	}
 }
 
 // withSharedSourceLock serializes public source fetches across processes.
