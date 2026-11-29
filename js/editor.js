@@ -1,7 +1,7 @@
 // editor.js — модальный редактор поста: медиа, текст, версии и отправка.
 import { VIDEO_ICON, api, el, pluralRu } from './core.js';
 import { formatWhen, pickDateTime } from './date-picker.js';
-import { cloneDraft,draftFor,draftPayload,draftProblem,draftNeedsQueue } from './editor-variants.js';
+import { cloneDraft, clonePoll, cloneExtras, cloneEditorMedia, draftFor, draftPayload, draftProblem, draftNeedsQueue } from './editor-variants.js';
 import { targetCapabilities, commonCapabilities, commonPollLimits, targetTextLimit, mediaKind, attachmentError, extraActive, extraAvailability, EXTRA_KEYS, standaloneExtra } from './editor-capabilities.js';
 
 const button = (className, textContent, onclick, extra = {}) => el('button', { type: 'button', className, textContent, onclick, ...extra });
@@ -20,7 +20,10 @@ const selectedTargets = (all = allSelectedTargets()) => {
     const shared=all.filter(t=>!Object.hasOwn(session.variants,t.value));
     return shared.length?shared:all;
 };
-const editingDraft=()=>({text:ui.text.value,media:session.media.map(m=>({...m})),tags:[...session.tags],poll:clonePoll(session.poll),extras:cloneExtras(session.extras)});
+const editingDraft = () => ({
+    text: ui.text.value, media: cloneEditorMedia(session.media), tags: [...session.tags],
+    poll: clonePoll(session.poll), extras: cloneExtras(session.extras),
+});
 function syncEditorDraft(){
     const d=editingDraft();
     if(session.editTarget)session.variants[session.editTarget]=d;
@@ -29,9 +32,7 @@ function syncEditorDraft(){
 }
 const anyQueueOnly = (all = allSelectedTargets()) => all.some(t => draftNeedsQueue(draftFor(session.base, session.variants, t.value)));
 const currentCapabilities = () => commonCapabilities(selectedTargets());
-const clonePoll = p => p ? {question:p.question || '',options:[...(p.options || [])],multiple:Boolean(p.multiple),duration_minutes:p.duration_minutes || 1440,quiz:!!p.quiz,correct_answer:p.correct_answer||'',explanation:p.explanation||'',close_minutes:p.close_minutes||0,public:!!p.public,with_content:!!p.with_content} : null;
 const fileKind = f => /\.tgs$/i.test(f.name) ? 'sticker' : /\.(pdf|txt|csv|zip|docx|xlsx|pptx)$/i.test(f.name) || f.type==='application/pdf' ? 'document' : /\.(ogg|opus)$/i.test(f.name) ? 'voice' : /^(audio\/mpeg|audio\/mp4|audio\/x-m4a)$/i.test(f.type) || /\.(mp3|m4a)$/i.test(f.name) ? 'audio' : f.type.startsWith('video') ? 'video' : f.type.startsWith('image') ? 'image' : '';
-const cloneExtras = e => ({buttons:(e?.buttons || []).map(b=>({...b})),silent:!!e?.silent,protect:!!e?.protect,spoiler:!!e?.spoiler,preview:e?.preview || 'default',location:e?.location?{...e.location}:null,contact:e?.contact?{...e.contact}:null,signed:!!e?.signed,close_comments:!!e?.close_comments,mark_as_ads:!!e?.mark_as_ads,copyright:e?.copyright||'',link_attachment:e?.link_attachment||'',vk_geo:e?.vk_geo||'',alt_text:e?.alt_text||'',topic_tag:e?.topic_tag||'',yt_privacy:e?.yt_privacy||'',yt_audience:e?.yt_audience||'',yt_tags:e?.yt_tags||'',yt_category:e?.yt_category||'',yt_license:e?.yt_license||'',styled_text:!!e?.styled_text,max_sticker:e?.max_sticker||'',first_comment:e?.first_comment||'',paid_partnership:!!e?.paid_partnership,made_with_ai:!!e?.made_with_ai,x_reply_settings:e?.x_reply_settings||'',ig_story:!!e?.ig_story,ig_cover_seconds:e?.ig_cover_seconds||''});
 const EXTRA_LABELS = {ig_story:'Опубликовать как Stories (без подписи)',silent:'Без звукового уведомления',protect:'Запретить пересылку и сохранение',spoiler:'Скрыть медиа под спойлером',signed:'Подписать запись именем автора VK',close_comments:'Закрыть комментарии',mark_as_ads:'Отметить запись VK как рекламу',paid_partnership:'Платное партнёрство X',made_with_ai:'Медиа созданы с ИИ (X)'};
 const ATTACHMENT_EXTRA_KEYS=new Set(['location','contact','max_sticker','video_cover','styled_text']);
 const EXTRA_TEXT_LABELS={ig_cover_seconds:'Кадр обложки Reels (секунды)',copyright:'Источник VK (URL)',link_attachment:'Вложение-ссылка',vk_geo:'Координаты VK (широта, долгота)',alt_text:'Описание фото для доступности',topic_tag:'Тема Threads',yt_tags:'Теги YouTube через запятую',yt_category:'ID категории YouTube'};
@@ -835,7 +836,7 @@ export function openPostEditor(options) {
     options.picked = [...options.picked];
     const draft = options.savedDraft || drafts.get(options.key);
     const variants=Object.fromEntries(Object.entries(draft?.variants||{}).filter(([v])=>options.targets.some(t=>t.value===v)).map(([v,d])=>[v,cloneDraft(d)]));
-    session = { options,editTarget:'',base:null,variants, media: (draft ? draft.media : options.media).map(m => ({ ...m })), poll: clonePoll(draft && Object.hasOwn(draft,'poll') ? draft.poll : options.poll), extras:cloneExtras(draft && Object.hasOwn(draft,'extras') ? draft.extras : options.extras), dragFrom: null, tags: [...(draft?.tags || options.hashtags || [])] };
+    session = { options,editTarget:'',base:null,variants, media: cloneEditorMedia(draft ? draft.media : options.media), poll: clonePoll(draft && Object.hasOwn(draft,'poll') ? draft.poll : options.poll), extras:cloneExtras(draft && Object.hasOwn(draft,'extras') ? draft.extras : options.extras), dragFrom: null, tags: [...(draft?.tags || options.hashtags || [])] };
     ui.text.value = draft ? draft.text : (options.original || '');
     syncEditorDraft();
     if (anyQueueOnly() && options.mode === 'native') options.mode = 'queue';

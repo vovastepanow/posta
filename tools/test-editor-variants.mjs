@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {cloneDraft,draftFor,draftPayload,draftProblem,draftNeedsQueue,draftHasContent,payloadAllowsSourceLink} from '../js/editor-variants.js';
+import {cloneDraft,cloneEditorMedia,clonePoll,cloneExtras,draftFor,draftPayload,draftProblem,draftNeedsQueue,draftHasContent,payloadAllowsSourceLink} from '../js/editor-variants.js';
 const base={text:'A',media:[{kind:'photo',src:'https://example.com/a.jpg'}],tags:['#a'],poll:null,extras:{}};
 const tg={value:'tg:main'};
 const x={value:'x:1',capabilities:{platform:'x',kinds:['photo'],mediaMax:4,textLimit:[280,280],poll:false,extras:['first_comment']}};
@@ -45,3 +45,23 @@ assert.deepEqual(editorDestinationSelection(destinations,['primary','group','sec
 assert.throws(()=>editorDestinationSelection(destinations,['missing'],'primary'));
 
 assert.notEqual(editorRecordKey({url:'https://example.org/1',source_url:'https://example.org/feed'}),editorRecordKey({url:'https://example.org/2',source_url:'https://example.org/feed'}));
+
+const fileIdentity = { name: 'cover.jpg' };
+const initialMedia = [{kind:'video',src:'video',cover:{name:'cover.jpg',file:fileIdentity}}];
+const mediaCopy = cloneEditorMedia(initialMedia);
+mediaCopy[0].cover.name = 'new name';
+assert.equal(initialMedia[0].cover.name, 'cover.jpg');
+assert.equal(mediaCopy[0].cover.file, fileIdentity);
+const initialPoll = {question:'Q',options:['A','B'],multiple:1};
+const pollCopy = clonePoll(initialPoll);
+pollCopy.options.push('C');
+assert.deepEqual(initialPoll.options, ['A','B']);
+assert.equal(pollCopy.multiple, true);
+assert.equal(pollCopy.duration_minutes, 1440);
+const initialExtras = {buttons:[{text:'A',url:'https://example.com'}],location:{latitude:'1',longitude:'2'}};
+const extrasCopy = cloneExtras(initialExtras);
+extrasCopy.buttons[0].text = 'B';
+extrasCopy.location.latitude = '3';
+assert.equal(initialExtras.buttons[0].text, 'A');
+assert.equal(initialExtras.location.latitude, '1');
+assert.equal(extrasCopy.preview, 'default');

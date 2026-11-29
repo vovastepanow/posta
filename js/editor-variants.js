@@ -2,8 +2,17 @@
 // mutate the shared post or another resource's media, poll or settings.
 import { extraError, standaloneExtra, validateTarget, mediaKind, EXTRA_KEYS, extraActive,targetCapabilities } from './editor-capabilities.js';
 import { plainStyledText } from './source-format.js';
+export function cloneEditorMedia(media = []) {
+    return media.map(item => ({ ...item, cover: item.cover ? { ...item.cover } : undefined }));
+}
+
+// Form normalization is deliberately separate from copying a saved draft:
+// server fields that are not controls must not be added to editor payloads.
+export const clonePoll = p => p ? {question:p.question || '',options:[...(p.options || [])],multiple:Boolean(p.multiple),duration_minutes:p.duration_minutes || 1440,quiz:!!p.quiz,correct_answer:p.correct_answer||'',explanation:p.explanation||'',close_minutes:p.close_minutes||0,public:!!p.public,with_content:!!p.with_content} : null;
+export const cloneExtras = e => ({buttons:(e?.buttons || []).map(b=>({...b})),silent:!!e?.silent,protect:!!e?.protect,spoiler:!!e?.spoiler,preview:e?.preview || 'default',location:e?.location?{...e.location}:null,contact:e?.contact?{...e.contact}:null,signed:!!e?.signed,close_comments:!!e?.close_comments,mark_as_ads:!!e?.mark_as_ads,copyright:e?.copyright||'',link_attachment:e?.link_attachment||'',vk_geo:e?.vk_geo||'',alt_text:e?.alt_text||'',topic_tag:e?.topic_tag||'',yt_privacy:e?.yt_privacy||'',yt_audience:e?.yt_audience||'',yt_tags:e?.yt_tags||'',yt_category:e?.yt_category||'',yt_license:e?.yt_license||'',styled_text:!!e?.styled_text,max_sticker:e?.max_sticker||'',first_comment:e?.first_comment||'',paid_partnership:!!e?.paid_partnership,made_with_ai:!!e?.made_with_ai,x_reply_settings:e?.x_reply_settings||'',ig_story:!!e?.ig_story,ig_cover_seconds:e?.ig_cover_seconds||''});
+
 export function cloneDraft(d={}) {
-    return {text:String(d.text||''),media:(d.media||[]).map(m=>({...m,cover:m.cover?{...m.cover}:undefined})),tags:[...(d.tags||[])],
+    return {text:String(d.text||''),media:cloneEditorMedia(d.media||[]),tags:[...(d.tags||[])],
         poll:d.poll?{...d.poll,options:[...(d.poll.options||[])]}:null,extras:structuredClone(d.extras||{})};
 }
 export function draftFor(base,variants,target) {
