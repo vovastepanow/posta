@@ -1,0 +1,78 @@
+package posta
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"testing"
+	"time"
+
+	"posta/internal/db"
+	"posta/internal/jx"
+)
+
+func TestCachedListingCandidatesRequireExactPublicIdentity(t *testing.T) {
+	at := time.Now()
+	const id = "cached_channel"
+	date := at.UTC().Format(time.RFC3339)
+	page := fmt.Sprintf(`<div class="tgme_widget_message" data-post="%s/123"><div class="tgme_widget_message_text">Публичный материал для проверки.</div><time datetime="%s"></time></div>`, id, date)
+	res := FetchResultURL{URL:"https://t.me/s/"+id, FetchResult:FetchResult{OK:true,Status:200,Bytes:[]byte(page)}}
+	got := autopilotCachedListingCandidates(PlatformTelegram,id,"telegram:"+id,res,at.Unix())
+	if len(got)!=1 || !autopilotPostMatchesSource("telegram:"+id,got[0]) {
+		t.Fatalf("cached public post not found: %v",got)
+	}
+	if got=autopilotCachedListingCandidates(PlatformTelegram,id,"telegram:other_channel",res,at.Unix());len(got)!=0 {
+		t.Fatal("foreign publisher accepted")
+	}
+	res.Status=206
+	if got=autopilotCachedListingCandidates(PlatformTelegram,id,"telegram:"+id,res,at.Unix());len(got)!=0 {
+		t.Fatal("partial listing accepted")
+	}
+	res.Status=200
+	res.URL="https://evil.example/s/"+id
+	if got=autopilotCachedListingCandidates(PlatformTelegram,id,"telegram:"+id,res,at.Unix());len(got)!=0 {
+		t.Fatal("foreign origin accepted")
+	}
+}
+
+func TestAutopilotCachedDiscoveryPostgres(t *testing.T) {
+	dsn:=os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
+	if dsn=="" {t.Skip("requires isolated database")}
+	ctx:=context.Background()
+	d,err:=db.Open(ctx,dsn)
+	if err!=nil {t.Fatal(err)}
+	defer d.Close()
+	if _,err=d.Migrate(ctx);err!=nil {t.Fatal(err)}
+	a:=&App{DB:d,autopilotListings:NewMemCache(8)}
+	if err=a.LoadCatalog(ctx);err!=nil {t.Fatal(err)}
+	topic:="cached discovery "+randHex(6)
+	key:=autopilotTopicKey(topic)
+	job:=&autopilotJob{Scope:autopilotAutoScope,Kind:autopilotAutoKind,Topic:topic,TopicKey:key}
+	at:=time.Now()
+	date:=at.UTC().Format(time.RFC3339)
+	for i, id := range []string{"cached_good_channel","cached_excluded_channel","cached_old_channel","cached_other_topic"} {
+		source:="telegram:"+id
+		k:=key
+		if i==3 {k=autopilotTopicKey(topic+" other")}
+		defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_collection_passes WHERE scope='public' AND topic_key=$1 AND source_id=$2`,k,source)
+		defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_sources WHERE scope='public' AND topic_key=$1 AND source_id=$2`,k,source)
+		if _,err=d.Pool.Exec(ctx,`INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,policy_version,first_seen_at)
+			VALUES('public',$1,$2,'rejected',$3,$4)`,k,source,TopicProfileVersion,at.Unix());err!=nil {t.Fatal(err)}
+		fetched:=at.Unix()
+		if i==2 {fetched=at.Add(-time.Hour).Unix()}
+		if _,err=d.Pool.Exec(ctx,`INSERT INTO source_autopilot_collection_passes(scope,topic_key,source_id,slot,fetched_at,fetched_count)
+			VALUES('public',$1,$2,1,$3,1)`,k,source,fetched);err!=nil {t.Fatal(err)}
+		page:=fmt.Sprintf(`<div class="tgme_widget_message" data-post="%s/123"><div class="tgme_widget_message_text">Публичный материал для проверки.</div><time datetime="%s"></time></div>`,id,date)
+		a.rememberAutopilotListing(source,FetchResultURL{URL:"https://t.me/s/"+id,FetchResult:FetchResult{OK:true,Status:200,Bytes:[]byte(page)}},1)
+	}
+	defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_overrides WHERE scope='public' AND topic_key=$1`,key)
+	if _,err=d.Pool.Exec(ctx,`INSERT INTO source_autopilot_overrides(scope,topic_key,source_id,owner_id,decision)
+		VALUES('public',$1,'telegram:cached_excluded_channel','','excluded')`,key);err!=nil {t.Fatal(err)}
+	got,err:=a.autopilotCachedDiscoveryPosts(ctx,job)
+	if err!=nil || len(got[PlatformTelegram])!=1 || !autopilotPostMatchesSource("telegram:cached_good_channel",got[PlatformTelegram][0]) {t.Fatalf("cached discovery=%v %v",got,err)}
+	var count int
+	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM source_autopilot_collection_passes WHERE scope='public' AND topic_key=$1`,key).Scan(&count);err!=nil || count!=3 {t.Fatalf("cache fabricated a fetch: %d %v",count,err)}
+	var state string
+	if err=d.Pool.QueryRow(ctx,`SELECT state FROM source_autopilot_sources WHERE scope='public' AND topic_key=$1 AND source_id='telegram:cached_good_channel'`,key).Scan(&state);err!=nil || state!="rejected" {t.Fatalf("cached discovery promoted source: %s %v",state,err)}
+	if jx.Str(got[PlatformTelegram][0],"url")!="https://t.me/cached_good_channel/123" {t.Fatalf("unexpected post URL: %v",got)}
+}

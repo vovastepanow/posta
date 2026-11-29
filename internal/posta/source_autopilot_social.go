@@ -138,6 +138,9 @@ func autopilotVKDirectoryCandidates(query string, fetch func(string, int64, time
 }
 
 func autopilotPublicSocialPosts(platform, id string, res FetchResultURL) ([]jx.M, error) {
+	if res.Status == 206 {
+		return nil, errors.New("partial public social listing")
+	}
 	u, err := url.Parse(res.URL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
 		return nil, errors.New("unexpected public social URL")
