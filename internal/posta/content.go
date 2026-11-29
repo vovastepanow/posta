@@ -10,7 +10,6 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
-	"math/bits"
 	"net"
 	"net/url"
 	"os"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	xdraw "golang.org/x/image/draw"
 
 	"posta/internal/config"
 	"posta/internal/imgx"
@@ -1283,60 +1281,6 @@ func (u *U) PruneDeadPoolItems(dryRun, force, logIt bool) jx.M {
 		u.Log("Проверка тредов: проверено %d, удалённых тредов %d, убрано записей из пула: %d.", len(states), gone, removed)
 	}
 	return jx.M{"threads": len(states), "gone": gone, "removed": removed}
-}
-
-// ---- Повторы: отпечаток картинки (dHash 256 бит) ----
-
-// ImagePhash — отпечаток (64 hex-символа): одинаков у пережатой, уменьшенной копии. "" — не картинка.
-func ImagePhash(data []byte) string {
-	src, err := imgx.Decode(data)
-	if err != nil {
-		return ""
-	}
-	small := image.NewRGBA(image.Rect(0, 0, 17, 16))
-	xdraw.BiLinear.Scale(small, small.Bounds(), src, src.Bounds(), xdraw.Src, nil)
-	lum := func(x, y int) float64 {
-		c := small.RGBAAt(x, y)
-		return 0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)
-	}
-	var out [32]byte
-	bit := 0
-	for row := 0; row < 16; row++ {
-		for col := 0; col < 16; col++ {
-			if lum(col, row) > lum(col+1, row) {
-				out[bit/8] |= 1 << (7 - bit%8)
-			}
-			bit++
-		}
-	}
-	return hex.EncodeToString(out[:])
-}
-
-// PhashDistance — сколько бит из 256 различаются.
-func PhashDistance(a, b string) int {
-	if len(a) != 64 || len(b) != 64 {
-		return 256
-	}
-	x, err1 := hex.DecodeString(a)
-	y, err2 := hex.DecodeString(b)
-	if err1 != nil || err2 != nil {
-		return 256
-	}
-	d := 0
-	for i := range x {
-		d += bits.OnesCount8(x[i] ^ y[i])
-	}
-	return d
-}
-
-// PhashFind — первый известный отпечаток ближе PhashSameDistance или "".
-func PhashFind[V any](hash string, known map[string]V) (string, bool) {
-	for k := range known {
-		if PhashDistance(hash, k) <= config.PhashSameDistance {
-			return k, true
-		}
-	}
-	return "", false
 }
 
 // ---- 18+ и «Жесть» ----
