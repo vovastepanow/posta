@@ -1,12 +1,13 @@
 import { readFutureDraft, saveFutureDraft, clearFutureDraft } from './future-draft.js';
 // content.js — вкладка «Подбор»: тема и вторая тема, фильтры, карточка записи (карусель, видео, активность), голоса, жалобы,
 // публикация в подключённые ресурсы (панель 🚀 и редактор поста).
-import { $, ask, COUNT, DEBUG_MODE, NO_TEXT, api, apiUrl, bindMenu, chip, currentTopic, el, hide, log, onParserStateChange, onParserStatus, pluralRu, qualityText, renderTags, safeSourcePostUrl, setCurrentTopic, setMessage, show, watchParser } from './core.js';
+import { $, ask, COUNT, DEBUG_MODE, NO_TEXT, api, bindMenu, chip, currentTopic, el, hide, log, onParserStateChange, onParserStatus, pluralRu, qualityText, renderTags, safeSourcePostUrl, setCurrentTopic, setMessage, show, watchParser } from './core.js';
 import { registerViewerGallery, registerViewerPoster, videoFields } from './viewer.js';
 import { openPostEditor } from './editor.js';
 import { networkCapabilities } from './editor-capabilities.js';
 import { formatWhen } from './date-picker.js';
-import { appendEditorMedia, draftHasContent, payloadAllowsSourceLink } from './editor-variants.js';
+import { draftHasContent, payloadAllowsSourceLink } from './editor-variants.js';
+import { channelParam, createPublicationClient } from './publication-client.js';
 import { openAccountSection } from './account.js';
 import { itemCheck, videoProgress, watchVideo } from './video-pending.js';
 import { articleBrief, cardKind, clampText } from './card.js';
@@ -649,7 +650,6 @@ function channelOfTarget(value) {
 }
 
 /** ИИ-подпись и стиль канала для редактора: цель поста → запросы к серверу; стиль канала кэшируется в state.channels. */
-const channelParam = value => (value === 'tg:main' ? '' : value.slice(value.indexOf(':') + 1));
 const keepStyle = (value, style) => { const c = channelOfTarget(value); if (c) c.style = style; return style; };
 const captionTools = () => ({
     style: value => channelOfTarget(value)?.style || {},
@@ -690,6 +690,7 @@ const targetName = value => {
     const c = channelOfTarget(value);
     return c ? `${value.startsWith('tg:') ? 'Telegram' : (state.networks[c.platform]?.title || c.platform)} «${c.title || c.ref || '@' + c.username}»` : 'Ресурс';
 };
+const publishToTargets = createPublicationClient(targetName);
 
 /** Never silently discard attachments before the user selects a target. */
 function itemMedia(item) {
@@ -838,92 +839,6 @@ export async function openFutureDraft() {
             onSubmit: async (post, onProgress) => { if (!allTargets().length) throw new Error('Подключите ресурс в личном кабинете для публикации.'); const result = await publishToTargets(post, onProgress); await clearFutureDraft(key); refreshFutureDraftButtons(); return result; }
         });
     } catch (error) { log(`Не удалось открыть черновик: ${error.message}`); }
-}
-
-/** POST с файлами через XMLHttpRequest: fetch не сообщает, сколько байт ушло на сервер. */
-function postFormWithUpload(action, form, onUpload) {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.upload.addEventListener('progress', e => { if (e.lengthComputable) onUpload(Math.round(e.loaded / e.total * 100)); });
-        xhr.addEventListener('load', () => {
-            try {
-                const data = JSON.parse(xhr.responseText);
-                if (xhr.status >= 400) throw Object.assign(new Error(data?.message || `HTTP ${xhr.status}`), { status: xhr.status, data });
-                (data?.ai_log || []).forEach(log);
-                resolve(data);
-            } catch (e) { reject(e); }
-        });
-        xhr.addEventListener('error', () => reject(new Error('Ошибка загрузки')));
-        xhr.addEventListener('abort', () => reject(new Error('Загрузка отменена')));
-        xhr.open('POST', apiUrl(action, { debug: DEBUG_MODE ? '1' : undefined }));
-        xhr.setRequestHeader('X-Posta', '1');
-        xhr.send(form);
-    });
-}
-
-/**
- * Файлы из редактора уходят загрузкой, остальные медиа — адресом (кэш сайта или ссылка).
- * onProgress({stage, percent}): пока файлы идут на сервер — «Загрузка на сервер», дальше — этапы сервера из опроса (percent null — без процентов).
- */
-async function publishToResource(post, onProgress = null) {
-    const form = new FormData();
-    form.append('text', post.text);
-    if (post.article) form.append('article', JSON.stringify(post.article));   // статья: признак уйдёт в очередь, календарь покажет заголовок
-    form.append('channel', channelParam(post.target));   // пусто — канал по умолчанию
-    form.append('mode', post.mode || (post.scheduledTs ? 'native' : 'now'));
-    if (post.scheduledTs) form.append('scheduled_ts', String(post.scheduledTs));
-    if (post.poll) form.append('poll', JSON.stringify(post.poll));
-    if (post.extras) form.append('extras',JSON.stringify(post.extras));
-    if (post.hashtags?.length) form.append('hashtags', JSON.stringify(post.hashtags));   // сервер оставит те, что разрешены каналу
-    if (post.record) form.append('record', JSON.stringify(post.record));   // поля записи: сервер отметит её лайком после публикации
-    const fileCount = appendEditorMedia(form, post.media);
-    // Сервер пишет этап и процент в файл по этому id, а мы опрашиваем его, пока идёт отправка
-    const id = crypto.randomUUID().replaceAll('-', '');
-    form.append('progress_id', id);
-    let [uploading, done] = [fileCount > 0 && !!onProgress, false];
-    const report = p => { if (!done) onProgress(p); };
-    const poll = onProgress && setInterval(() => {
-        if (!uploading) api('telegram_publish_progress', { params: { id } }).then(p => p?.stage && report({ stage: p.stage, percent: p.percent ?? null })).catch(() => {});
-    }, 700);
-    const send = () => uploading
-        ? postFormWithUpload('telegram_publish', form, percent => {
-            if (!uploading) return;
-            uploading = percent < 100;
-            report({ stage: 'Загрузка на сервер', percent });
-        })
-        : api('telegram_publish', { body: form });
-    let result;
-    try {
-        result = await send();
-    } finally {
-        done = true;
-        clearInterval(poll);
-    }
-    log(result.scheduled
-        ? `🚀 ${targetName(post.target)}: пост запланирован на ${formatWhen(new Date(result.publish_at * 1000))}, ${result.native ? 'он в «Отложенных» Telegram' : 'он в очереди Posta и уйдёт сам'}.`
-        : `🚀 ${targetName(post.target)}: пост опубликован${result.url ? `: [открыть пост](${result.url})` : ''}.`);
-    if (result.marked === 'liked') log('Пост отмечен лайком и убран из «Предложки».');
-    return result;
-}
-
-/** Один пост во все отмеченные ресурсы по очереди: сбой одного не останавливает остальные. Если упали все — исключение (редактор останется открытым). */
-async function publishToTargets(post, onProgress = null) {
-    const failed = [];
-    const failedTargets = [];
-    let marked = null;   // 'liked', если хоть один канал отметил запись сейчас; иначе 'already' при повторе
-    for (const target of post.targets) {
-        try {
-            const result = await publishToResource({ ...post, ...(post.payloads?.[target]||{}),target }, onProgress);
-            if (result?.warning) log(result.warning);
-            if (result?.marked === 'liked' || (result?.marked === 'already' && !marked)) marked = result.marked;
-        } catch (e) {
-            failed.push(`${targetName(target)}: ${e.message}`);
-            failedTargets.push(target);
-            log(`✖ ${targetName(target)}: ${e.message}`);
-        }
-    }
-    if (failed.length) { const error = new Error(`${failed.length < post.targets.length ? 'Часть публикаций выполнена. Не удалось отправить: ' : ''}${failed.join('; ')}`); error.failedTargets = failedTargets; throw error; }
-    return { marked };
 }
 
 /** Поля записи, по которым сервер считает её ключ (тот же, что у пула и истории). */

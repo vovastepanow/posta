@@ -480,6 +480,33 @@ try{
         if (await readFutureDraft(key) !== undefined) throw Error('Cleared draft was returned');
     });
     await draftPage.close();
+    const deliveryPage = await browser.newPage();
+    deliveryPage.on('pageerror', e => errors.push(e.message));
+    await deliveryPage.goto('http://127.0.0.1:' + server.address().port);
+    await deliveryPage.evaluate(async () => {
+        const {deliverToTargets,channelParam} = await import('/js/publication-client.js');
+        const post = {targets:['tg:main','vk:2','tg:3'],text:'shared',record:{id:1},
+            payloads:{'vk:2':{text:'custom'}}};
+        const calls = [], logs = [];
+        const send = async payload => {
+            calls.push([payload.target,payload.text,payload.record.id]);
+            if (payload.target === 'vk:2') throw Error('rejected');
+            return {marked:payload.target === 'tg:3'?'liked':'already'};
+        };
+        try {
+            await deliverToTargets(post,send,v=>v,v=>logs.push(v));
+            throw Error('Partial failure was ignored');
+        } catch (error) {
+            if (error.failedTargets?.join(',') !== 'vk:2') throw error;
+        }
+        if (JSON.stringify(calls)!==JSON.stringify([['tg:main','shared',1],['vk:2','custom',1],['tg:3','shared',1]]))
+            throw Error('Publication stopped after an error or lost custom payload');
+        if (logs.length!==1 || !logs[0].includes('rejected')) throw Error('Missing publication error');
+        const result = await deliverToTargets({...post,targets:['tg:main','tg:3']},send,v=>v,()=>{});
+        if (result.marked!=='liked'||channelParam('tg:main')!==''||channelParam('vk:2')!=='2')
+            throw Error('Incorrect publication result or channel');
+    });
+    await deliveryPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
