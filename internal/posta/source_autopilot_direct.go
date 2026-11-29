@@ -213,9 +213,13 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		if saved || outdated {
 			continue
 		}
-		ready,err:=a.autopilotFeedResultReady(ctx,job,source,post,revision)
-		if err!=nil {return err}
-		if ready {continue}
+		ready, err := a.autopilotFeedResultReady(ctx, job, source, post, revision)
+		if err != nil {
+			return err
+		}
+		if ready {
+			continue
+		}
 		var assessed bool
 		if a.KVGet(ctx, autopilotDirectSeenKey(job.TopicKey, source, postHash, revision), &assessed) && assessed {
 			continue
