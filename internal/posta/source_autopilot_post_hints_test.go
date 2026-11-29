@@ -73,6 +73,13 @@ func TestAutopilotPostMatchesSourceRejectsImpersonation(t *testing.T) {
 		{"vk:club12345", "https://vk.com/wall-12345_8", "https://vk.com/club12345", true},
 		{"vk:club12345", "https://vk.com/wall-99999_8", "https://vk.com/club12345", false},
 		{"vk:club12345", "https://other.example.org/post", "https://vk.com/club12345", false},
+		{"vk:club12345", "https://vk.com/wall-12345_0", "https://vk.com/club12345", false},
+		{"vk:club12345", "https://vk.com/wall-12345_8/other", "https://vk.com/club12345", false},
+		{"vk:club12345", "http://vk.com/wall-12345_8", "https://vk.com/club12345", false},
+		{"vk:club12345", "https://vk.com/wall-12345_8?token=x", "https://vk.com/club12345", false},
+		{"tiktok:example_user", "https://www.tiktok.com/@example_user/video/1234567890123456789", "https://www.tiktok.com/@example_user", true},
+		{"tiktok:example_user", "https://www.tiktok.com/@different_user/video/1234567890123456789", "https://www.tiktok.com/@example_user", false},
+		{"tiktok:example_user", "https://www.tiktok.com/@example_user", "https://www.tiktok.com/@example_user", false},
 	}
 	for _, tc := range cases {
 		post := jx.M{"url": tc.link, "source_url": tc.author}

@@ -971,6 +971,7 @@ func TestAutopilotLiveHistoricTelegramCohort(t *testing.T) {
 	u := (&App{}).User(ctx, "", nil)
 	ids := []string{"cryptovalerii", "impergroup", "budni_evangelista", "aakhromova", "pnk_rb", "iprosviriakova", "alfabank_career", "aba_association", "kyuzhanina", "avito_career", "betterchance_ru", "bossmarketer", "elama_russia", "komreda", "dmitriy_verbniakov", "agencymanagement", "devs_today"}
 	attempted, readable, fresh := 0, 0, 0
+	directText, directImage, directComplex := 0, 0, 0
 	at := time.Now().Unix()
 	for _, id := range ids {
 		if ctx.Err() != nil {
@@ -1003,6 +1004,24 @@ func TestAutopilotLiveHistoricTelegramCohort(t *testing.T) {
 				unknown++
 			}
 		}
+		// Exercise the exact cached-discovery parser using the already
+		// downloaded response. No extra HTTP requests or model verdicts.
+		source := "telegram:" + id
+		for _, post := range autopilotCachedListingCandidates(PlatformTelegram, id, source, res, at) {
+			if !autopilotPostMatchesSource(source, post) {
+				t.Fatalf("cached candidate attributed to the wrong publisher: %s", source)
+			}
+			switch {
+			case len(autopilotSafePostHints(source, []jx.M{post}, at)) == 1:
+				directText++
+			case autopilotDirectImageInput(source, post, at):
+				directImage++
+			case autopilotDirectComplexInput(source, post, at):
+				directComplex++
+			default:
+				t.Fatal("cached listing admitted an unassessable candidate")
+			}
+		}
 		t.Logf("HISTORIC TELEGRAM: id=%q parsed=%d fresh=%d text_only=%d media=%d unknown=%d", id, len(posts), len(recent), textOnly, media, unknown)
 		for _, p := range recent[:min(5,len(recent))] {
 			if jx.Bool(p, "source_sensitive") || jx.Bool(p, "nsfw") || len(jx.ToStrs(p["safety"])) > 0 {
@@ -1012,6 +1031,7 @@ func TestAutopilotLiveHistoricTelegramCohort(t *testing.T) {
 		}
 	}
 	t.Logf("HISTORIC TELEGRAM TOTAL: cohort=%d attempted=%d readable=%d fresh_feeds=%d", len(ids), attempted, readable, fresh)
+	t.Logf("HISTORIC TELEGRAM DIRECT INPUTS: text=%d image=%d complex=%d total=%d (not AI-approved)", directText, directImage, directComplex, directText+directImage+directComplex)
 	if readable == 0 {
 		t.Skip("no cohort preview available; no thematic verdict")
 	}

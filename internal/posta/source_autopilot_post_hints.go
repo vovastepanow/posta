@@ -37,7 +37,8 @@ func autopilotPostMatchesSource(source string, post jx.M) bool {
 		return false
 	}
 	link, err := url.Parse(jx.Str(post, "url"))
-	if err != nil || link.Hostname() == "" || link.User != nil {
+	if err != nil || link.Hostname() == "" || link.User != nil || link.Scheme != "https" ||
+		link.Port() != "" || link.RawQuery != "" || link.Fragment != "" {
 		return false
 	}
 	host := strings.ToLower(link.Hostname())
@@ -62,11 +63,14 @@ func autopilotPostMatchesSource(source string, post jx.M) bool {
 		// the host vk.com, which contains posts from unrelated authors.
 		if strings.HasPrefix(id, "club") {
 			number := strings.TrimPrefix(id, "club")
-			return number != "" && strings.HasPrefix(strings.Trim(link.Path, "/"), "wall-"+number+"_")
+			rest, found := strings.CutPrefix(strings.Trim(link.Path, "/"), "wall-"+number+"_")
+			postID, parseErr := strconv.ParseUint(rest, 10, 64)
+			return number != "" && found && parseErr == nil && postID > 0
 		}
 		return false
 	case PlatformTikTok:
-		return host == "tiktok.com" || strings.HasSuffix(host, ".tiktok.com")
+		author, _, valid := autopilotTikTokVideoParts(link.String())
+		return valid && author == id
 	case PlatformOK:
 		return host == "ok.ru" || strings.HasSuffix(host, ".ok.ru")
 	case PlatformRSS:
