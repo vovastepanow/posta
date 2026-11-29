@@ -64,6 +64,11 @@ func TestInventoryBenchmarkPostgres(t *testing.T) {
 	if _,err=d.Pool.Exec(ctx,publicEmbeddingSaveSQL,source,key,jx.Marshal(post),model,publicEmbeddingArray(raw),now());err!=nil{
 		t.Fatal(err)
 	}
+	a.localVisual = &localVisualEncoder{model:model}
+	visualHealth := a.publicInventoryStatus(ctx)
+	if jx.Int(visualHealth,"visual_embeddings")<1 || !jx.Bool(visualHealth,"local_visual_configured") || jx.Bool(visualHealth,"local_visual_socket_present") {
+		t.Fatalf("visual index coverage diagnostic is inaccurate: %v", visualHealth)
+	}
 	withVisual,_,err:=a.BuildInventoryBenchmark(ctx,"unmatchedvisualquery"+suffix,&InventoryBenchmarkVector{Model:model,Vector:raw})
 	if err!=nil || !has(withVisual.Open) || withVisual.VectorModel!=model {
 		t.Fatalf("local visual benchmark unavailable: %+v %v",withVisual,err)

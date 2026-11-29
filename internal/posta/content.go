@@ -437,7 +437,8 @@ func galleryHasMedia(item jx.M, videoOnly bool) bool {
 }
 
 func PostItemHasMedia(item jx.M) bool {
-	if len(jx.Maps(item, "source_attachments")) > 0 || jx.Bool(item, "attachment_inventory_incomplete") ||
+	if len(jx.List(item, "source_attachments")) > 0 || jx.Bool(item, "attachment_inventory_incomplete") ||
+		jx.Bool(item, "media_incomplete") || jx.Bool(item, "video_unavailable") ||
 		jx.Int(item, "expected_video_count") > 0 || postHasStandaloneAudio(item) {
 		return true
 	}

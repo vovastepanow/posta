@@ -71,3 +71,16 @@ func TestCompletePostAlbumSingleGalleryMustMatchPrimaryMedia(t *testing.T) {
 		}
 	}
 }
+
+func TestUnresolvedAttachmentIsStillMedia(t *testing.T) {
+	for _, p := range []jx.M{
+		{"media_incomplete":true, "text":"caption"},
+		{"video_unavailable":true, "text":"caption"},
+		{"audio_declared":true, "text":"caption"},
+		{"source_attachments":[]any{"malformed"}, "text":"caption"},
+	} {
+		if !PostItemHasMedia(p) || postMediaInventoryComplete(p) {
+			t.Fatalf("unresolved attachment treated as text-only: %v",p)
+		}
+	}
+}
