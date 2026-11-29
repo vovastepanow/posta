@@ -1,6 +1,7 @@
 // editor.js — модальный редактор поста: медиа, текст, версии и отправка.
 import { VIDEO_ICON, api, el, pluralRu } from './core.js';
 import { formatWhen, pickDateTime } from './date-picker.js';
+import { fileKind, urlMediaKind, KIND_LABELS, fileAccept } from './editor-media.js';
 import { cloneDraft, clonePoll, cloneExtras, cloneEditorMedia, draftFor, draftPayload, draftProblem, draftNeedsQueue } from './editor-variants.js';
 import { targetCapabilities, commonCapabilities, commonPollLimits, targetTextLimit, mediaKind, attachmentError, extraActive, extraAvailability, EXTRA_KEYS, standaloneExtra } from './editor-capabilities.js';
 
@@ -32,13 +33,10 @@ function syncEditorDraft(){
 }
 const anyQueueOnly = (all = allSelectedTargets()) => all.some(t => draftNeedsQueue(draftFor(session.base, session.variants, t.value)));
 const currentCapabilities = () => commonCapabilities(selectedTargets());
-const fileKind = f => /\.tgs$/i.test(f.name) ? 'sticker' : /\.(pdf|txt|csv|zip|docx|xlsx|pptx)$/i.test(f.name) || f.type==='application/pdf' ? 'document' : /\.(ogg|opus)$/i.test(f.name) ? 'voice' : /^(audio\/mpeg|audio\/mp4|audio\/x-m4a)$/i.test(f.type) || /\.(mp3|m4a)$/i.test(f.name) ? 'audio' : f.type.startsWith('video') ? 'video' : f.type.startsWith('image') ? 'image' : '';
 const EXTRA_LABELS = {ig_story:'Опубликовать как Stories (без подписи)',silent:'Без звукового уведомления',protect:'Запретить пересылку и сохранение',spoiler:'Скрыть медиа под спойлером',signed:'Подписать запись именем автора VK',close_comments:'Закрыть комментарии',mark_as_ads:'Отметить запись VK как рекламу',paid_partnership:'Платное партнёрство X',made_with_ai:'Медиа созданы с ИИ (X)'};
 const ATTACHMENT_EXTRA_KEYS=new Set(['location','contact','max_sticker','video_cover','styled_text']);
 const EXTRA_TEXT_LABELS={ig_cover_seconds:'Кадр обложки Reels (секунды)',copyright:'Источник VK (URL)',link_attachment:'Вложение-ссылка',vk_geo:'Координаты VK (широта, долгота)',alt_text:'Описание фото для доступности',topic_tag:'Тема Threads',yt_tags:'Теги YouTube через запятую',yt_category:'ID категории YouTube'};
 const EXTRA_SELECTS={yt_privacy:['Видимость YouTube',[['','Настройка канала'],['private','Закрытый доступ'],['unlisted','По ссылке'],['public','Публичный']]],yt_audience:['Аудитория YouTube',[['','По умолчанию'],['kids','Для детей'],['not_kids','Не для детей']]],yt_license:['Лицензия YouTube',[['','По умолчанию'],['youtube','Стандартная'],['creativeCommon','Creative Commons']]],x_reply_settings:['Кто может отвечать в X',[['','Все'],['following','Подписки'],['mentionedUsers','Упомянутые'],['subscribers','Подписчики'],['verified','Верифицированные']]]};
-const KIND_LABELS = {photo:'Фото', animation:'GIF', video:'Видео', audio:'Аудио', document:'Документ', voice:'Голосовое',sticker:'Стикер (WEBP/TGS/WEBM)',video_note:'Видеокружок'};
-const fileAccept = {photo:'image/jpeg,image/png,image/webp,image/bmp,image/heic,image/avif', animation:'image/gif', video:'video/*', audio:'.mp3,.m4a,audio/mpeg,audio/mp4', document:'.pdf,.txt,.csv,.zip,.docx,.xlsx,.pptx', voice:'.ogg,.opus,audio/ogg',sticker:'.webp,.tgs,.webm,image/webp,video/webm',video_note:'.mp4,video/mp4'};
 const chip = (label, value) => el('span', { className: 'pe-chip' }, el('span', { className: 'pe-chip-label', textContent: label }), el('strong', { textContent: value }));
 
 function buildUi() {
@@ -272,7 +270,7 @@ function addByUrl() {
     try { url = new URL(value); } catch { ui.note.textContent = 'Это не ссылка.'; return; }
     if (!/^https?:$/.test(url.protocol)) { ui.note.textContent = 'Нужна ссылка http или https.'; return; }
     ui.url.value = ui.note.textContent = '';
-    const kind = /\.(mp3|m4a)$/i.test(url.pathname) ? 'audio' : /\.(pdf|txt|csv|zip|docx|xlsx|pptx)$/i.test(url.pathname) ? 'document' : /\.(ogg|opus)$/i.test(url.pathname) ? 'voice' : /\.(mp4|webm|mov|m4v)$/i.test(url.pathname) ? 'video' : 'image';
+    const kind = urlMediaKind(url.pathname);
     addMedia([{ kind, src: url.href, thumb: kind === 'image' ? url.href : '', name: url.pathname.split('/').pop() || url.hostname }]);
 }
 

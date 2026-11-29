@@ -80,3 +80,28 @@ assert.equal(futureDraftHasRecord(onlyVariant,articleB),false);
 assert.equal(futureDraftHasRecord({items:['media:cover.jpg'],text:'A'},articleB),false);
 assert.equal(futureDraftHasRecord({items:['media:cover.jpg'],text:'A'},{image:'cover.jpg'}),true);
 assert.equal(futureDraftHasRecord({items:[futureItemKey(articleA)]},articleA),false);
+
+import {EXTRA_KEYS,extraActive} from '../js/editor-capabilities.js';
+import {fileKind,urlMediaKind} from '../js/editor-media.js';
+assert.deepEqual(Object.keys(cloneExtras({})).sort(), [...EXTRA_KEYS].sort());
+assert.equal(EXTRA_KEYS.some(key=>extraActive(cloneExtras({}),key)),false);
+for (const d of [
+    base, {...base,poll:{question:'Q',options:['A','B']}},
+    {...base,extras:{location:{latitude:'0',longitude:'0'}}},
+    {...base,extras:{preview:'default'}}, {...base,extras:{preview:'off'}},
+    {...base,media:[{kind:'video',cover:{name:'cover.jpg'}}]},
+    {...base,media:[{kind:'audio'}]}, {...base,media:[{kind:'image',name:'a.gif'}]},
+]) {
+    const p = draftPayload(d);
+    const reference = Boolean(p.poll) || p.media.some(m=>m.cover||['audio','document','voice','sticker','video_note'].includes(m.kind)) ||
+        EXTRA_KEYS.some(key=>extraActive(p.extras,key));
+    assert.equal(draftNeedsQueue(d),reference);
+}
+for (const [name,type,want] of [
+    ['a.TGS','application/octet-stream','sticker'], ['a.docx','application/zip','document'],
+    ['a.ogg','audio/ogg','voice'], ['a.m4a','video/mp4','audio'],
+    ['a.mp4','video/mp4','video'], ['a.gif','image/gif','image'],
+    ['a.xyz','application/octet-stream',''],
+]) assert.equal(fileKind({name,type}),want);
+for (const [path,want] of [['/a.MP4','video'],['/a.pdf','document'],['/a.mp3','audio'],['/a.opus','voice'],['/a','image']])
+    assert.equal(urlMediaKind(path),want);

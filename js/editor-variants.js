@@ -8,8 +8,42 @@ export function cloneEditorMedia(media = []) {
 
 // Form normalization is deliberately separate from copying a saved draft:
 // server fields that are not controls must not be added to editor payloads.
-export const clonePoll = p => p ? {question:p.question || '',options:[...(p.options || [])],multiple:Boolean(p.multiple),duration_minutes:p.duration_minutes || 1440,quiz:!!p.quiz,correct_answer:p.correct_answer||'',explanation:p.explanation||'',close_minutes:p.close_minutes||0,public:!!p.public,with_content:!!p.with_content} : null;
-export const cloneExtras = e => ({buttons:(e?.buttons || []).map(b=>({...b})),silent:!!e?.silent,protect:!!e?.protect,spoiler:!!e?.spoiler,preview:e?.preview || 'default',location:e?.location?{...e.location}:null,contact:e?.contact?{...e.contact}:null,signed:!!e?.signed,close_comments:!!e?.close_comments,mark_as_ads:!!e?.mark_as_ads,copyright:e?.copyright||'',link_attachment:e?.link_attachment||'',vk_geo:e?.vk_geo||'',alt_text:e?.alt_text||'',topic_tag:e?.topic_tag||'',yt_privacy:e?.yt_privacy||'',yt_audience:e?.yt_audience||'',yt_tags:e?.yt_tags||'',yt_category:e?.yt_category||'',yt_license:e?.yt_license||'',styled_text:!!e?.styled_text,max_sticker:e?.max_sticker||'',first_comment:e?.first_comment||'',paid_partnership:!!e?.paid_partnership,made_with_ai:!!e?.made_with_ai,x_reply_settings:e?.x_reply_settings||'',ig_story:!!e?.ig_story,ig_cover_seconds:e?.ig_cover_seconds||''});
+export function clonePoll(p) {
+    if (!p) return null;
+    return {
+        question: p.question || '',
+        options: [...(p.options || [])],
+        multiple: Boolean(p.multiple),
+        duration_minutes: p.duration_minutes || 1440,
+        quiz: !!p.quiz,
+        correct_answer: p.correct_answer || '',
+        explanation: p.explanation || '',
+        close_minutes: p.close_minutes || 0,
+        public: !!p.public,
+        with_content: !!p.with_content,
+    };
+}
+const BOOLEAN_EXTRAS = [
+    'silent', 'protect', 'spoiler', 'signed', 'close_comments', 'mark_as_ads',
+    'styled_text', 'paid_partnership', 'made_with_ai', 'ig_story',
+];
+const TEXT_EXTRAS = [
+    'copyright', 'link_attachment', 'vk_geo', 'alt_text', 'topic_tag',
+    'yt_privacy', 'yt_audience', 'yt_tags', 'yt_category', 'yt_license',
+    'max_sticker', 'first_comment', 'x_reply_settings', 'ig_cover_seconds',
+];
+
+export function cloneExtras(e) {
+    const out = {
+        buttons: (e?.buttons || []).map(b => ({ ...b })),
+        preview: e?.preview || 'default',
+        location: e?.location ? { ...e.location } : null,
+        contact: e?.contact ? { ...e.contact } : null,
+    };
+    for (const key of BOOLEAN_EXTRAS) out[key] = !!e?.[key];
+    for (const key of TEXT_EXTRAS) out[key] = e?.[key] || '';
+    return out;
+}
 
 export function cloneDraft(d={}) {
     return {text:String(d.text||''),media:cloneEditorMedia(d.media||[]),tags:[...(d.tags||[])],
@@ -33,9 +67,12 @@ export function draftProblem(target,d) {
     return validateTarget(target,payload.media,payload.text,payload.poll)||extraError([target],payload.media,payload.text,payload.poll,payload.extras);
 }
 export function draftNeedsQueue(d) {
-    if(!d)return false;
-    const p=draftPayload(d);
-    return Boolean(p.poll)||p.media.some(m=>m.cover||['audio','document','voice','sticker','video_note'].includes(mediaKind(m)))||EXTRA_KEYS.some(k=>extraActive(p.extras,k));
+    if (!d) return false;
+    // Polls and active extras already require the queue. No need to
+    // build, clone and trim the full submission payload on every render.
+    if (d.poll || EXTRA_KEYS.some(k => extraActive(d.extras, k))) return true;
+    return (d.media || []).some(m =>
+        m.cover || ['audio','document','voice','sticker','video_note'].includes(mediaKind(m)));
 }
 export function draftHasContent(d) {
     return !!(d?.text?.trim()||d?.media?.length||d?.poll||standaloneExtra(d?.extras));
