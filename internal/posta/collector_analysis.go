@@ -309,7 +309,7 @@ func (u *U) analyzeCandidateVision(frames [][]byte, item jx.M, h History, topic 
 		observation = observations[0]
 	}
 	caption, context := candidateVisionContext(item, observation)
-	a, err := u.AnalyzeContentWithVision(frames, caption, h, topic, video, u.LLM.Settings().ThinkInParser, context, item)
+	a, err := u.AnalyzeContentWithVision(frames, caption, h, topic, video, u.LLM.Settings().ThinkInParser, context, item, observation != "")
 	if err == nil && a != nil && observation != "" {
 		a["media_evidence_complete"] = true
 		finishOpenContentLabels(a, u.contentSafetyTags(a["tags"]))
@@ -499,7 +499,7 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 	if storyboard {
 		sb = video
 	}
-	cacheKey := u.collectorVisionKey(item, topic, h, frames, sb, caption, context)
+	cacheKey := u.collectorVisionKey(item, topic, h, frames, sb, caption, context, observation != "")
 	private := u.analysisPrivate(topic, item)
 	a := u.readAnalysisCache([]string{cacheKey})[cacheKey]
 	if a != nil {

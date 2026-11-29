@@ -30,3 +30,14 @@ func TestFullVideoObservationDoesNotTruncateTranscript(t *testing.T) {
 		t.Fatal("sensitive evidence cannot enter public editorial evaluation")
 	}
 }
+
+func TestFullVideoObservationDoesNotClaimPosterOnly(t *testing.T) {
+ item:=jx.M{"video":"https://example.org/video.mp4"}
+ if !strings.Contains(visualEvidenceDescription(item,1,nil),"только обложка") {
+  t.Fatal("poster-only evidence not identified")
+ }
+ got:=visualEvidenceDescription(item,2,nil,true)
+ if strings.Contains(got,"только обложка") || !strings.Contains(got,"2 кадров") || !strings.Contains(got,"полного ролика") {
+  t.Fatalf("full observation contradicted by the editorial prompt: %s",got)
+ }
+}

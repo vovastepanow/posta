@@ -459,11 +459,11 @@ func (u *U) analysisPrivate(topic string, item jx.M) bool {
 }
 
 // AnalyzeContentWithVision — полный анализ картинки или кадров одного видео. С размышлениями, если просили; не вышло — без них.
-func (u *U) AnalyzeContentWithVision(images [][]byte, caption string, h History, topic string, video *Storyboard, think bool, context string, item jx.M) (Analysis, error) {
+func (u *U) AnalyzeContentWithVision(images [][]byte, caption string, h History, topic string, video *Storyboard, think bool, context string, item jx.M, fullObservation ...bool) (Analysis, error) {
 	if video != nil && len(images) < 2 {
 		video = nil
 	}
-	prompt := u.editableVisionPrompt(topic, strings.TrimSpace(caption), h, video, context, visualEvidenceDescription(item, len(images), video))
+	prompt := u.editableVisionPrompt(topic, strings.TrimSpace(caption), h, video, context, visualEvidenceDescription(item, len(images), video, fullObservation...))
 	private := u.analysisPrivate(topic, item)
 	var encoded [][]byte
 	if video != nil {
@@ -976,9 +976,12 @@ var _ = sort.Strings
 
 // Describe only the evidence actually provided, not the media that the
 // model has not received. The same description is part of the cache key.
-func visualEvidenceDescription(item jx.M, count int, video *Storyboard) string {
+func visualEvidenceDescription(item jx.M, count int, video *Storyboard, fullObservation ...bool) string {
 	if description := mixedAlbumEvidenceDescription(item); description != "" {
 		return description
+	}
+	if len(fullObservation) > 0 && fullObservation[0] && (PostItemHasVideo(item) || jx.Str(item, "video_via") != "") {
+		return fmt.Sprintf("Переданы %d кадров видео и отдельное нейтральное описание полного ролика, включая доступную расшифровку звука. Используй оба вида подтверждённых сведений вместе с подписью. Не выдумывай отсутствующие детали.", count)
 	}
 	if video != nil {
 		return VideoStoryboardDescription(video)

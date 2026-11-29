@@ -175,12 +175,12 @@ func visionEvidenceKey(base, prompt, settings string, frames [][]byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (u *U) collectorVisionKey(item jx.M, topic string, h History, frames [][]byte, video *Storyboard, caption, context string) string {
+func (u *U) collectorVisionKey(item jx.M, topic string, h History, frames [][]byte, video *Storyboard, caption, context string, fullObservation ...bool) string {
 	s := u.LLM.Settings()
 	settings := string(jx.Marshal([]any{s.Roles, s.FastOnly, s.ThinkInParser, u.contentAnalysisSchemaForTopic(TopicQueryOf(topic), topic)}))
 	base := u.analysisCacheKey(item, topic, h)
 	if !u.collectorPublicEvidence(item, topic) {
 		base += "|owner:" + u.ID
 	}
-	return visionEvidenceKey(base, u.editableVisionPrompt(topic, strings.TrimSpace(caption), h, video, context, visualEvidenceDescription(item, len(frames), video)), settings, frames)
+	return visionEvidenceKey(base, u.editableVisionPrompt(topic, strings.TrimSpace(caption), h, video, context, visualEvidenceDescription(item, len(frames), video, fullObservation...)), settings, frames)
 }
