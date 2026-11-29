@@ -235,3 +235,36 @@ func TestOpenExactQueryTextPipelinePostgres(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the uncached path used by source autopilot. A bad quotation in
+// a multi-post batch triggers one singleton retry, but a second invented
+// quotation remains unknown rather than becoming a negative verdict.
+func TestUncachedTextAnalysisRetriesUngroundedQuotation(t *testing.T) {
+	var calls atomic.Int32
+	srv:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		if r.URL.Path!="/chat/completions" {
+			json.NewEncoder(w).Encode(jx.M{"data":[]any{}})
+			return
+		}
+		n:=calls.Add(1)
+		var items []jx.M
+		if n==1 {
+			items=[]jx.M{
+				{"index":0,"relevance":94,"advertising":false,"topic_match":true,"evidence":"Измеренный рост выручки","description":"Данные отчёта","safety":[]string{}},
+				{"index":1,"relevance":4,"advertising":false,"topic_match":false,"evidence":"Вымышленная цитата","description":"Не относится к теме","safety":[]string{}},
+			}
+		} else {
+			items=[]jx.M{{"index":0,"relevance":4,"advertising":false,"topic_match":false,"evidence":"Другая вымышленная цитата","description":"Не относится к теме","safety":[]string{}}}
+		}
+		json.NewEncoder(w).Encode(jx.M{"choices":[]jx.M{{"message":jx.M{"content":string(jx.Marshal(jx.M{"items":items}))}}}})
+	}))
+	defer srv.Close()
+	u:=taxonomyTestUser()
+	u.Ctx=context.Background()
+	u.LLM=llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter(srv.URL,"test","",""))
+	u.LLM.LoadSettings=func()llm.Settings{return llm.Preset("free")}
+	out,err:=u.analyzeTextBatch([]string{"Измеренный рост выручки по квартальному отчёту","Второй материал о подготовке бюджета"},"Бизнес",EmptyHistory(),false,false)
+	if err!=nil || len(out)!=2 || out[0]==nil || jx.Int(out[0],"relevance")!=94 || out[1]!=nil || calls.Load()!=2 {
+		t.Fatalf("ungrounded verdict not isolated: calls=%d result=%v err=%v",calls.Load(),out,err)
+	}
+}
