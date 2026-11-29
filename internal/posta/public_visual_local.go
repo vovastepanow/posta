@@ -53,7 +53,7 @@ func (a *App) startLocalVisualEncoder() {
 	}
 	// The separate optional research worker owns its model and process.
 	// Go startup and deployment never launch Python or download weights.
-	a.localVisual = &localVisualEncoder{model: model, socket: socket, client: &http.Client{Transport: transport}, slot: make(chan struct{}, 1)}
+	a.localVisual = &localVisualEncoder{model: model, socket: socket, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, slot: make(chan struct{}, 1)}
 }
 
 func (e *localVisualEncoder) ready() bool {

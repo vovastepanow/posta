@@ -138,8 +138,8 @@ func indexedSourceNominations(by map[string][]jx.M, query string, known map[stri
 			date := jx.Int(post, "posted_at")
 			rank := inventoryRank(post, query)
 			if rank == 0 || date <= 0 || date > at+300 || IsPostOutdated(date, at, 7) ||
-				sourceReviewSensitive(post) || jx.Bool(post, "text_incomplete") || jx.Bool(post, "media_incomplete") ||
-				jx.Bool(post, "video_unavailable") || jx.Bool(post, "advertising") || PostIsAdvertisement(post) || PostSearchIsAd(post) ||
+				sourceReviewSensitive(post) || !postMediaInventoryComplete(post) ||
+				jx.Bool(post, "advertising") || PostIsAdvertisement(post) || PostSearchIsAd(post) ||
 				!autopilotPublicPostURL(jx.Str(post, "url"), false) {
 				continue
 			}
@@ -268,9 +268,7 @@ func (a *App) autopilotReuseTextReview(ctx context.Context, job *autopilotJob, i
 		return evaluate(info, posts, job.Topic)
 	}
 	for _, post := range posts {
-		if sourceReviewSensitive(post) || PostItemHasVideo(post) || jx.Str(post, "video_via") != "" || jx.Str(post, "audio") != "" ||
-			jx.Bool(post, "text_incomplete") || jx.Bool(post, "media_incomplete") || jx.Bool(post, "video_unavailable") ||
-			len(jx.List(post, "source_attachments")) > 0 || len(jx.List(post, "gallery")) > 0 {
+		if sourceReviewSensitive(post) || !postMediaInventoryComplete(post) || PostItemHasMedia(post) {
 			return evaluate(info, posts, job.Topic)
 		}
 	}
