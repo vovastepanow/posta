@@ -142,7 +142,8 @@ func (a *App) autopilotAssessDirectImages(ctx context.Context, job *autopilotJob
 		data,_,err := u.autopilotReadPostImage(jx.M{"image":ContentImageKey(post)})
 		return data,err
 	},func(post jx.M,data []byte)(Analysis,error){
-		return u.analyzeCandidateVision([][]byte{data},post,EmptyHistory(),job.Topic,nil)
+		analysis,_,err := u.analyzeCandidateVision([][]byte{data},post,EmptyHistory(),job.Topic,nil)
+		return analysis,err
 	})
 }
 

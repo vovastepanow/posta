@@ -2,6 +2,11 @@ package posta
 
 import (
 	"bytes"
+	"context"
+	"os"
+	"posta/internal/config"
+	"posta/internal/db"
+	"posta/internal/llm"
 	"image"
 	"image/gif"
 	"image/png"
@@ -58,4 +63,64 @@ func TestAutopilotDirectImageRequiresStaticDecodedBytes(t *testing.T) {
 	var animated bytes.Buffer
 	if err:=gif.Encode(&animated,image.NewRGBA(image.Rect(0,0,16,16)),nil);err!=nil{t.Fatal(err)}
 	if autopilotDirectImageExtension(animated.Bytes())!="" {t.Fatal("GIF accepted as static image")}
+}
+
+
+func TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres(t *testing.T) {
+	dsn:=os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
+	if dsn=="" {t.Skip("requires isolated database")}
+	ctx:=context.Background()
+	d,err:=db.Open(ctx,dsn)
+	if err!=nil {t.Fatal(err)}
+	defer d.Close()
+	if _,err=d.Migrate(ctx);err!=nil {t.Fatal(err)}
+	const topic="Проверка прямой доставки изображений"
+	const source="telegram:direct_image_digest"
+	const owner="autopilot-direct-image-owner"
+	key:=autopilotTopicKey(topic)
+	for _,table:=range []string{"source_autopilot_direct_results","source_autopilot_decisions","source_autopilot_sources","source_autopilot_jobs"} {
+		if _,err=d.Pool.Exec(ctx,`DELETE FROM `+table+` WHERE scope='public' AND topic_key=$1`,key);err!=nil {t.Fatal(err)}
+		defer d.Pool.Exec(ctx,`DELETE FROM `+table+` WHERE scope='public' AND topic_key=$1`,key)
+	}
+	defer d.Pool.Exec(ctx,`DELETE FROM users WHERE id=$1`,owner)
+	defer d.Pool.Exec(ctx,`DELETE FROM source_autopilot_demands WHERE user_id=$1`,owner)
+	a:=&App{DB:d,LLM:llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"),llm.NewOpenRouter("","","")),Cfg:config.Server{MediaDir:t.TempDir(),MediaURL:"/media"}}
+	if err=a.LoadCatalog(ctx);err!=nil {t.Fatal(err)}
+	if _,err=d.Pool.Exec(ctx,`INSERT INTO users(id,created_at) VALUES($1,0) ON CONFLICT DO NOTHING`,owner);err!=nil {t.Fatal(err)}
+	if err=a.User(ctx,owner,nil).SaveSettings(jx.M{"topic":"Другая тема","active_sources_only":false,"topic_formats":jx.M{TopicNorm(topic):jx.M{"media":"optional"}}});err!=nil {t.Fatal(err)}
+	if err=saveAutopilotDemand(ctx,d.Pool,owner,autopilotDemandSettings{Topic:topic,Mode:"auto",PostsPerDay:3,HorizonDays:2},time.Now().Unix());err!=nil {t.Fatal(err)}
+	if err=a.reconcileAutopilotMode(ctx,true,"auto",autopilotAutoScope,autopilotAutoKind);err!=nil {t.Fatal(err)}
+	job,err:=claimAutopilotJobKind(ctx,d.Pool,time.Now().Add(time.Second),time.Minute,autopilotAutoKind)
+	if err!=nil || job==nil || job.TopicKey!=key {t.Fatalf("claim=%+v err=%v",job,err)}
+	post:=jx.M{"source_url":"https://t.me/direct_image_digest","url":"https://t.me/direct_image_digest/1","posted_at":time.Now().Unix(),"text":"Содержательная иллюстрация к исследованию с результатами.","image":"https://example.org/a.png"}
+	defer d.Pool.Exec(ctx,`DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(post))
+	analysis:=jx.M{"advertising":false,"relevance":95,"topic_match":true,"model":"test","description":"Полезная иллюстрация","why_relevant":"Соответствует запросу","tags":[]any{},"format":"photo"}
+	data:=directImageTestBytes(t)
+	authors,bySource:=autopilotAssessablePostCandidatesWith(map[string][]jx.M{"telegram":{post}},time.Now().Unix(),24,0,autopilotSafeDirectImageHints)
+	candidates:=autopilotInterleaveDirectPosts(authors,func(id string)[]jx.M{return bySource[id]},24)
+	if len(candidates)!=1 {t.Fatalf("image not selected: %v",candidates)}
+	fetches,models:=0,0
+	fetch:=func(p jx.M)([]byte,error){fetches++;return data,nil}
+	model:=func(p jx.M,b []byte)(Analysis,error){models++;if !bytes.Equal(b,data){t.Fatal("model received different bytes")};return analysis,nil}
+	for i:=0;i<2;i++ {if err=a.autopilotAssessDirectImagesWith(ctx,job,candidates,fetch,model);err!=nil {t.Fatal(err)}}
+	if fetches!=1 || models!=1 {t.Fatalf("duplicate assessment: fetch=%d model=%d",fetches,models)}
+	var raw,proof []byte
+	if err=d.Pool.QueryRow(ctx,`SELECT post,analysis FROM source_autopilot_direct_results WHERE topic_key=$1 AND source_id=$2`,key,source).Scan(&raw,&proof);err!=nil {t.Fatal(err)}
+	saved:=jx.Unmarshal(raw)
+	if !autopilotDirectPostProof(source,saved,jx.Unmarshal(proof),time.Now().Unix()) {t.Fatal("saved image proof invalid")}
+	local:=jx.Str(saved,"image_local")
+	if a.MediaExisting(local)=="" {t.Fatal("cache missing")}
+	if a.removeUnreferencedMedia(ctx,local) {t.Fatal("garbage collector removed current direct image")}
+	var indexed []byte
+	if err=d.Pool.QueryRow(ctx,`SELECT data FROM public_posts WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(post)).Scan(&indexed);err!=nil {t.Fatal(err)}
+	if p:=jx.Unmarshal(indexed);jx.Str(p,"image")!=jx.Str(post,"image") || jx.Str(p,"image_local")!="" || p["relevance"]!=nil {t.Fatalf("inventory is not raw: %s",indexed)}
+	var count int
+	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM source_autopilot_sources WHERE topic_key=$1`,key).Scan(&count);err!=nil || count!=0 {t.Fatalf("publisher auto-approved: %d %v",count,err)}
+	for i:=0;i<2;i++ {if err=a.deliverAutopilotDirectTopicContent(ctx,job);err!=nil {t.Fatal(err)}}
+	if err=d.Pool.QueryRow(ctx,`SELECT count(*) FROM pool_items WHERE user_id=$1 AND data->>'image_local'=$2`,owner,local).Scan(&count);err!=nil || count!=1 {t.Fatalf("direct image delivery: %d %v",count,err)}
+	if _,err=d.Pool.Exec(ctx,`UPDATE public_posts SET data=data||'{"media_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`,source,CandidatePostKey(post));err!=nil {t.Fatal(err)}
+	if err=a.autopilotAssessDirectImagesWith(ctx,job,candidates,fetch,model);err!=nil {t.Fatal(err)}
+	if fetches!=1 || models!=1 {t.Fatal("outdated input reassessed")}
+	verified,err:=a.autopilotVerifiedDirectSources(ctx,job,authors)
+	if err!=nil || len(verified)!=0 {t.Fatalf("obsolete image nominated its source: %v %v",verified,err)}
 }
