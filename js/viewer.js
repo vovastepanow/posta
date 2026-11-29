@@ -4,12 +4,13 @@
 import { $, api, videoPageFor } from './core.js';
 import { openAccountSection } from './account.js';
 import { pageCheck, videoProgress, watchVideo } from './video-pending.js';
+import { applyRocketCheck } from './publication-check.js';
 
 const ZOOM_LIMITS = { image: [0.15, 8], video: [0.3, 4] };
 const ZOOM_STEP = 1.15;
 const EDGE = 60;     // столько окна всегда остаётся на экране
 const MARGIN = 14;
-const state = { kind: 'image', zoom: 1, x: 0, y: 0, base: { width: 480, height: 270 }, drag: null, sourceUrl: '', justDragged: false, gallery: null, tgu: null, bar: null };
+const state = { revision: 0, kind: 'image', zoom: 1, x: 0, y: 0, base: { width: 480, height: 270 }, drag: null, sourceUrl: '', justDragged: false, gallery: null, tgu: null, bar: null };
 const providers = {};
 let mediaPoster = null;
 
@@ -160,28 +161,38 @@ function offerRefetch(item) {
     const button = $('image-viewer-refetch');
     button.hidden = typeof item.refetch !== 'function';
     button.disabled = false;
+    const revision = state.revision;
     button.onclick = async () => {
+        if (revision !== state.revision) return;
         button.disabled = true;
         status('Загружаю файл из исходного поста…');
-        try { await item.refetch(); close(); }
-        catch (error) { status(`Не удалось загрузить: ${error.message}`, true); offerRefetch(item); }
+        try {
+            await item.refetch();
+            if (revision === state.revision) close();
+        } catch (error) {
+            if (revision !== state.revision) return;
+            status(`Не удалось загрузить: ${error.message}`, true);
+            offerRefetch(item);
+        }
     };
 }
 
 function syncRocket() {
-    const check = state.gallery?.postCheck;
-    const problems = [...(check?.problems || []), ...(check?.warnings || [])];
-    const button = $('image-viewer-rocket');
-    button.classList.toggle('rocket-blocked', check?.status === 'blocked');
-    button.classList.toggle('rocket-warn', check?.status !== 'blocked' && problems.length > 0);
-    button.title = problems.length ? `${check.status === 'blocked' ? 'Запостить нельзя' : 'Есть замечания'}: ${problems.join(' · ')}` : 'Запостить в Telegram (закрыть окно — Esc, клик по картинке или по тёмной области возле неё)';
+    applyRocketCheck($('image-viewer-rocket'), state.gallery?.postCheck,
+        'Запостить в Telegram (закрыть окно — Esc, клик по картинке или по тёмной области возле неё)');
 }
 
 /** Открывает файл: {kind, src, fallback (исходная ссылка, если копия не загрузится), poster, sourceUrl, alt}. */
 function open(item, gallery = null) {
+    const revision = ++state.revision;
+    const current = () => revision === state.revision;
+    const imageElement = $('image-viewer-image');
+    imageElement.onload = imageElement.onerror = null;
+    imageElement.removeAttribute('src');
     stopVideo();
     Object.assign(state, { kind: item.kind, zoom: 1, base: { width: 480, height: 270 }, drag: null, justDragged: false, gallery, sourceUrl: item.sourceUrl || '', tgu: null });
     state.waitFor?.stop();
+    state.waitFor = null;
     // Стрелки перелистывания — только если медиа несколько
     $('image-viewer-prev').hidden = $('image-viewer-next').hidden = !(gallery && gallery.items.length > 1);
     for (const m of [$('image-viewer-image'), $('image-viewer-video')]) m.style.width = m.style.height = '';
@@ -203,8 +214,9 @@ function open(item, gallery = null) {
     // Дольше двух секунд — полоса поверх просмотра; ролик, который ещё качается, двигает её процентом скачивания (fetchVideo)
     state.bar?.stop();
     state.bar = videoProgress(stage, { title: item.kind === 'video' ? 'Видео загружается' : 'Картинка загружается' });
-    const loaded = () => { if (!(item.videoPage && item.videoPending)) { state.bar?.stop(); state.bar = null; } stage.classList.remove('is-loading'); const waiting = item.videoPage && item.videoPending; status(waiting ? 'Скачиваю видео…' : item.note || (item.videoPage ? 'Ролик ещё не загружен.' : ''), !waiting && !!item.note); };
+    const loaded = () => { if (!current()) return; if (!(item.videoPage && item.videoPending)) { state.bar?.stop(); state.bar = null; } stage.classList.remove('is-loading'); const waiting = item.videoPage && item.videoPending; status(waiting ? 'Скачиваю видео…' : item.note || (item.videoPage ? 'Ролик ещё не загружен.' : ''), !waiting && !!item.note); };
     target.onerror = () => {
+        if (!current()) return;
         if (item.fallback && target.getAttribute('src') !== item.fallback) {
             if (item.kind === 'video') status('Сохранённая копия не открылась, пробую исходную ссылку…');
             target.src = item.fallback;
@@ -228,6 +240,7 @@ function open(item, gallery = null) {
         const start = item.start > 0 ? item.start : 0;
         item.start = 0;
         video.onloadedmetadata = () => {
+            if (!current()) return;
             setMediaSize(video.videoWidth, video.videoHeight);
             if (start) video.currentTime = Math.min(start, video.duration - 0.1);
         };
@@ -235,13 +248,13 @@ function open(item, gallery = null) {
         Object.assign(video, { src: item.src, muted: false, volume: 0.33 });
     } else {
         image.alt = item.alt || 'Просмотр изображения';
-        image.onload = () => { loaded(); setMediaSize(image.naturalWidth, image.naturalHeight); };
+        image.onload = () => { if (current()) { loaded(); setMediaSize(image.naturalWidth, image.naturalHeight); } };
     }
     $('image-viewer').classList.toggle('is-video', item.kind === 'video');
     $('image-viewer').hidden = false;
     document.body.classList.add('image-viewer-open');
     center();
-    if (item.kind === 'video') video.play().catch(() => { video.muted = true; video.play().catch(() => {}); });   // браузер не дал играть со звуком — без звука
+    if (item.kind === 'video') video.play().catch(() => { if (current()) { video.muted = true; video.play().catch(() => {}); } });   // браузер не дал играть со звуком — без звука
     else { image.src = item.src; if (image.complete && image.naturalWidth) setMediaSize(image.naturalWidth, image.naturalHeight); }
 }
 
@@ -260,6 +273,7 @@ function postAction() {
 }
 
 function close() {
+    state.revision++;
     state.bar?.stop();
     state.bar = null;
     // Зум закрыт: плитка поста (post-view.js) продолжит превью. Событие — при любом закрытии, даже если в конце долистали до картинки:
@@ -274,11 +288,14 @@ function close() {
     $('image-viewer').hidden = true;
     $('image-viewer').classList.remove('is-dragging', 'is-video');
     $('image-viewer-stage').classList.remove('is-loading');
-    $('image-viewer-image').removeAttribute('src');
+    const image = $('image-viewer-image');
+    image.onload = image.onerror = null;
+    image.removeAttribute('src');
     stopVideo();
     state.gallery = null;
     state.tgu = null;
     state.waitFor?.stop();
+    state.waitFor = null;
     syncRocket();
     document.body.classList.remove('image-viewer-open');
 }

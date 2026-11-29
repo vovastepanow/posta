@@ -602,6 +602,21 @@ try{
     await sourcePage.mouse.click(1,1);
     await sourcePage.locator('.autopilot-sources-modal').waitFor({state:'detached'});
     await sourcePage.close();
+    const zoomPage = await browser.newPage({viewport:{width:1440,height:900}});
+    zoomPage.on('pageerror', e => errors.push(e.message));
+    await zoomPage.goto('http://127.0.0.1:' + server.address().port + '/home-test');
+    await zoomPage.evaluate(async()=>{
+        const {openViewerGallery}=await import('/js/viewer.js');
+        window.nextZoom=()=>openViewerGallery([{kind:'image',src:'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2210%22 height=%2210%22/%3E'}]);
+        openViewerGallery([{kind:'image',src:'data:image/png;base64,broken',refetch:()=>new Promise(resolve=>{window.finishRefetch=resolve;})}]);
+    });
+    const retry=zoomPage.locator('#image-viewer-refetch');
+    await retry.waitFor({state:'visible'});
+    await retry.click();
+    await zoomPage.evaluate(()=>{window.nextZoom();window.finishRefetch();});
+    await zoomPage.waitForTimeout(100);
+    assert.equal(await zoomPage.locator('#image-viewer').isVisible(),true);
+    await zoomPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

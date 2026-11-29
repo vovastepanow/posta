@@ -4,6 +4,8 @@ import { readFutureDraft, saveFutureDraft, clearFutureDraft, futureItemKey, futu
 import { $, ask, COUNT, DEBUG_MODE, NO_TEXT, api, bindMenu, chip, currentTopic, el, hide, log, onParserStateChange, onParserStatus, pluralRu, qualityText, renderTags, safeSourcePostUrl, setCurrentTopic, setMessage, show, watchParser } from './core.js';
 import { registerViewerGallery, registerViewerPoster, videoFields } from './viewer.js';
 import { openPostEditor } from './editor.js';
+import { applyRocketCheck } from './publication-check.js';
+export { applyRocketCheck } from './publication-check.js';
 import { networkCapabilities } from './editor-capabilities.js';
 import { formatWhen } from './date-picker.js';
 import { draftHasContent, payloadAllowsSourceLink } from './editor-variants.js';
@@ -604,15 +606,6 @@ async function saveAdult() {
 }
 
 // ---- Публикация ----
-
-/** Ракета по предварительной проверке поста: перечёркнута (нельзя) или с жёлтой точкой (замечания). */
-export function applyRocketCheck(buttonEl, check, idleTitle = 'Запостить') {
-    const problems = [...(check?.problems || []), ...(check?.warnings || [])];
-    const blocked = check?.status === 'blocked';
-    buttonEl.classList.toggle('rocket-blocked', blocked);
-    buttonEl.classList.toggle('rocket-warn', !blocked && problems.length > 0);
-    buttonEl.title = problems.length ? `${blocked ? 'Запостить нельзя' : 'Есть замечания'}: ${problems.join(' · ')}` : idleTitle;
-}
 
 function logPostCheck(check) {
     const problems = [...(check?.problems || []), ...(check?.warnings || [])];
