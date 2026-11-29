@@ -105,6 +105,26 @@ func TestAutopilotAPIIsUserScopedPostgres(t *testing.T) {
 	if _, err = ua.SourceAutopilotHistory(topicB, "auto", 0, 1); err == nil {
 		t.Fatal("history of another owner's profile was exposed")
 	}
+	// The compact pipeline aggregates only the selected literal query.
+	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_verdicts(topic,source,passed,total,at)
+		VALUES ($1,'rss:a',2,5,1),($1,'rss:b',3,7,1),($2,'rss:c',10,20,1)`, topicA, topicB); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = d.Pool.Exec(context.Background(), `DELETE FROM source_verdicts WHERE topic IN ($1,$2)`, topicA, topicB)
+	})
+	pipe := ua.SourcePipelinePublic(topicA)
+	if jx.Bool(pipe, "unavailable") || !jx.Bool(pipe, "configured") || jx.Int(pipe, "accepted_posts") != 5 || jx.Int(pipe, "analyzed_posts") != 12 {
+		t.Fatalf("incorrect pipeline counters: %+v", pipe)
+	}
+	other := ua.SourcePipelinePublic(topicB)
+	if jx.Bool(other, "configured") || jx.Str(other, "mode") != "" {
+		t.Fatalf("another user's demand leaked: %+v", other)
+	}
+	empty := ua.SourcePipelinePublic(topicA + " unknown")
+	if jx.Int(empty, "accepted_posts") != 0 || jx.Int(empty, "analyzed_posts") != 0 {
+		t.Fatalf("unrelated query inherited verdicts: %+v", empty)
+	}
 	key := autopilotTopicKey(topicA)
 	at := now()
 	readyBefore, delayedBefore := jx.Int(topics[0], "queue_ready"), jx.Int(topics[0], "queue_delayed")
