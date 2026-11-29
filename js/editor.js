@@ -64,9 +64,10 @@ function buildUi() {
         cancel: button('pe-btn', 'Отмена', closeEditor), submit: el('button', { type: 'submit', className: 'pe-btn pe-btn-primary', textContent: 'Запостить' })
     };
     const reset = button('pe-btn pe-btn-ghost', 'Сбросить правки', () => {
+        if (!session || session.busy || ui.aiBusy) return;
         drafts.delete(session.options.key);
         session.editTarget='';session.variants={};session.base=null;
-        session.media = session.options.media.map(m => ({ ...m }));
+        session.media = cloneEditorMedia(session.options.media);
         session.tags = [...(session.options.hashtags || [])];
         session.poll = clonePoll(session.options.poll);
         session.extras = cloneExtras(session.options.extras);
@@ -206,7 +207,6 @@ async function aiCaption() {
         const generated=await o.ai.generate(target, { description: o.description || '', original: o.original || '', current: mine });
         if(!stillCurrent())return;
         ui.text.value=generated;
-        render();
         setAiBusy('');
         ui.aiNote.textContent = warning ? `${warning} Подпись написана в нейтральной манере.` : '';
     } catch (error) { if(!stillCurrent())return;
@@ -226,7 +226,6 @@ async function makeExcerpt() {
         if(!stillCurrent())return;
         const title = (o.original || '').split('\n')[0].replace(/^\*\*|\*\*$/g, '').trim();
         ui.text.value = [title, excerpt, `Источник: ${o.newsUrl}`].filter(Boolean).join('\n\n');
-        render();
         setAiBusy('');
         ui.aiNote.textContent = 'Выжимка вставлена в текст. Проверьте её перед публикацией.';
     } catch (error) { if(!stillCurrent())return; setAiBusy(''); ui.aiNote.textContent = error.message; }
@@ -255,7 +254,12 @@ async function saveStyle() {
         if(!stillCurrent())return;
         setAiBusy('');
         ui.aiNote.textContent = '';
-    } catch (error) { if(!stillCurrent())return; ui.aiNote.textContent = error.message; }
+    } catch (error) {
+        if (!stillCurrent()) return;
+        setAiBusy('');
+        ui.aiNote.textContent = error.message;
+        return;
+    }
     renderStyle();
 }
 
@@ -401,6 +405,26 @@ function updateSettingsPages(){
         if(active&&links[0])links[0].classList.remove('pe-page-hidden');
     });
 }
+// Validation runs on every edit, but identical errors should not replace
+// their DOM, reset keyboard focus or repeatedly announce a live region.
+function renderChecks(problems) {
+    const errors = problems.filter(p => p.error);
+    const multi = session.options.picked.length > 1;
+    const key = JSON.stringify([problems.length === 0, errors, multi, !!ui.aiBusy]);
+    ui.checks.hidden = !errors.length && problems.length > 0;
+    if (session.checkKey === key) return;
+    session.checkKey = key;
+    const items = problems.length ? errors.map(p => el('div', {className:'pe-check is-error'},
+        el('strong', {textContent:p.label + (p.custom ? ' · свой вариант' : '')}),
+        el('span', {textContent:p.error}),
+        multi ? button('pe-chip-btn', 'Исправить', () => switchVariant(p.value),
+            {ariaLabel:'Изменить ' + p.label, disabled:!!ui.aiBusy}) : null))
+        : [el('div', {className:'pe-check is-error', textContent:'Выберите ресурс для публикации.'})];
+    const pager = el('div', {className:'pe-pager', hidden:true});
+    ui.checks.replaceChildren(...items, pager);
+    pageItems(items, 'errorPage', 1, pager);
+}
+
 function render() {
     queueComposerFit();
     const { media, poll, options } = session;
@@ -443,16 +467,7 @@ function render() {
     ui.attachmentHelp.hidden=!exclusive;
     ui.attachmentHelp.textContent=exclusive?'Текст и файлы сохранены в черновике. Уберите отдельное вложение, чтобы вернуться к ним.':'';
     const problems = all.map(t=>({label:t.label,value:t.value,custom:Object.hasOwn(session.variants,t.value),error:draftProblem(t,draftFor(session.base,session.variants,t.value))}));
-    const errors=problems.filter(p=>p.error);
-    ui.checks.hidden=!errors.length&&problems.length>0;
-    ui.checks.replaceChildren(...(problems.length?errors.map(p=>el('div',{className:'pe-check is-error'},
-        el('strong',{textContent:p.label+(p.custom?' · свой вариант':'')}),
-        el('span',{textContent:p.error}),
-        options.picked.length>1?button('pe-chip-btn','Исправить',()=>switchVariant(p.value),{ariaLabel:'Изменить '+p.label,disabled:!!ui.aiBusy}):null)): [el('div',{className:'pe-check is-error',textContent:'Выберите ресурс для публикации.'})]));
-
-    const checkPager=el('div',{className:'pe-pager',hidden:true});
-    const checkItems=[...ui.checks.children];ui.checks.append(checkPager);
-    pageItems(checkItems,'errorPage',1,checkPager);
+    renderChecks(problems);
     updateExtraAvailability(targets);
     updateSettingsPages();
     renderFormatting(targets);

@@ -429,6 +429,31 @@ try{
         if (form.hidden || form.querySelector('input').value !== 'fixture-second') throw Error('Old mutation cleared the new setup form');
     });
     await networkPage.close();
+    // An unsuccessful style save must release the AI lock without erasing
+    // the user's text or unsaved style; retrying should work.
+    const stylePage = await browser.newPage({viewport:{width:1440,height:900}});
+    stylePage.on('pageerror', e => errors.push(e.message));
+    await stylePage.goto('http://127.0.0.1:' + server.address().port);
+    await stylePage.evaluate(async () => {
+        const {openPostEditor} = await import('/js/editor.js');
+        const target = {value:'tg:main',label:'Telegram'};
+        let attempts = 0;
+        openPostEditor({key:'style-save',targets:[target],picked:[target.value],media:[],original:'Draft',
+            ai:{style:()=>({summary:'Old style'}),save:async()=>{if (++attempts === 1) throw Error('Save failed');}},
+            onSubmit:async()=>{}});
+        document.querySelector('.pe-style').open = true;
+    });
+    await stylePage.locator('.pe-style-text').fill('Unsaved style');
+    await stylePage.getByRole('button',{name:'Сохранить стиль',exact:true}).click();
+    await stylePage.locator('.pe-ai-note').filter({hasText:'Save failed'}).waitFor();
+    assert.equal(await stylePage.locator('.pe-text').inputValue(), 'Draft');
+    assert.equal(await stylePage.locator('.pe-style-text').inputValue(), 'Unsaved style');
+    assert.equal(await stylePage.locator('.pe-btn-primary').isEnabled(), true);
+    await stylePage.getByRole('button',{name:'Сохранить стиль',exact:true}).click();
+    await stylePage.locator('.pe-style-text').evaluate(node => {
+        if (node.value !== 'Old style') throw Error('Style save retry not completed');
+    });
+    await stylePage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
