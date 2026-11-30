@@ -35,11 +35,12 @@ jobs:
             for file in $files; do gofmt -d "$file"; done
             exit 1
           fi
-      - name: Ensure Python stays outside the application runtime
+      - name: Reject Python source in the application repository
         run: |
-          # Python is allowed only in the isolated PMR and source-audit research trees, never in the Go app or deploy paths.
-          if find . \( -path './research/pmr_datasets' -o -path './research/posta_multi' -o -path './research/source_audit' \) -prune -o -type f \( -name '*.py' -o -name '*.pyc' \) -print -quit | grep -q .; then
-            echo "Python files outside explicitly permitted isolated research trees must not be checked in."
+          files=$(git ls-files '*.py' '*.pyw' '*.pyc' '*.ipynb')
+          if [ -n "$files" ]; then
+            printf '%s\n' "$files"
+            echo "Python research is archived; do not add Python files to Posta."
             exit 1
           fi
           if grep -q 'python3' deploy/auto-update.sh; then
@@ -48,18 +49,10 @@ jobs:
           fi
       - name: Check deployment shell scripts and migration recovery
         run: |
-          for file in deploy/*.sh research/posta_multi/*.sh tools/test-auto-update-state.sh; do
+          for file in deploy/*.sh tools/test-auto-update-state.sh; do
             bash -n "$file"
           done
           bash tools/test-auto-update-state.sh
-      - name: Syntax-check all isolated Posta Multi Python research modules
-        run: python3 -m compileall -q research/posta_multi
-      - name: Unit-test private AV comparison report safety (Python stdlib)
-        run: |
-          PYTHONPATH=research/posta_multi python3 -m unittest discover \
-            -s research/posta_multi -p 'test_av_checkpoint_compare.py' -v
-      - name: Unit-test independent source audit helper (Python stdlib)
-        run: python3 -m unittest discover -s research/source_audit/tests -v
       - name: Check autopilot interface JavaScript
         run: |
           for file in js/*.js; do node --check "$file"; done
