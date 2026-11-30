@@ -433,6 +433,11 @@ func (s *Server) bindUser(c *Ctx) error {
 			if (c.Action == "login_start" && s.A.TelegramLoginBot(ctx) == nil) || (c.Action == "vk_login_prepare" && !s.A.VKOAuthConfigured()) {
 				return fail(400, "Этот способ входа не настроен.")
 			}
+			if public {
+				if err := s.A.GuestBudget(ctx, "auth-start", clientIP(c.R), 10, 300); err != nil {
+					return err
+				}
+			}
 			// Temporary profile is restricted to the identity handshake.
 			uid := randUID()
 			t, err := s.A.SessionCreate(ctx, uid)

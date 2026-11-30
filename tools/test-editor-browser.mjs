@@ -15,7 +15,7 @@ const server=createServer(async(req,res)=>{
         }
         if(p==='/index.php' && new URL(req.url,'http://localhost').searchParams.get('action')==='auth_status'){
             res.setHeader('Content-Type','application/json');
-            return res.end(JSON.stringify({required:true,logged_in:false,guest:false,registration:true}));
+            return res.end(JSON.stringify({required:true,logged_in:false,guest:false,registration:true,tg_configured:true}));
         }
         if(p==='/home-test'){
             const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"').replace('class="studio is-app" hidden','class="studio is-app"').replace('class="public-auth public-welcome"','class="public-auth public-welcome" hidden').replace(/data-app-style="([^"]+)" media="not all"/g,'href="$1"');
@@ -851,7 +851,18 @@ try{
     assert.ok(!publicRequests.some(p=>/\/(main|editor|calendar|account)\.js$/.test(p)),JSON.stringify(publicRequests));
     assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'public page horizontal overflow');
     await publicPage.getByRole('button',{name:'Войти или зарегистрироваться'}).click();
-    await publicPage.locator('#public-auth-body form').waitFor({state:'visible'});
+    const modal=publicPage.locator('#auth-dialog');
+    await modal.locator('form').waitFor({state:'visible'});
+    assert.ok(await modal.getByRole('button',{name:'Продолжить через Telegram'}).isVisible());
+    await modal.getByRole('button',{name:'Нет аккаунта? Зарегистрироваться'}).click();
+    assert.ok(await modal.getByRole('heading',{name:'Регистрация в Posta'}).isVisible());
+    assert.ok(await modal.getByLabel('Повторите пароль').isVisible());
+    await modal.getByRole('button',{name:'Закрыть окно входа'}).click();
+    assert.equal(await modal.isVisible(),false);
+    await publicPage.getByRole('button',{name:'Войти или зарегистрироваться'}).click();
+    await modal.getByRole('heading',{name:'Вход в Posta'}).waitFor({state:'visible'});
+    await publicPage.keyboard.press('Escape');
+    assert.equal(await modal.isVisible(),false);
     assert.deepEqual(publicErrors,[]);
     await publicPage.close();
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

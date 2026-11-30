@@ -185,3 +185,22 @@ body:has(#public-auth:not([hidden])) #app-loading { display:none; }
 .public-auth-card #public-entry-status { min-height:1.5em; font-size:13px; overflow-wrap:anywhere; }
 #public-sign-in { min-height:44px; }
 @media (max-width:480px) { .public-auth { padding:18px; } .public-welcome-layout { grid-template-columns:minmax(0,1fr); } .public-welcome-copy h1 { font-size:clamp(28px,8vw,40px); } }
+
+/* Unified guest / public sign-in dialog. */
+.posta-auth-dialog { width:min(440px,calc(100% - 32px)); max-height:calc(100dvh - 32px); padding:0; border:1px solid #dcd4c2; border-radius:20px; background:#fffdf6; color:#24221d; box-shadow:0 24px 80px #29241940; overflow:auto; margin:auto; }
+.posta-auth-dialog::backdrop { background:#221d18aa; backdrop-filter:blur(4px); }
+.posta-auth-dialog-inner { padding:clamp(22px,5vw,36px); position:relative; }
+.posta-auth-dialog-inner>.brand-logo { margin-bottom:22px; font-size:36px; }
+.posta-auth-close { position:absolute; top:12px; right:12px; width:36px; height:36px; border:0; border-radius:50%; font-size:25px; background:#eee8db; color:#24221d; cursor:pointer; }
+.posta-auth-dialog .public-auth-box { display:grid; gap:12px; }
+.posta-auth-dialog .public-auth-box h2 { margin:0; }
+.posta-auth-dialog .public-auth-box p { margin:0; line-height:1.45; }
+.auth-telegram-button { display:flex; align-items:center; justify-content:center; min-height:46px; border:0; border-radius:9px; background:#229ed9; color:#fff; font:600 14px/1.3 Rubik,system-ui,sans-serif; text-decoration:none; padding:10px 16px; cursor:pointer; }
+.auth-telegram-button:hover { background:#137db5; }
+.auth-telegram-button:disabled { opacity:.65; cursor:wait; }
+.auth-divider { display:flex; align-items:center; gap:10px; color:#777064; font-size:12px; }
+.auth-divider::before,.auth-divider::after { content:''; flex:1; height:1px; background:#ded5c1; }
+.posta-auth-dialog #auth-status { display:grid; gap:8px; }
+.posta-auth-dialog #auth-status:empty { display:none; }
+.guest-sign-in { display:none; }
+.is-guest .guest-sign-in { display:block; margin:4px 8px 12px; min-height:40px; }

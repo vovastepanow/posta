@@ -5,6 +5,27 @@ const app = document.querySelector('.studio.is-app');
 const guest = byId('guest-enter');
 const signIn = byId('public-sign-in');
 const note = byId('public-entry-status');
+const dialog = byId('auth-dialog');
+let authModule;
+let modalGeneration=0;
+let previousFocus;
+function closeAuth() { if (dialog.open) dialog.close(); }
+byId('auth-dialog-close').onclick=closeAuth;
+dialog.addEventListener('click', event=>{ if(event.target===dialog) closeAuth(); });
+dialog.addEventListener('close',()=>{ ++modalGeneration; authModule?.cancelAuthPolling(); byId('auth-dialog-body').replaceChildren(); previousFocus?.focus(); });
+async function openAuth(auth) {
+    if(dialog.open) return;
+    const generation=++modalGeneration;
+    previousFocus=document.activeElement;
+    const body=byId('auth-dialog-body');
+    body.textContent='Загрузка…';
+    dialog.showModal();
+    try {
+        authModule=await import('./account.js');
+        if(!dialog.open || generation!==modalGeneration) return;
+        body.replaceChildren(authModule.renderAuth({...auth,no_profile:true}));
+    } catch(error) { if(dialog.open && generation===modalGeneration) body.textContent='Не удалось открыть форму входа. Закройте окно и попробуйте снова.'; }
+}
 
 async function authRequest(action, post = false) {
     const query = new URLSearchParams({action});
@@ -40,6 +61,7 @@ function failure(error) {
 async function start() {
     try {
         const auth=await authRequest('auth_status');
+        document.addEventListener('click', event=>{ if(event.target.closest('[data-open-auth]')) openAuth(auth); });
         if (!auth.required || auth.logged_in || auth.guest) {
             if (auth.guest) document.body.classList.add('is-guest');
             await appStyles();
@@ -58,15 +80,7 @@ async function start() {
             try { await authRequest('guest_start',true); location.reload(); }
             catch(error) { byId('guest-note').textContent=error.message; guest.disabled=false; }
         };
-        signIn.onclick=async()=>{
-            signIn.disabled=true;
-            note.textContent='Открываем форму входа…';
-            try {
-                await appStyles();
-                const {renderAuth}=await import('./account.js');
-                byId('public-auth-body').replaceChildren(renderAuth({...auth,no_profile:true}));
-            } catch(error) { note.textContent=error.message; signIn.disabled=false; }
-        };
+        signIn.onclick=()=>openAuth(auth);
         if (location.search.includes('vk=')) signIn.click();
     } catch(error) { failure(error); }
 }

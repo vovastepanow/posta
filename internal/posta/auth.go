@@ -272,7 +272,7 @@ func (a *App) LoginStatus(ctx context.Context, uid, sid, token string) (string, 
 		return "pending", "", nil
 	case "confirmed":
 		n, _ := db.Exec(ctx, a.DB.Pool, `UPDATE login_requests SET status = 'used' WHERE token_hash = $1 AND status = 'confirmed'`, h)
-		if n == 0 || tgID == nil {
+		if n == 0 || tgID == nil || *tgID <= 0 {
 			return "expired", "", nil
 		}
 		var owner string
@@ -281,7 +281,7 @@ func (a *App) LoginStatus(ctx context.Context, uid, sid, token string) (string, 
 			if !a.TBool("registration") && !a.UserHasIdentity(ctx, uid) {
 				return "expired", "", nil
 			}
-			tag, updateErr := a.DB.Pool.Exec(ctx, `UPDATE users SET telegram_id = $1 WHERE id = $2 AND (telegram_id IS NULL OR telegram_id = $1)`, *tgID, uid)
+			tag, updateErr := a.DB.Pool.Exec(ctx, `UPDATE users SET telegram_id = $1, guest_expires_at = 0 WHERE id = $2 AND (telegram_id IS NULL OR telegram_id = $1)`, *tgID, uid)
 			if updateErr != nil || tag.RowsAffected() != 1 {
 				return "expired", "", updateErr
 			}

@@ -102,6 +102,9 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("GET", "account_info", "", sid); w.Code != 401 {
 		t.Fatalf("revoked session still accepted: %d", w.Code)
 	}
+	if w := call("GET", "auth_status", "", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"registration":true`) {
+		t.Fatalf("public registration unexpectedly disabled: %d %s", w.Code, w.Body.String())
+	}
 	if w := call("POST", "password_login", body, ""); w.Code != 200 {
 		t.Fatalf("password login: %d %s", w.Code, w.Body.String())
 	}
