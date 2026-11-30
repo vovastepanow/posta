@@ -1,0 +1,73 @@
+// The public page deliberately does not import the editor, calendar or parser.
+const byId = id => document.getElementById(id);
+const gate = byId('public-auth');
+const app = document.querySelector('.studio.is-app');
+const guest = byId('guest-enter');
+const signIn = byId('public-sign-in');
+const note = byId('public-entry-status');
+
+async function authRequest(action, post = false) {
+    const query = new URLSearchParams({action});
+    const response = await fetch('index.php?' + query, {
+        method: post ? 'POST' : 'GET',
+        headers: post ? {'X-Posta':'1'} : {},
+        cache:'no-store',
+        signal: AbortSignal.timeout(15000)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || 'HTTP ' + response.status);
+    return data;
+}
+
+let styles;
+function appStyles() {
+    return styles ||= Promise.all([...document.querySelectorAll('link[data-app-style]')].map(link => new Promise((resolve,reject) => {
+        link.addEventListener('load',resolve,{once:true});
+        link.addEventListener('error',()=>reject(new Error('Не удалось загрузить оформление приложения.')),{once:true});
+        link.media='all';
+        link.href=link.dataset.appStyle;
+    })));
+}
+
+function failure(error) {
+    note.textContent='Не удалось открыть приложение: ' + error.message;
+    const retry=document.createElement('button');
+    retry.type='button'; retry.className='account-secondary'; retry.textContent='Повторить';
+    retry.onclick=()=>location.reload();
+    note.after(retry);
+}
+
+async function start() {
+    try {
+        const auth=await authRequest('auth_status');
+        if (!auth.required || auth.logged_in || auth.guest) {
+            if (auth.guest) document.body.classList.add('is-guest');
+            await appStyles();
+            app.hidden=false;
+            gate.hidden=true;
+            try { await import('./main.js?v=public-boot-1'); }
+            catch (error) { app.hidden=true; gate.hidden=false; throw error; }
+            return;
+        }
+        note.textContent='';
+        guest.disabled=false;
+        signIn.disabled=false;
+        guest.onclick=async()=>{
+            guest.disabled=true;
+            byId('guest-note').textContent='Открываем приложение…';
+            try { await authRequest('guest_start',true); location.reload(); }
+            catch(error) { byId('guest-note').textContent=error.message; guest.disabled=false; }
+        };
+        signIn.onclick=async()=>{
+            signIn.disabled=true;
+            note.textContent='Открываем форму входа…';
+            try {
+                await appStyles();
+                const {renderAuth}=await import('./account.js');
+                byId('public-auth-body').replaceChildren(renderAuth({...auth,no_profile:true}));
+            } catch(error) { note.textContent=error.message; signIn.disabled=false; }
+        };
+        if (location.search.includes('vk=')) signIn.click();
+    } catch(error) { failure(error); }
+}
+start();

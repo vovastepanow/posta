@@ -6,3 +6,6 @@ After deployment check HTTP 200 on /, /robots.txt, /sitemap.xml and feature page
 
 ## Organic acquisition, no paid services
 Public guides target distinct informational intents, with worked examples and internal links. Two free tools run exclusively in the visitor's browser, without AI, analytics or database requests. The sitemap and public static allowlist include each canonical page. Avoid publishing scraped posts, generated thin pages, unsupported platform claims or fake reviews. Next use actual Search Console and Yandex Webmaster impressions to prioritize topics, expand articles only when useful, and measure conversions with privacy-respecting analytics after consent requirements are reviewed. Before claiming ranking or performance, verify the live domain and measure it.
+
+## Public entry performance
+The public entry now requests only auth status before loading the application. The editor, calendar, account module graph and app-only styles are loaded on demand, not during the initial crawl. Public HTML is visible independently of the auth response. Font files are locally hosted and cached for one day. The browser test checks the guest landing at 360px and that heavy app modules have not loaded. This is a source-level improvement, not a measured live Core Web Vitals result.

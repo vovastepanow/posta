@@ -178,3 +178,10 @@ button, input, select { font: inherit; color: inherit; }
 /* Public content must be visible while the app module and auth request load. */
 body:has(#public-auth:not([hidden])) #app-loading { display:none; }
 @font-face { font-family:Jost; font-weight:700 900; font-display:swap; src:url('../fonts/Jost-latin.woff2') format('woff2'); }
+
+/* Public first paint is independent of the authenticated app module graph. */
+.public-welcome-copy { min-width:0; }
+.public-auth-card h2 { margin:0 0 12px; font-size:25px; }
+.public-auth-card #public-entry-status { min-height:1.5em; font-size:13px; overflow-wrap:anywhere; }
+#public-sign-in { min-height:44px; }
+@media (max-width:480px) { .public-auth { padding:18px; } .public-welcome-layout { grid-template-columns:minmax(0,1fr); } .public-welcome-copy h1 { font-size:clamp(28px,8vw,40px); } }

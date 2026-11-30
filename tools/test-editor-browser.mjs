@@ -9,6 +9,14 @@ const server=createServer(async(req,res)=>{
     try{
         const p=new URL(req.url,'http://localhost').pathname;
         if(p==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css?v=style-split-1"><link rel="stylesheet" href="/css/app-dialogs.css?v=style-split-1"><link rel="stylesheet" href="/css/app-calendar.css?v=style-split-1"><link rel="stylesheet" href="/css/app-components.css?v=style-split-1"></head><body></body></html>');}
+        if(p==='/public-test'){
+            res.setHeader('Content-Type','text/html; charset=utf-8');
+            return res.end(await readFile(path.join(root,'index.html'),'utf8'));
+        }
+        if(p==='/index.php' && new URL(req.url,'http://localhost').searchParams.get('action')==='auth_status'){
+            res.setHeader('Content-Type','application/json');
+            return res.end(JSON.stringify({required:true,logged_in:false,guest:false,registration:true}));
+        }
         if(p==='/home-test'){
             const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"').replace('class="studio is-app" hidden','class="studio is-app"').replace('class="public-auth public-welcome"','class="public-auth public-welcome" hidden');
             res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
@@ -831,4 +839,19 @@ try{
     assert.equal(await toolsPage.locator('#counter-lines').textContent(),'1');
     assert.deepEqual(toolErrors,[]);
     await toolsPage.close();
+    const publicPage=await browser.newPage({viewport:{width:360,height:800}});
+    const publicErrors=[], publicRequests=[];
+    publicPage.on('pageerror',err=>publicErrors.push(err.message));
+    publicPage.on('request',req=>publicRequests.push(new URL(req.url()).pathname));
+    await publicPage.goto(baseURL+'/public-test');
+    await publicPage.getByRole('button',{name:'Открыть Posta без регистрации'}).waitFor({state:'visible'});
+    await publicPage.waitForFunction(()=>!document.getElementById('guest-enter').disabled);
+    assert.ok(await publicPage.locator('#public-auth h1').isVisible());
+    assert.equal(await publicPage.locator('.studio.is-app').isVisible(),false);
+    assert.ok(!publicRequests.some(p=>/\/(main|editor|calendar|account)\.js$/.test(p)),JSON.stringify(publicRequests));
+    assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'public page horizontal overflow');
+    await publicPage.getByRole('button',{name:'Войти или зарегистрироваться'}).click();
+    await publicPage.locator('#public-auth-body form').waitFor({state:'visible'});
+    assert.deepEqual(publicErrors,[]);
+    await publicPage.close();
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

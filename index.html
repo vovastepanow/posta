@@ -24,13 +24,13 @@
 <link rel="apple-touch-icon" href="img/posta-favicon-180.png?v=3">
 <meta name="theme-color" content="#f5f1e6">
 <link rel="preload" href="fonts/Rubik-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/shell.css?v=public-guest-3">
+<link rel="stylesheet" href="css/shell.css?v=public-guest-4">
 <link rel="stylesheet" href="css/app.css?v=style-split-1">
-<link rel="stylesheet" href="css/app-dialogs.css?v=style-split-1">
-<link rel="stylesheet" href="css/app-calendar.css?v=style-split-1">
-<link rel="stylesheet" href="css/app-components.css?v=style-split-1">
-<link rel="stylesheet" href="css/home.css?v=home-cleanup-2">
-<script type="module" src="js/main.js?v=public-guest-2"></script>
+<link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
+<link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
+<link rel="stylesheet" data-app-style="css/app-components.css?v=style-split-1" media="not all">
+<link rel="stylesheet" data-app-style="css/home.css?v=home-cleanup-2" media="not all">
+<script type="module" src="js/public-entry.js?v=1"></script>
 <script>setTimeout(() => document.getElementById('app-loading')?.classList.add('is-done'), 20000);</script>
 </head>
 <body>
@@ -41,7 +41,7 @@
       <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>
       <h1>Поиск контента и автопостинг в соцсети</h1>
       <p>Находите публикации по своим темам, отбирайте интересные материалы, готовьте посты и планируйте их выход в одном приложении.</p>
-      <button id="guest-enter" class="primary-button" type="button" hidden>Открыть Posta без регистрации</button>
+      <button id="guest-enter" class="primary-button" type="button" disabled>Открыть Posta без регистрации</button>
       <p id="guest-note" role="status">Гостевой режим: знакомство с интерфейсом и ограниченный подбор контента. Для публикации в свои соцсети потребуется аккаунт.</p>
       <nav class="public-feature-links" aria-label="Возможности Posta">
         <a href="features/search.html"><strong>Поиск контента</strong><span>Свои темы, источники и подборки публикаций</span></a>
@@ -53,7 +53,7 @@
       </nav>
       <noscript><p>Для интерактивного приложения включите JavaScript. Описание возможностей доступно по ссылкам выше.</p><style>#app-loading{display:none!important}</style></noscript>
     </section>
-    <div class="public-auth-card"><div id="public-auth-body"></div></div>
+    <div class="public-auth-card"><div id="public-auth-body"><h2>Ваш аккаунт</h2><p>Войдите, чтобы сохранить подборки, подключить соцсети и публиковать посты.</p><button id="public-sign-in" class="primary-button" type="button" disabled>Войти или зарегистрироваться</button><p id="public-entry-status" role="status">Проверяем доступность приложения…</p></div></div>
   </div>
 </main>
 <div class="studio is-app" hidden>

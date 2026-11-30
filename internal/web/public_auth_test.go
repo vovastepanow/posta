@@ -59,7 +59,10 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 		r.RemoteAddr = "192.0.2.77:1234"
 		if method == "POST" {
 			r.Header.Set("X-Posta", "1")
-			r.Header.Set("Content-Type", "application/json")
+			// Match core.js: null body is a POST without JSON content type.
+			if body != "" {
+				r.Header.Set("Content-Type", "application/json")
+			}
 		}
 		if sid != "" {
 			r.AddCookie(&http.Cookie{Name: config.SessionCookie, Value: sid})
@@ -94,7 +97,7 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 		t.Fatalf("duplicate login: %d", w.Code)
 	}
 	if w := call("POST", "logout", "", sid); w.Code != 200 {
-		t.Fatalf("logout: %d", w.Code)
+		t.Fatalf("logout: %d %s", w.Code, w.Body.String())
 	}
 	if w := call("GET", "account_info", "", sid); w.Code != 401 {
 		t.Fatalf("revoked session still accepted: %d", w.Code)

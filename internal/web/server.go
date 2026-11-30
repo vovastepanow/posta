@@ -11,8 +11,8 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"regexp"
 	"path/filepath"
+	"regexp"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -172,8 +172,11 @@ func staticSite(root string) http.Handler {
 		if clean == "/sitemap.xml" {
 			w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 		}
-		// no-cache: браузер переспрашивает каждый раз (ответ 304, если файл не менялся) — правки интерфейса видны сразу
+		// HTML and scripts revalidate; local fonts can be reused across pages.
 		w.Header().Set("Cache-Control", "no-cache")
+		if top == "fonts" {
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+		}
 		if strings.HasSuffix(clean, "/index.html") {
 			// FileServer перенаправляет index.html на папку: отдаём сами
 			f, err := os.Open(filepath.Join(root, clean))
@@ -281,6 +284,7 @@ var authActions = map[string]bool{"auth_status": true, "guest_start": true, "pas
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	w.Header().Set("Cache-Control", "private, no-store")
 	action := r.URL.Query().Get("action")
 	h, known := routes[action]
 	if !known {
