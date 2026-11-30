@@ -312,3 +312,13 @@ func TestAutopilotRefinedQueryFallbackWithoutModel(t *testing.T) {
 		t.Fatalf("long intent fallback got %q: %v", got, err)
 	}
 }
+
+func TestAutopilotIndexReusesExactProfileBeforePlanning(t *testing.T) {
+	job := &autopilotJob{Topic: "Судостроение ? без рекламы"}
+	profile := &TopicProfile{Queries: []string{"морские суда", "shipbuilding", "maritime engineering"}}
+	got := publicInventoryTerms(job.Topic, autopilotInventoryVariants(job, "", profile))
+	want := []string{job.Topic, "shipbuilding", "maritime engineering", "морские суда"}
+	if !jx.Equal(got, want) {
+		t.Fatalf("cold inventory variants=%v want=%v", got, want)
+	}
+}

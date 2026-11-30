@@ -36,6 +36,9 @@ type QueryPlan struct {
 
 // QuerySearchPlan — формулировки запроса. Кэш на 7 дней; без модели — сам запрос.
 func (u *U) QuerySearchPlan(query, topic string) QueryPlan {
+	if u.LLM == nil {
+		return queryPlanFallbackForMode(query, u.openProfilesEnabled())
+	}
 	prompt := u.queryPlanPrompt(query, topic)
 	settings := u.LLM.Settings()
 	private := u.TopicIsRestricted(topic) || u.TopicIsRestricted(query)
@@ -192,6 +195,9 @@ func (u *U) QuerySearchCollect(key string) map[string][]jx.M {
 	query, topic := u.CurrentQuery(), u.CurrentTopic()
 	retrievalQuery := collectorRetrievalQuery(key, query, u.openProfilesEnabled())
 	plan := u.QuerySearchPlan(retrievalQuery, topic)
+	if u.openProfilesEnabled() {
+		plan = topicFastQueryPlan(plan, u.TopicProfileForPrompts(retrievalQuery))
+	}
 	u.Log("Поиск: «%s» — ищу посты по площадкам (тема «%s» — только для оценки).", query, topic)
 	off := u.querySearchOffset(key)
 	ru := DiscoveryRotate(plan.RU, off)
@@ -244,6 +250,21 @@ func topicFastQueryPlan(plan QueryPlan, profile *TopicProfile) QueryPlan {
 	terms := append([]string{plan.RU[0]}, profile.Queries...)
 	terms = append(terms, plan.RU[1:]...)
 	plan.RU = cleanPhrases(terms, 8)
+	// Profile generation persists Russian and English alternatives in
+	// one list. Route existing non-Cyrillic phrases to English backends
+	// too, without removing them from the general search plan.
+	var english []string
+	for _, term := range plan.EN {
+		if !cyrRe.MatchString(term) {
+			english = append(english, term)
+		}
+	}
+	for _, term := range profile.Queries {
+		if !cyrRe.MatchString(term) && letterAnyRe.MatchString(term) {
+			english = append(english, term)
+		}
+	}
+	plan.EN = cleanPhrases(english, 8)
 	return plan
 }
 

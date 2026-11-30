@@ -267,7 +267,7 @@ func recordAutopilotQuerySource(ctx context.Context, a *App, job *autopilotJob, 
 // nomination and direct post retrieval. Keep the currently explored query
 // first, rotate the remaining alternatives, and never call the model here.
 // The original job topic is still the editorial intent and first index term.
-func autopilotInventoryVariants(job *autopilotJob, preferred string) []string {
+func autopilotInventoryVariants(job *autopilotJob, preferred string, profiles ...*TopicProfile) []string {
 	checkpoint := jx.Unmarshal(job.Checkpoint)
 	generated := jx.Strs(checkpoint, "generated_queries")
 	var variants []string
@@ -282,6 +282,12 @@ func autopilotInventoryVariants(job *autopilotJob, preferred string) []string {
 			}
 		}
 	}
+	// Reuse existing exact-profile translations even before a query has
+	// been selected or this worker has called the planning model.
+	if len(profiles) > 0 && profiles[0] != nil {
+		variants = append(variants, queryPlanInventoryVariants(topicFastQueryPlan(
+			queryPlanFallbackForMode(job.Topic, true), profiles[0]))...)
+	}
 	// During the first prepare pass there may be neither a selected query
 	// nor model-generated hints. Reuse the explicit subject fallback here
 	// as well; do not make a separate query out of an exclusion/refinement.
@@ -291,4 +297,12 @@ func autopilotInventoryVariants(job *autopilotJob, preferred string) []string {
 		}
 	}
 	return variants
+}
+
+func (a *App) autopilotIndexVariants(job *autopilotJob, preferred string) []string {
+	var profile *TopicProfile
+	if topic := a.discoveryIntentProfile(job.Topic); topic != nil {
+		profile = topic.Profile
+	}
+	return autopilotInventoryVariants(job, preferred, profile)
 }

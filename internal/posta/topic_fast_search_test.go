@@ -110,3 +110,24 @@ func TestTopicInventoryVariantsKeepLiteralAndTranslations(t *testing.T) {
 		t.Fatalf("cold start changed literal intent: %v", got)
 	}
 }
+
+func TestTopicFastQueryPlanRoutesStoredTranslations(t *testing.T) {
+	query := "Робототехника ? без рекламы"
+	profile := &TopicProfile{Queries: []string{"робототехника", "автономные машины", "robotics", "autonomous robots"}}
+	plan := topicFastQueryPlan(queryPlanFallbackForMode(query, true), profile)
+	if !slices.Equal(plan.EN, []string{"robotics", "autonomous robots"}) {
+		t.Fatalf("stored English alternatives not routed: %v", plan.EN)
+	}
+	if plan.RU[0] != query || len(plan.Must) != 0 {
+		t.Fatalf("full intent lost or fallback became a keyword veto: %+v", plan)
+	}
+	got := publicInventoryTerms(query, topicInventoryVariants(query, QueryPlan{}, profile))
+	if !slices.Contains(got, "robotics") || !slices.Contains(got, "автономные машины") && !slices.Contains(got, "робототехника") {
+		t.Fatalf("bilingual fallback lost an entire language: %v", got)
+	}
+	u := taxonomyTestUser()
+	u.LLM = nil
+	if p := u.QuerySearchPlan(query, query); len(p.RU) == 0 || p.RU[0] != query {
+		t.Fatalf("nil model lost query: %+v", p)
+	}
+}
