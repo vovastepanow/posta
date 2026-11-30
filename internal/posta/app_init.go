@@ -40,7 +40,7 @@ func New(ctx context.Context, cfg config.Server) (*App, error) {
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.Proxies = newProxyManager(a)
 	a.HTTP = a.proxyClient()
-	a.Go("proxy-metrics",func(ctx context.Context){a.Proxies.metrics.Run(ctx,a.Proxies.saveMetric)})
+	a.Go("proxy-metrics", func(ctx context.Context) { a.Proxies.metrics.Run(ctx, a.Proxies.saveMetric) })
 	a.catalog = &Catalog{app: a}
 	a.parsers = newParserManager(a)
 	a.LLM = llm.NewRouter(llm.NewOllama(cfg.OllamaURL), llm.NewOpenRouter(cfg.OpenRouterURL, cfg.OpenRouterKey, cfg.OpenRouterTitle, cfg.PublicURL))
@@ -93,9 +93,9 @@ func (a *App) Close() {
 	if a.HTTP != nil {
 		a.HTTP.CloseIdleConnections()
 	}
-	if a.Proxies!=nil {
-		ctx,cancel:=context.WithTimeout(context.Background(),4*time.Second)
-		a.Proxies.metrics.Flush(ctx,a.Proxies.saveMetric)
+	if a.Proxies != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		a.Proxies.metrics.Flush(ctx, a.Proxies.saveMetric)
 		cancel()
 	}
 	a.CH.Close()
