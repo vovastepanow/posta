@@ -31,6 +31,25 @@ var defaultClient = &http.Client{
 	},
 }
 
+// The direct client never inherits a process-wide proxy from the environment.
+func (a *App) proxyClient() *http.Client {
+	c := *defaultClient
+	direct := http.DefaultTransport
+	if tr,ok:=direct.(*http.Transport);ok {
+		clone:=tr.Clone()
+		clone.Proxy=nil
+		direct=clone
+	}
+	c.Transport = a.Proxies.Wrap(direct,nil)
+	return &c
+}
+
+func (a *App) httpClient() *http.Client {
+	if a.HTTP!=nil{return a.HTTP}
+	if a.Proxies!=nil{return a.proxyClient()}
+	return defaultClient
+}
+
 // HTTPGet — тело ответа 2xx или nil (бывший http_get: 15 с, до трёх перенаправлений).
 func (a *App) HTTPGet(raw string, timeout time.Duration) []byte {
 	b, _, _ := a.HTTPGetStatus(raw, timeout, nil)
@@ -52,7 +71,7 @@ func (a *App) HTTPGetStatus(raw string, timeout time.Duration, headers map[strin
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := defaultClient.Do(req)
+	resp, err := a.httpClient().Do(req)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -99,7 +118,7 @@ func (a *App) HTTPPost(raw string, body []byte, contentType string, headers map[
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := defaultClient.Do(req)
+	resp, err := a.httpClient().Do(req)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -365,14 +384,16 @@ func (a *App) fetchPublicContext(parent context.Context, raw string, o FetchOpts
 		o.UserAgent = HTTPUA
 	}
 	dialer := &net.Dialer{Timeout: 8 * time.Second}
+	direct := &http.Transport{
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialPublicAddresses(ctx, addresses, dialer.DialContext)
+		},
+		TLSHandshakeTimeout: 8 * time.Second,
+	}
+	defer direct.CloseIdleConnections()
 	client := &http.Client{
 		Timeout: o.Timeout,
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return dialPublicAddresses(ctx, addresses, dialer.DialContext)
-			},
-			TLSHandshakeTimeout: 8 * time.Second,
-		},
+		Transport: a.Proxies.Wrap(direct, addresses),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	ctx, cancel := context.WithTimeout(parent, o.Timeout)

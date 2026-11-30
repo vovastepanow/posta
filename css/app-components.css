@@ -1097,3 +1097,16 @@ dialog::backdrop {
     .account-overview .profile-auth-actions button { width: 100%; }
     .account-overview .channel-actions { width: 100%; }
 }
+
+/* Admin proxy routing */
+.proxy-scopes{display:flex;flex-wrap:wrap;gap:6px 12px}
+.proxy-scope{display:inline-flex!important;align-items:center;gap:6px;font-size:13px;font-weight:400}
+.proxy-scope input{width:auto;min-width:0;margin:0}
+.proxy-item{display:grid;gap:7px;padding:12px;border:1px solid var(--line);border-radius:12px;min-width:0;overflow-wrap:anywhere}
+.proxy-item-head,.proxy-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.proxy-item-head{justify-content:space-between}
+.proxy-state{font-size:12px;color:var(--muted)}
+.proxy-state.ok{color:#2e9b65}.proxy-state.error{color:#d36565}
+.proxy-editor{display:grid;gap:12px;padding-top:10px}
+#admin-proxy-list{display:grid;gap:10px}
+#admin-proxy-import textarea{min-height:110px;resize:vertical;font-family:monospace}

@@ -50,7 +50,7 @@ var instagramOAuth=&OAuthFlow{
 }
 func instagramPublish(a *App,ctx context.Context,c *Channel,p NetPost)(*NetSent,error){
  base,err:=instagramGraphVersion(a);if err!=nil{return nil,err}
- return metaContainerPublish(ctx,c,p,metaContainerSpec{name:"Instagram",base:base,create:"media",publish:"media_publish",status:"status_code",caption:"caption",textLimit:2200},networkHTTP,a.leaseDeliveryMedia,func(ctx context.Context)error{
+ return metaContainerPublish(ctx,c,p,metaContainerSpec{name:"Instagram",base:base,create:"media",publish:"media_publish",status:"status_code",caption:"caption",textLimit:2200},a.proxyNetworkHTTP,a.leaseDeliveryMedia,func(ctx context.Context)error{
   t:=time.NewTimer(5*time.Second);defer t.Stop()
   select{case <-ctx.Done():return ctx.Err();case <-t.C:return nil}
  })

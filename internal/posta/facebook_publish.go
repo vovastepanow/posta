@@ -39,7 +39,7 @@ func metaPublishExpect(r *netResp,err error,what string)(jx.M,error){
 
 func facebookConnect(a *App,ctx context.Context,in map[string]string)(*NetResource,error){
 	base,err:=metaGraphBase(a);if err!=nil{return nil,err}
-	return facebookConnectWith(ctx,base,in,networkHTTP)
+	return facebookConnectWith(ctx,base,in,a.proxyNetworkHTTP)
 }
 
 func facebookConnectWith(ctx context.Context,base string,in map[string]string,request networkRequestFunc)(*NetResource,error){
@@ -58,7 +58,7 @@ var facebookPostIDPattern=regexp.MustCompile("^[0-9]{5,25}_[0-9]{5,25}$")
 
 func facebookPublish(a *App,ctx context.Context,c *Channel,p NetPost)(*NetSent,error){
 	base,err:=metaGraphBase(a);if err!=nil{return nil,err}
-	return facebookPublishWith(ctx,base,c,p,networkHTTP)
+	return facebookPublishWith(ctx,base,c,p,a.proxyNetworkHTTP)
 }
 
 func facebookPublishWith(ctx context.Context,base string,c *Channel,p NetPost,request networkRequestFunc)(*NetSent,error){

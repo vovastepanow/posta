@@ -116,6 +116,12 @@ func (a *App) publicSocialBrowser(raw string) ([]byte, error) {
 	}
 	defer os.RemoveAll(dir)
 	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-sandbox", "--no-zygote", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-extensions", "--no-default-browser-check", "--host-resolver-rules=" + hosts + ", MAP * ~NOTFOUND", "--user-data-dir=" + filepath.Join(dir, "profile"), "--timeout=20000", "--virtual-time-budget=5000", "--user-agent=" + BrowserUA, "--dump-dom", raw}
+	proxyURL,cleanup,err:=a.Proxies.ExternalProxy(a.ctxOrBg(),raw,true)
+	if err!=nil{return nil,Bad("Прокси браузера недоступен.")}
+	defer cleanup()
+	if proxyURL!=""{
+		args=append([]string{"--proxy-server="+proxyURL,"--proxy-bypass-list=<-loopback>"},args...)
+	}
 	r := Exec(a.ctxOrBg(), a.Cfg.Chrome, args, 45*time.Second, append(os.Environ(), "HOME="+dir), nil)
 	if !r.OK || len(r.Stdout) == 0 || len(r.Stdout) > 8<<20 {
 		return nil, Bad("Браузер не смог загрузить публичную страницу")

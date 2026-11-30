@@ -67,6 +67,17 @@ func (a *App) YtdlpRun(ctx context.Context, args []string, timeout time.Duration
 	}
 	cache := a.ytdlpCacheDir()
 	base := []string{"--ignore-config", "--no-warnings"}
+	// A loopback gateway routes each child request by its actual destination.
+	// The external program never receives the upstream URL or password.
+	for i,arg:=range args {
+		if arg=="--" && i+1<len(args) {
+			proxyURL,cleanup,err:=a.Proxies.ExternalProxy(ctx,args[i+1],false)
+			if err!=nil{return ExecResult{Code:-1,Stderr:"Прокси загрузчика недоступен."}}
+			defer cleanup()
+			base=append(base,"--proxy",proxyURL)
+			break
+		}
+	}
 	if onProgress != nil {
 		base = append(base, "--progress", "--newline", "--progress-template",
 			"download:PROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(info.format_id)s")

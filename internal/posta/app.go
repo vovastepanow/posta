@@ -32,6 +32,8 @@ type App struct {
 	Mem  *MemCache
 	HTTP *http.Client
 
+	Proxies *ProxyManager
+
 	// Bounded public listing cache, separate from the general request cache.
 	autopilotListings *MemCache
 	localVisual       *localVisualEncoder

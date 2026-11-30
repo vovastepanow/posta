@@ -383,7 +383,7 @@ func (a *App) telegramRemoteSize(u string) *int64 {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		req, _ := http.NewRequestWithContext(ctx, "HEAD", pu.String(), nil)
 		req.Header.Set("User-Agent", HTTPUA)
-		if resp, err := defaultClient.Do(req); err == nil {
+		if resp, err := a.httpClient().Do(req); err == nil {
 			if resp.StatusCode == 200 && resp.ContentLength > 0 {
 				n := resp.ContentLength
 				size = &n

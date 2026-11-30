@@ -110,4 +110,4 @@ jobs:
       - name: Verify public registration and Telegram session completion
         env:
           POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
-        run: go test ./internal/web -run '^(TestPublicRegistrationPostgres|TestTelegramWidgetCompletesVerifiedSessionPostgres)$' -count=1 -timeout=3m
+        run: go test ./internal/web -run '^(TestPublicRegistrationPostgres|TestTelegramWidgetCompletesVerifiedSessionPostgres|TestProxyAdminPostgres)$' -count=1 -timeout=3m

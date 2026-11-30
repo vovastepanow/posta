@@ -121,9 +121,14 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("GET", "auth_status", "", userSID); w.Code != 200 || !strings.Contains(w.Body.String(), `"owner":false`) {
 		t.Fatalf("ordinary account role: %d %s", w.Code, w.Body.String())
 	}
-	for _, action := range []string{"studio_rejected", "source_autopilot_status", "source_autopilot_sources", "source_autopilot_history", "model_status", "admin_login_bot"} {
+	for _, action := range []string{"studio_rejected", "source_autopilot_status", "source_autopilot_sources", "source_autopilot_history", "model_status", "admin_login_bot", "admin_proxies"} {
 		if w := call("GET", action, "", userSID); w.Code != 404 {
 			t.Fatalf("private diagnostics %s: %d", action, w.Code)
+		}
+	}
+	for _, action := range []string{"admin_proxy_import", "admin_proxy_update", "admin_proxy_delete", "admin_proxy_check"} {
+		if w := call("POST", action, "{}", userSID); w.Code != 404 {
+			t.Fatalf("ordinary user can manage proxies: %s %d", action, w.Code)
 		}
 	}
 	if w := call("POST", "admin_login_bot_save", `{"token":"not-a-real-token"}`, userSID); w.Code != 404 {
@@ -165,7 +170,7 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("GET", "account_info", "", guestSID); w.Code != 200 {
 		t.Fatalf("guest cannot view app: %d %s", w.Code, w.Body.String())
 	}
-	for _, action := range []string{"admin_tunables_save", "model_control", "telegram_publish", "credentials_save", "api_token_create", "analyze_image"} {
+	for _, action := range []string{"admin_tunables_save", "model_control", "telegram_publish", "credentials_save", "api_token_create", "analyze_image", "admin_proxy_import", "admin_proxy_check"} {
 		if w := call("POST", action, "{}", guestSID); w.Code != 403 {
 			t.Fatalf("guest action %s: %d", action, w.Code)
 		}

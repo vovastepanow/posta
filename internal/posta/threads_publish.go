@@ -48,7 +48,7 @@ var threadsOAuth=&OAuthFlow{
 type mediaLeaseFunc func(Prepared)(string,func(),error)
 
 func threadsPublish(a *App,ctx context.Context,c *Channel,p NetPost)(*NetSent,error){
- return threadsPublishWith(ctx,c,p,networkHTTP,a.leaseDeliveryMedia,func(ctx context.Context)error{
+ return threadsPublishWith(ctx,c,p,a.proxyNetworkHTTP,a.leaseDeliveryMedia,func(ctx context.Context)error{
   t:=time.NewTimer(5*time.Second);defer t.Stop()
   select{case <-ctx.Done():return ctx.Err();case <-t.C:return nil}
  })

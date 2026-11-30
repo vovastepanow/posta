@@ -105,6 +105,8 @@ fi
 OPENROUTER=""
 [ -f "$ENV" ] && OPENROUTER="$(sed -n 's/^OPENROUTER_API_KEY=//p' "$ENV")"
 [ -z "$OPENROUTER" ] && [ -f "$SRC/posta.env" ] && OPENROUTER="$(sed -n 's/^OPENROUTER_API_KEY=//p' "$SRC/posta.env")"
+RU_PROXY="${POSTA_RU_PROXY_URL:-}"
+[ -z "$RU_PROXY" ] && [ -f "$ENV" ] && RU_PROXY="$(sed -n 's/^POSTA_RU_PROXY_URL=//p' "$ENV")"
 umask 027
 install -d -m 0755 /etc/posta
 cat > "$ENV" <<EOF
@@ -119,6 +121,7 @@ POSTA_DATA_DIR=$DATA/data
 POSTA_SECRET_KEY_FILE=$DATA/secret.key
 POSTA_PUBLIC_URL=${POSTA_PUBLIC_URL:-http://localhost/posta}
 OPENROUTER_API_KEY=$OPENROUTER
+POSTA_RU_PROXY_URL=$RU_PROXY
 EOF
 chown root:"$RUN_USER" "$ENV"; chmod 0640 "$ENV"
 umask 022

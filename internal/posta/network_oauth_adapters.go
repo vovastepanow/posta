@@ -29,7 +29,7 @@ var youtubeOAuth = &OAuthFlow{
 			"client_id": {a.NetworkAppKey("YOUTUBE_CLIENT_ID")}, "client_secret": {a.NetworkAppKey("YOUTUBE_CLIENT_SECRET")}}, "", "", "Google не выдал токен", nil)
 	},
 	Identify: func(a *App, ctx context.Context, s map[string]string) (*NetResource, error) {
-		r, err := networkHTTP(ctx, "GET", "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", bearer(s["access_token"]), nil)
+		r, err := a.proxyNetworkHTTP(ctx, "GET", "https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true", bearer(s["access_token"]), nil)
 		d, err := networkExpect(r, err, []int{200}, "Канал YouTube не получен")
 		if err != nil {
 			return nil, err
@@ -47,7 +47,7 @@ var youtubeOAuth = &OAuthFlow{
 }
 
 func youtubePublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent, error) {
-	return youtubePublishWith(ctx,c,p,networkHTTP,waitNetworkContext)
+	return youtubePublishWith(ctx,c,p,a.proxyNetworkHTTP,waitNetworkContext)
 }
 
 // ---- Pinterest ----
@@ -66,12 +66,12 @@ var pinterestOAuth = &OAuthFlow{
 			"continuous_refresh": {"true"}}, "PINTEREST_CLIENT_ID", "PINTEREST_CLIENT_SECRET", "Pinterest не выдал токен", nil)
 	},
 	Identify: func(a *App, ctx context.Context, s map[string]string) (*NetResource, error) {
-		r, err := networkHTTP(ctx, "GET", "https://api.pinterest.com/v5/user_account", bearer(s["access_token"]), nil)
+		r, err := a.proxyNetworkHTTP(ctx, "GET", "https://api.pinterest.com/v5/user_account", bearer(s["access_token"]), nil)
 		me, err := networkExpect(r, err, []int{200}, "Аккаунт Pinterest не получен")
 		if err != nil {
 			return nil, err
 		}
-		r, err = networkHTTP(ctx, "GET", "https://api.pinterest.com/v5/boards", bearer(s["access_token"]), nil)
+		r, err = a.proxyNetworkHTTP(ctx, "GET", "https://api.pinterest.com/v5/boards", bearer(s["access_token"]), nil)
 		boards, err := networkExpect(r, err, []int{200}, "Доски Pinterest не получены")
 		if err != nil {
 			return nil, err
@@ -90,7 +90,7 @@ func pinterestPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetS
 		if board==nil||len(board.Frames)==0{return nil}
 		return board.Frames[0]
 	}
-	return pinterestPublishWith(ctx,c,p,networkHTTP,cover,waitNetworkContext)
+	return pinterestPublishWith(ctx,c,p,a.proxyNetworkHTTP,cover,waitNetworkContext)
 }
 
 // ---- Tumblr ----
@@ -109,7 +109,7 @@ var tumblrOAuth = &OAuthFlow{
 			"client_id": {a.NetworkAppKey("TUMBLR_CLIENT_ID")}, "client_secret": {a.NetworkAppKey("TUMBLR_CLIENT_SECRET")}}, "", "", "Tumblr не выдал токен", nil)
 	},
 	Identify: func(a *App, ctx context.Context, s map[string]string) (*NetResource, error) {
-		r, err := networkHTTP(ctx, "GET", "https://api.tumblr.com/v2/user/info", bearer(s["access_token"]), nil)
+		r, err := a.proxyNetworkHTTP(ctx, "GET", "https://api.tumblr.com/v2/user/info", bearer(s["access_token"]), nil)
 		d, err := networkExpect(r, err, []int{200}, "Блоги Tumblr не получены")
 		if err != nil {
 			return nil, err
@@ -136,7 +136,7 @@ var tumblrOAuth = &OAuthFlow{
 }
 
 func tumblrPublish(a *App,ctx context.Context,c *Channel,p NetPost)(*NetSent,error){
-	return tumblrPublishWith(ctx,c,p,networkHTTP)
+	return tumblrPublishWith(ctx,c,p,a.proxyNetworkHTTP)
 }
 
 // ---- LinkedIn ----
@@ -155,7 +155,7 @@ var linkedinOAuth = &OAuthFlow{
 		return t, err
 	},
 	Identify: func(a *App, ctx context.Context, s map[string]string) (*NetResource, error) {
-		r, err := networkHTTP(ctx, "GET", "https://api.linkedin.com/v2/userinfo", bearer(s["access_token"]), nil)
+		r, err := a.proxyNetworkHTTP(ctx, "GET", "https://api.linkedin.com/v2/userinfo", bearer(s["access_token"]), nil)
 		me, err := networkExpect(r, err, []int{200}, "Аккаунт LinkedIn не получен")
 		if err != nil {
 			return nil, err
@@ -180,7 +180,7 @@ func linkedinPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSe
 		"lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": false}
 	h := withCT(bearer(c.Secrets["access_token"]), ctJSON)
 	h["Linkedin-Version"], h["X-Restli-Protocol-Version"] = "202511", "2.0.0"
-	r, err := networkHTTP(ctx, "POST", "https://api.linkedin.com/rest/posts", h, jsonBody(body))
+	r, err := a.proxyNetworkHTTP(ctx, "POST", "https://api.linkedin.com/rest/posts", h, jsonBody(body))
 	if _, err := networkExpect(r, err, []int{201}, "Пост не опубликован"); err != nil {
 		return nil, err
 	}
@@ -211,7 +211,7 @@ var xOAuth = &OAuthFlow{
 			"client_id": {a.NetworkAppKey("X_CLIENT_ID")}}, "X_CLIENT_ID", "X_CLIENT_SECRET", "X не выдал токен", nil)
 	},
 	Identify: func(a *App, ctx context.Context, s map[string]string) (*NetResource, error) {
-		r, err := networkHTTP(ctx, "GET", "https://api.x.com/2/users/me", bearer(s["access_token"]), nil)
+		r, err := a.proxyNetworkHTTP(ctx, "GET", "https://api.x.com/2/users/me", bearer(s["access_token"]), nil)
 		me, err := networkExpect(r, err, []int{200}, "Аккаунт X не получен")
 		if err != nil {
 			return nil, err
@@ -225,7 +225,7 @@ var xOAuth = &OAuthFlow{
 }
 
 func xPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent, error) {
-	return xPublishWith(ctx, c, p, networkHTTP, waitNetworkContext)
+	return xPublishWith(ctx, c, p, a.proxyNetworkHTTP, waitNetworkContext)
 }
 
 // ---- Reddit ----
@@ -246,7 +246,7 @@ var redditOAuth = &OAuthFlow{
 			"REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "Reddit не выдал токен", map[string]string{"User-Agent": redditUA})
 	},
 	Identify: func(a *App, ctx context.Context, s map[string]string) (*NetResource, error) {
-		r, err := networkHTTP(ctx, "GET", "https://oauth.reddit.com/api/v1/me", map[string]string{"Authorization": "bearer " + s["access_token"], "User-Agent": redditUA}, nil)
+		r, err := a.proxyNetworkHTTP(ctx, "GET", "https://oauth.reddit.com/api/v1/me", map[string]string{"Authorization": "bearer " + s["access_token"], "User-Agent": redditUA}, nil)
 		me, err := networkExpect(r, err, []int{200}, "Аккаунт Reddit не получен")
 		if err != nil {
 			return nil, err
@@ -266,7 +266,7 @@ func redditPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent
 	}
 	title, body := titleAndBody(text)
 	form := url.Values{"api_type": {"json"}, "kind": {"self"}, "sr": {jx.Str(c.Meta, "subreddit")}, "title": {trimRunes(title, 300)}, "text": {body}}
-	r, err := networkHTTP(ctx, "POST", "https://oauth.reddit.com/api/submit", map[string]string{"Authorization": "bearer " + c.Secrets["access_token"], "User-Agent": redditUA,
+	r, err := a.proxyNetworkHTTP(ctx, "POST", "https://oauth.reddit.com/api/submit", map[string]string{"Authorization": "bearer " + c.Secrets["access_token"], "User-Agent": redditUA,
 		"Content-Type": ctForm}, formBody(form))
 	d, err := networkExpect(r, err, []int{200}, "Пост не опубликован")
 	if err != nil {

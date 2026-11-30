@@ -39,6 +39,17 @@ func networkResolve(raw string, lookup func(string) ([]net.IP, error)) (*url.URL
 
 type networkRequestFunc func(context.Context, string, string, map[string]string, io.Reader) (*netResp, error)
 
+type proxyNetworkContextKey struct{}
+
+func (a *App) proxyNetworkContext(ctx context.Context) context.Context {
+	if a.Proxies==nil{return ctx}
+	return context.WithValue(ctx,proxyNetworkContextKey{},a.Proxies)
+}
+
+func (a *App) proxyNetworkHTTP(ctx context.Context, method, rawURL string, headers map[string]string, body io.Reader) (*netResp,error) {
+	return networkHTTP(a.proxyNetworkContext(ctx),method,rawURL,headers,body)
+}
+
 func networkHTTP(ctx context.Context, method, rawURL string, headers map[string]string, body io.Reader) (*netResp, error) {
 	ctx, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
@@ -56,7 +67,8 @@ func networkHTTP(ctx context.Context, method, rawURL string, headers map[string]
 		TLSHandshakeTimeout: 8*time.Second,
 	}
 	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {return http.ErrUseLastResponse}}
+	manager,_:=ctx.Value(proxyNetworkContextKey{}).(*ProxyManager)
+	client := &http.Client{Transport: manager.Wrap(transport,addresses), CheckRedirect: func(*http.Request, []*http.Request) error {return http.ErrUseLastResponse}}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, Bad("Неверный адрес запроса.")

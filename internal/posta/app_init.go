@@ -38,6 +38,8 @@ func New(ctx context.Context, cfg config.Server) (*App, error) {
 	}
 	a := &App{Cfg: cfg, DB: d, CH: sink, Box: box, Mem: NewMemCache(4000), autopilotListings: NewMemCache(128), HTTP: defaultClient}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
+	a.Proxies = newProxyManager(a)
+	a.HTTP = a.proxyClient()
 	a.catalog = &Catalog{app: a}
 	a.parsers = newParserManager(a)
 	a.LLM = llm.NewRouter(llm.NewOllama(cfg.OllamaURL), llm.NewOpenRouter(cfg.OpenRouterURL, cfg.OpenRouterKey, cfg.OpenRouterTitle, cfg.PublicURL))
@@ -86,6 +88,9 @@ func (a *App) Close() {
 	case <-done:
 	case <-time.After(15 * time.Second):
 		log.Print("фоновые задачи не остановились за 15 с")
+	}
+	if a.HTTP != nil {
+		a.HTTP.CloseIdleConnections()
 	}
 	a.CH.Close()
 	a.DB.Close()

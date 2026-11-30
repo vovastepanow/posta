@@ -166,7 +166,7 @@ func (a *App) TelegramBotRequest(ctx context.Context, token, method string, fiel
 	req, _ := http.NewRequestWithContext(ctx, "POST", telegramAPIBase()+token+"/"+method, body)
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", HTTPUA)
-	resp, err := (&http.Client{}).Do(req)
+	resp, err := (&http.Client{Transport: a.httpClient().Transport}).Do(req)
 	if err != nil {
 		// net/http errors contain the request URL including the bot token.
 		if strings.HasPrefix(method, "send") {

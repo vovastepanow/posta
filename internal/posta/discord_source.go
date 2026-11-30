@@ -33,7 +33,7 @@ func (u *U) discordRead(path string) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(u.Ctx, 20*time.Second)
 	defer cancel()
-	r, err := networkHTTP(ctx, "GET", "https://discord.com/api/v10"+path, map[string]string{"Authorization": "Bot " + token}, nil)
+	r, err := u.proxyNetworkHTTP(ctx, "GET", "https://discord.com/api/v10"+path, map[string]string{"Authorization": "Bot " + token}, nil)
 	if err != nil {
 		return nil, err
 	}

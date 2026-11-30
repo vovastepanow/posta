@@ -68,7 +68,7 @@ func (u *U) threadsRead(path string, params url.Values) ([]byte, error) {
 	}
 	ctx, cancel := context.WithTimeout(u.Ctx, 20*time.Second)
 	defer cancel()
-	r, err := networkHTTP(ctx, "GET", "https://graph.threads.net/"+path+"?"+params.Encode(), map[string]string{"Authorization": "Bearer " + token}, nil)
+	r, err := u.proxyNetworkHTTP(ctx, "GET", "https://graph.threads.net/"+path+"?"+params.Encode(), map[string]string{"Authorization": "Bearer " + token}, nil)
 	if err != nil {
 		return nil, err
 	}

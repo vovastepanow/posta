@@ -69,6 +69,7 @@ type vkPhotoAuthError struct{ error }
 func (e *vkPhotoAuthError) Unwrap() error { return e.error }
 
 func vkConnect(a *App, ctx context.Context, in map[string]string) (*NetResource, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	token, group := in["token"], strings.TrimLeft(in["group"], "-")
 	if token == "" || group == "" {
 		return nil, Bad("Укажите токен и адрес сообщества.")
@@ -128,6 +129,7 @@ func vkUploadURL(raw string) bool {
 }
 
 func vkPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	return vkPublishWith(ctx,c,p,vkCall,networkHTTP,func()string{
 		return a.VKAccessToken(a.User(ctx,c.UserID,nil).Ctx)
 	})
@@ -140,6 +142,7 @@ const maxAPI = "https://platform-api2.max.ru"
 var chatIDRe = regexp.MustCompile(`^-?\d{1,20}$`)
 
 func maxConnect(a *App, ctx context.Context, in map[string]string) (*NetResource, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	token, chat := in["token"], in["chat_id"]
 	if token == "" || !chatIDRe.MatchString(chat) {
 		return nil, Bad("Укажите токен бота MAX и id чата.")
@@ -157,6 +160,7 @@ func maxConnect(a *App, ctx context.Context, in map[string]string) (*NetResource
 }
 
 func maxPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	return maxPublishWith(ctx,c,p,networkHTTP,waitNetworkContext)
 }
 
@@ -174,6 +178,7 @@ func blueskySession(ctx context.Context, pds, id, pass string) (jx.M, error) {
 }
 
 func blueskyConnect(a *App, ctx context.Context, in map[string]string) (*NetResource, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	id, pass := in["identifier"], in["password"]
 	if id == "" || pass == "" {
 		return nil, Bad("Укажите ник Bluesky и пароль приложения.")
@@ -204,6 +209,7 @@ func BlueskyFacets(text string) []jx.M {
 }
 
 func blueskyPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	pds := jx.Str(c.Meta, "pds")
 	if pds == "" {
 		pds = blueskyPDS
@@ -280,6 +286,7 @@ func MastodonInstanceURL(in string) (string, error) {
 }
 
 func mastodonConnect(a *App, ctx context.Context, in map[string]string) (*NetResource, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	inst, err := MastodonInstanceURL(in["instance"])
 	if err != nil {
 		return nil, err
@@ -311,6 +318,7 @@ func mastodonConnect(a *App, ctx context.Context, in map[string]string) (*NetRes
 }
 
 func mastodonPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	inst := jx.Str(c.Meta, "instance")
 	auth := bearer(c.Secrets["token"])
 	limit := int(jx.Int(c.Meta, "max_chars"))
@@ -367,6 +375,7 @@ func mastodonPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSe
 var discordHookRe = regexp.MustCompile(`^https://(?:discord|discordapp)\.com/api/webhooks/(\d{5,25})/[\w-]{20,200}$`)
 
 func discordConnect(a *App, ctx context.Context, in map[string]string) (*NetResource, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	u := in["webhook"]
 	if !discordHookRe.MatchString(u) {
 		return nil, Bad("Адрес вебхука Discord выглядит неверно.")
@@ -385,6 +394,7 @@ func discordConnect(a *App, ctx context.Context, in map[string]string) (*NetReso
 }
 
 func discordPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	if runeLen(p.Text) > 2000 {
 		return nil, Bad("Текст длиннее 2000 символов: Discord его не примет.")
 	}
@@ -437,6 +447,7 @@ func OKSign(params map[string]string, secret string) string {
 }
 
 func (a *App) okRequest(ctx context.Context, method string, params map[string]string, token, secret string) (*netResp, error) {
+	ctx=a.proxyNetworkContext(ctx)
 	params["application_key"], params["method"], params["format"], params["access_token"] = a.NetworkAppKey("OK_APP_KEY"), method, "json", token
 	params["sig"] = OKSign(params, secret)
 	q := url.Values{}
@@ -467,6 +478,7 @@ func okConnect(a *App, ctx context.Context, in map[string]string) (*NetResource,
 }
 
 func okPublish(a *App, ctx context.Context, c *Channel, p NetPost) (*NetSent,error) {
+	ctx=a.proxyNetworkContext(ctx)
 	call:=func(ctx context.Context,method string,params map[string]string)(*netResp,error){
 		return a.okRequest(ctx,method,params,c.Secrets["access_token"],c.Secrets["session_secret_key"])
 	}

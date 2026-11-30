@@ -84,7 +84,7 @@ func (u *U) redditRead(path string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	r, err := networkHTTP(ctx, "GET", "https://oauth.reddit.com"+path, map[string]string{"Authorization": "Bearer " + token, "User-Agent": redditUA}, nil)
+	r, err := u.proxyNetworkHTTP(ctx, "GET", "https://oauth.reddit.com"+path, map[string]string{"Authorization": "Bearer " + token, "User-Agent": redditUA}, nil)
 	if err != nil {
 		return nil, err
 	}

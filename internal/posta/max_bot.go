@@ -94,7 +94,7 @@ func (a *App) MaxBotPublic(ctx context.Context, uid string) (jx.M,error) {
 }
 
 func (a *App) MaxBotConfigure(ctx context.Context, token, siteURL string) error {
-	return a.maxBotConfigureWith(ctx,token,siteURL,networkHTTP)
+	return a.maxBotConfigureWith(ctx,token,siteURL,a.proxyNetworkHTTP)
 }
 
 func (a *App) maxBotConfigureWith(ctx context.Context, token, siteURL string, request networkRequestFunc) error {
@@ -261,7 +261,7 @@ func (a *App) MaxBotHandleWebhook(ctx context.Context, supplied string, raw []by
 	if id<=0 { return nil }
 	ctx,cancel:=context.WithTimeout(ctx,15*time.Second)
 	defer cancel()
-	return a.maxBotReply(ctx,bot,token,secret,id,command,networkHTTP)
+	return a.maxBotReply(ctx,bot,token,secret,id,command,a.proxyNetworkHTTP)
 }
 
 func (a *App) maxBotReply(ctx context.Context, bot maxServiceBot, token,secret string, id int64, command string, request networkRequestFunc) error {
