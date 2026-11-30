@@ -217,7 +217,7 @@ func (a *App) backfillPublicEmbeddings(ctx context.Context) {
 	}
 }
 
-func (u *U) publicQueryEmbedding(query string) (string, []float32) {
+func (u *U) publicQueryEmbedding(query string, allowed, directSources []string) (string, []float32) {
 	if u.LLM == nil || u.TopicIsRestricted(query) {
 		return "", nil
 	}
@@ -235,9 +235,16 @@ func (u *U) publicQueryEmbedding(query string) (string, []float32) {
 			return model, v
 		}
 	}
-	// Avoid spending query quota before the corpus contains any embeddings.
+	// The existence of unrelated vectors elsewhere in the inventory is
+	// insufficient reason to spend the limited embedding request quota.
+	// Use the same source, freshness, safety and direct-proof constraints
+	// as retrieval, before sending the user's query to the provider.
+	availableCtx, stop := context.WithTimeout(u.Ctx, 3*time.Second)
 	var available bool
-	if err := u.DB.Pool.QueryRow(u.Ctx, "SELECT EXISTS(SELECT 1 FROM public_post_embeddings WHERE model=$1)", model).Scan(&available); err != nil || !available {
+	err := u.DB.Pool.QueryRow(availableCtx, publicEmbeddingAvailableSQL, model, TopicProfileVersion,
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), u.publicInventoryCutoff(), directSources, allowed).Scan(&available)
+	stop()
+	if err != nil || !available {
 		return "", nil
 	}
 	if !u.publicEmbeddingReserve(u.Ctx, "public_query_embedding") {
@@ -258,6 +265,12 @@ func (u *U) publicQueryEmbedding(query string) (string, []float32) {
 	}
 	return model, v
 }
+
+const publicEmbeddingAvailableSQL = `SELECT EXISTS(
+ SELECT 1 FROM public_post_embeddings e JOIN public_posts p USING(source_key,post_key)
+ WHERE e.model=$1 AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($4::bigint-1)
+ AND ((p.source_key=ANY($6::text[]) AND ` + publicEmbeddingSafeSQL + `)
+ OR (` + publicDirectSearchProofSQL + `)))`
 
 const publicEmbeddingSearchBase = `SELECT p.platform,p.data
 FROM public_post_embeddings e JOIN public_posts p USING(source_key,post_key)
@@ -313,7 +326,7 @@ func (u *U) searchDirectPublicEmbeddingVector(model string, vector []float32, so
 }
 
 func (u *U) searchPublicEmbeddings(query string, allowed []string) []publicInventoryCandidate {
-	model, vector := u.publicQueryEmbedding(query)
+	model, vector := u.publicQueryEmbedding(query, allowed, nil)
 	return u.searchPublicEmbeddingVector(model, vector, allowed)
 }
 

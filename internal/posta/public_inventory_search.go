@@ -121,7 +121,7 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	cancel()
 	// One query embedding serves both the approved-source corpus and the
 	// independently proven publications. Neither ranking is admission.
-	model, vector := u.publicQueryEmbedding(query)
+	model, vector := u.publicQueryEmbedding(query, allowed, directSources)
 	if len(allowed) > 0 {
 		lists = append(lists, u.searchPublicEmbeddingVector(model, vector, allowed))
 		lists = append(lists, u.searchPublicVisual(query, allowed))

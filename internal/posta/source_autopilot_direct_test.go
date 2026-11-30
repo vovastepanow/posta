@@ -343,6 +343,20 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		findVector([]string{source}, TopicProfileVersion, since, postDate+1) != 0 {
 		t.Fatal("direct vector search failed proof, exclusion, age or policy fence")
 	}
+	hasVector := func(sources []string, version int, since, cutoff int64) bool {
+		t.Helper()
+		var available bool
+		if err := d.Pool.QueryRow(ctx, publicEmbeddingAvailableSQL, embeddingModel, version, since, cutoff, sources, []string{}).Scan(&available); err != nil {
+			t.Fatal(err)
+		}
+		return available
+	}
+	if !hasVector([]string{source}, TopicProfileVersion, since, postDate) ||
+		hasVector(nil, TopicProfileVersion, since, since) ||
+		hasVector([]string{source}, TopicProfileVersion-1, since, since) ||
+		hasVector([]string{source}, TopicProfileVersion, since, postDate+1) {
+		t.Fatal("embedding quota preflight bypassed source, proof or freshness")
+	}
 	// A repeated assessment cannot resurrect an older public observation.
 	if _, err := d.Pool.Exec(ctx, `UPDATE public_posts SET data=data || '{"text_incomplete":true}'::jsonb WHERE source_key=$1 AND post_key=$2`, source, CandidatePostKey(post)); err != nil {
 		t.Fatal(err)
@@ -365,6 +379,9 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 
 	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, since, since); got != 0 {
 		t.Fatal("changed/incomplete observation retained direct proof")
+	}
+	if hasVector([]string{source}, TopicProfileVersion, since, since) {
+		t.Fatal("embedding quota preflight admitted unassessed neighbour")
 	}
 	if findVector([]string{source}, TopicProfileVersion, since, since) != 0 {
 		t.Fatal("changed/incomplete observation retained semantic proof")

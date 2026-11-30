@@ -158,6 +158,24 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 	if len(got) != 1 || got[0] != jx.Str(fresh, "url") {
 		t.Fatalf("stale vector consumed search budget: %v", got)
 	}
+	for _, tc := range []struct {
+		model   string
+		allowed []string
+		cutoff  int64
+		want    bool
+	}{
+		{model, []string{source}, cutoff, true},
+		{model, []string{blocked}, cutoff, false},
+		{model, nil, cutoff, false},
+		{model, []string{source}, at, false},
+		{model + "-other", []string{source}, cutoff, false},
+	} {
+		var available bool
+		err := d.Pool.QueryRow(ctx, publicEmbeddingAvailableSQL, tc.model, TopicProfileVersion, cutoff, tc.cutoff, []string{}, tc.allowed).Scan(&available)
+		if err != nil || available != tc.want {
+			t.Fatalf("embedding availability=%v want=%v: %v", available, tc.want, err)
+		}
+	}
 	var indexed bool
 	if err := d.Pool.QueryRow(ctx, "SELECT to_regclass('public_post_embeddings_hnsw') IS NOT NULL").Scan(&indexed); err != nil {
 		t.Fatal(err)
