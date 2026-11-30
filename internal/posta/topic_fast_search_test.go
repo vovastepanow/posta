@@ -131,3 +131,18 @@ func TestTopicFastQueryPlanRoutesStoredTranslations(t *testing.T) {
 		t.Fatalf("nil model lost query: %+v", p)
 	}
 }
+
+func TestCollectorTopicSearchPlanWithoutNativeSearch(t *testing.T) {
+	u := taxonomyTestUser()
+	query := "Робототехника + C++ ? без рекламы"
+	got, plan := u.collectorTopicSearchPlan(query, false)
+	if got != query || len(plan.RU) == 0 || plan.RU[0] != query {
+		t.Fatalf("index-only collection lost the original query: %q %+v", got, plan)
+	}
+	if !slices.Contains(plan.RU, "Робототехника") || !slices.Contains(plan.RU, "C++") {
+		t.Fatalf("index-only collection lost subject fallback: %+v", plan)
+	}
+	if len(plan.Must) != 0 || slices.Contains(plan.RU, "без рекламы") {
+		t.Fatalf("index-only collection introduced an exclusion as a search term: %+v", plan)
+	}
+}

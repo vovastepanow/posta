@@ -563,17 +563,15 @@ func (u *U) collectPostsByPlatform(topic string) map[string][]jx.M {
 	}
 	// Share one plan between the index and native searches. When native
 	// search is disabled, use only existing profile hints (no extra AI call).
-	var topicPlan QueryPlan
 	nativeSearch := u.TBool("post_search") && u.CurrentQuery() == ""
-	if nativeSearch && u.Alive() {
-		topicPlan = u.QuerySearchPlan(topic, topic)
+	indexSearch := u.TBool("public_open_search") && u.CurrentQuery() == "" && !u.TopicIsRestricted(topic)
+	var topicPlan QueryPlan
+	var query string
+	if nativeSearch || indexSearch {
+		query, topicPlan = u.collectorTopicSearchPlan(topic, nativeSearch && u.Alive())
 	}
 	// Search across legacy topic boundaries; candidates still need admission.
-	if u.TBool("public_open_search") && u.CurrentQuery() == "" && !u.TopicIsRestricted(topic) {
-		query := collectorRetrievalQuery(topic, "", u.openProfilesEnabled())
-		if query == "" {
-			query = TopicBase(topic)
-		}
+	if indexSearch {
 		variants := topicInventoryVariants(query, topicPlan, u.TopicProfileForPrompts(query))
 		count := 0
 		for platform, posts := range u.searchPublicInventory(query, sourceAllowed, variants...) {

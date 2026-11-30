@@ -268,6 +268,31 @@ func topicFastQueryPlan(plan QueryPlan, profile *TopicProfile) QueryPlan {
 	return plan
 }
 
+// collectorTopicSearchPlan shares exact-profile hints with native adapters
+// and keeps the deterministic subject fallback when native search is off.
+// In particular an index-only run must not spend a planning model call.
+func (u *U) collectorTopicSearchPlan(topic string, native bool) (string, QueryPlan) {
+	open := u.openProfilesEnabled()
+	query := collectorRetrievalQuery(topic, "", open)
+	if query == "" {
+		query = TopicBase(topic)
+	}
+	var plan QueryPlan
+	if native {
+		planningQuery := topic
+		if open {
+			planningQuery = query
+		}
+		plan = u.QuerySearchPlan(planningQuery, topic)
+	} else if open {
+		plan = queryPlanFallbackForMode(query, true)
+	}
+	if open {
+		plan = topicFastQueryPlan(plan, u.TopicProfileForPrompts(query))
+	}
+	return query, plan
+}
+
 // TopicFastSearchCollect searches public posts while discovery is still
 // establishing sources for a new topic. Results enter the normal collector
 // admission pipeline; no newly found source is automatically trusted.
