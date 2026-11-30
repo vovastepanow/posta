@@ -453,6 +453,9 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 		// appear frozen even when there was ample daily budget left.
 		// A real daily quota exhaustion waits for the next UTC budget reset.
 		if errors.Is(err, errAutopilotBudgetExhausted) {
+			// Joined review/delivery errors must retain the scheduler's
+			// canonical quota reason for diagnostics and cap-increase recovery.
+			reason = errAutopilotBudgetExhausted.Error()
 			if job.WarmOnly {
 				reason = "warmup_budget_exhausted"
 			}

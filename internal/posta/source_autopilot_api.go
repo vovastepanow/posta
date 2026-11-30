@@ -895,9 +895,9 @@ func (u *U) wakeHealthyAutopilotDemand(topic, mode string) error {
 		return err
 	}
 	_, err := u.DB.Pool.Exec(u.Ctx, `UPDATE source_autopilot_jobs
-		SET next_run_at=LEAST(next_run_at,$4)
+		SET next_run_at=LEAST(next_run_at,$4),requested_at=$4
 		WHERE scope=$1 AND topic_key=$2 AND kind=$3 AND enabled AND demand_active
-		AND last_error='' AND lease_until <= extract(epoch FROM clock_timestamp())::bigint`,
+		AND last_error=''`,
 		scope, autopilotTopicKey(topic), kind, time.Now().Unix())
 	return err
 }

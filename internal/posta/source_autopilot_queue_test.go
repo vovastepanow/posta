@@ -152,8 +152,30 @@ func TestAutopilotQueuePostgres(t *testing.T) {
 	if err = d.Pool.QueryRow(ctx, `SELECT count(*) FROM source_autopilot_reservations WHERE reservation_id='stale-worker-test'`).Scan(&countReservations); err != nil || countReservations != 0 {
 		t.Fatalf("stale reservation persisted: %d, %v", countReservations, err)
 	}
+	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_jobs SET requested_at=$2
+		WHERE scope=$1`, second.Scope, second.RequestedAt+1); err != nil {
+		t.Fatal(err)
+	}
 	if err = finishAutopilotJob(ctx, d, second, time.Now().Add(time.Hour), json.RawMessage(`{"cursor":1}`), ""); err != nil {
 		t.Fatal(err)
+	}
+	var nextRun int64
+	if err = d.Pool.QueryRow(ctx, `SELECT next_run_at FROM source_autopilot_jobs WHERE scope=$1`, second.Scope).Scan(&nextRun); err != nil || nextRun > time.Now().Unix()+2 {
+		t.Fatalf("new request during lease was lost: %d %v", nextRun, err)
+	}
+	third, err := claimAutopilotJob(ctx, d.Pool, time.Now().Add(time.Second), time.Minute)
+	if err != nil || third == nil || third.Scope != second.Scope {
+		t.Fatalf("new request could not claim job: %v %v", third, err)
+	}
+	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_jobs SET requested_at=$2 WHERE scope=$1`, third.Scope, third.RequestedAt+1); err != nil {
+		t.Fatal(err)
+	}
+	backoff := time.Now().Add(time.Hour)
+	if err = finishAutopilotJob(ctx, d, third, backoff, json.RawMessage(`{"cursor":1}`), errAutopilotBudgetExhausted.Error()); err != nil {
+		t.Fatal(err)
+	}
+	if err = d.Pool.QueryRow(ctx, `SELECT next_run_at FROM source_autopilot_jobs WHERE scope=$1`, third.Scope).Scan(&nextRun); err != nil || nextRun != backoff.Unix() {
+		t.Fatalf("new request bypassed quota backoff: %d %v", nextRun, err)
 	}
 	var checkpoint json.RawMessage
 	if err = d.Pool.QueryRow(ctx, `SELECT checkpoint FROM source_autopilot_jobs WHERE scope='test-queue'`).Scan(&checkpoint); err != nil {

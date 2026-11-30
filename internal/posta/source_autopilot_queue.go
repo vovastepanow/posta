@@ -217,7 +217,7 @@ func autopilotEffectTx(ctx context.Context, database *db.DB, fn func(pgx.Tx) err
 
 type autopilotJob struct {
 	Scope, TopicKey, Kind, Topic, Token string
-	Generation                          int64
+	Generation, RequestedAt             int64
 	Checkpoint                          json.RawMessage
 	MaxProbation                        int
 	SearchQuery                         string
@@ -308,8 +308,8 @@ func claimAutopilotJobKind(ctx context.Context, q *pgxpool.Pool, at time.Time, d
 		  ELSE 0 END,
 		 j.next_run_at, j.requested_at, j.priority DESC, j.scope, j.topic_key, j.kind
 		FOR UPDATE SKIP LOCKED LIMIT 1)
-		RETURNING scope,topic_key,kind,topic,generation,checkpoint`, job.Token, int64(duration/time.Second), at.Unix(), kind).
-		Scan(&job.Scope, &job.TopicKey, &job.Kind, &job.Topic, &job.Generation, &job.Checkpoint)
+		RETURNING scope,topic_key,kind,topic,generation,checkpoint,requested_at`, job.Token, int64(duration/time.Second), at.Unix(), kind).
+		Scan(&job.Scope, &job.TopicKey, &job.Kind, &job.Topic, &job.Generation, &job.Checkpoint, &job.RequestedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -411,6 +411,18 @@ func finishAutopilotJob(ctx context.Context, database *db.DB, job *autopilotJob,
 		return errors.New("invalid checkpoint")
 	}
 	return withAutopilotLease(ctx, database, job, func(tx pgx.Tx) error {
+		// A new demand/request during a healthy lease must survive completion.
+		// Failed work still keeps its normal retry or daily quota backoff.
+		if lastError == "" && job.RequestedAt != 0 {
+			var requestedAt int64
+			if err := tx.QueryRow(ctx, `SELECT requested_at FROM source_autopilot_jobs
+				WHERE scope=$1 AND topic_key=$2 AND kind=$3`, job.Scope, job.TopicKey, job.Kind).Scan(&requestedAt); err != nil {
+				return err
+			}
+			if requestedAt != job.RequestedAt && next.After(time.Now()) {
+				next = time.Now()
+			}
+		}
 		// If a subscriber arrived while an ownerless warmup held the lease,
 		// release it promptly for normal delivery. The worker's daily
 		// budget ledger is still enforced on the next claim.
