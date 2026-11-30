@@ -20,6 +20,18 @@ func init() {
 	get("radar", func(c *Ctx) (any, error) { return radarDispatch(c, c.Q("op"), queryMap(c), false) })
 	post("radar_do", func(c *Ctx) (any, error) { return radarDispatch(c, c.Str("op"), c.In, true) })
 
+	get("admin_login_bot", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
+		bot := c.A.TelegramLoginBot(c.R.Context())
+		return jx.M{"configured":bot != nil,"username":jx.Str(bot,"username")}, nil
+	})
+	post("admin_login_bot_save", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
+		username, err := c.A.ConfigureTelegramLoginBot(c.R.Context(), c.Str("token"))
+		if err != nil { return nil, err }
+		return jx.M{"configured":true,"username":username}, nil
+	})
+
 	get("admin_users", func(c *Ctx) (any, error) {
 		if err := ownerOnly(c); err != nil {
 			return nil, err

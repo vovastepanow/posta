@@ -49,6 +49,51 @@ func (a *App) TelegramLoginBotSave(ctx context.Context, token, username string) 
 	a.KVSet(ctx, "telegram_login_bot", jx.M{"token_enc": a.Box.Encrypt(token, "telegram_login_bot"), "username": username}, 0)
 }
 
+// Configure a dedicated login bot, never borrowing a user's publishing token.
+func (a *App) ConfigureTelegramLoginBot(ctx context.Context, token string) (string, error) {
+	token = strings.TrimSpace(token)
+	if !regexp.MustCompile(`^[0-9]{5,20}:[A-Za-z0-9_-]{20,128}$`).MatchString(token) {
+		return "", Bad("Некорректный токен бота.")
+	}
+	raw, err := a.TelegramBotRequest(ctx, token, "getMe", nil, nil, 10*time.Second, nil)
+	if err != nil {
+		return "", Bad("Не удалось проверить токен бота в Telegram.")
+	}
+	var me jx.M
+	if json.Unmarshal(raw, &me) != nil || !jx.Bool(me, "is_bot") {
+		return "", Bad("Telegram не подтвердил бота.")
+	}
+	username := jx.Str(me, "username")
+	if !regexp.MustCompile(`^[A-Za-z0-9_]{5,32}$`).MatchString(username) {
+		return "", Bad("Telegram не вернул имя бота.")
+	}
+	raw, err = a.TelegramBotRequest(ctx, token, "getWebhookInfo", nil, nil, 10*time.Second, nil)
+	var webhook jx.M
+	if err != nil || json.Unmarshal(raw, &webhook) != nil {
+		return "", Bad("Не удалось проверить настройки бота.")
+	}
+	if jx.Str(webhook, "url") != "" {
+		return "", Bad("У бота уже настроен webhook. Используйте отдельного бота для входа.")
+	}
+	loginPollMu.Lock()
+	defer loginPollMu.Unlock()
+	current := a.TelegramLoginBot(ctx)
+	changed := jx.Str(current, "token") != token
+	err = a.DB.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO kv(key,value,expires_at,updated_at) VALUES('telegram_login_bot',$1,0,now()) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,expires_at=0,updated_at=now()`, db.JSON(jx.M{"token_enc":a.Box.Encrypt(token,"telegram_login_bot"),"username":username})); err != nil {
+			return err
+		}
+		if changed {
+			if _, err := tx.Exec(ctx, `DELETE FROM kv WHERE key='login_bot_offset'`); err != nil { return err }
+			_, err := tx.Exec(ctx, `DELETE FROM login_requests WHERE status IN ('pending','asked','confirmed')`)
+			return err
+		}
+		return nil
+	})
+	if err != nil { return "", err }
+	return username, nil
+}
+
 // ---- Сессии ----
 
 var sessionRe = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -227,11 +272,14 @@ var loginPollMu sync.Mutex
 
 // LoginPollUpdates — забрать апдейты бота входа и ответить; второй одновременный вызов просто выходит.
 func (a *App) LoginPollUpdates(ctx context.Context) error {
-	bot := a.TelegramLoginBot(ctx)
-	if bot == nil || !loginPollMu.TryLock() {
+	if !loginPollMu.TryLock() {
 		return nil
 	}
 	defer loginPollMu.Unlock()
+	bot := a.TelegramLoginBot(ctx)
+	if bot == nil {
+		return nil
+	}
 	token := jx.Str(bot, "token")
 	offset := KV(a, ctx, "login_bot_offset", int64(0))
 	raw, err := a.TelegramBotRequest(ctx, token, "getUpdates", map[string]string{"offset": strconv.FormatInt(offset, 10), "timeout": "0",

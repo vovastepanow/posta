@@ -116,11 +116,15 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("GET", "auth_status", "", userSID); w.Code != 200 || !strings.Contains(w.Body.String(), `"owner":false`) {
 		t.Fatalf("ordinary account role: %d %s", w.Code, w.Body.String())
 	}
-	for _, action := range []string{"studio_rejected", "source_autopilot_status", "source_autopilot_sources", "source_autopilot_history", "model_status"} {
+	for _, action := range []string{"studio_rejected", "source_autopilot_status", "source_autopilot_sources", "source_autopilot_history", "model_status", "admin_login_bot"} {
 		if w := call("GET", action, "", userSID); w.Code != 404 {
 			t.Fatalf("private diagnostics %s: %d", action, w.Code)
 		}
 	}
+	if w := call("POST", "admin_login_bot_save", `{"token":"not-a-real-token"}`, userSID); w.Code != 404 {
+		t.Fatalf("ordinary user can configure login bot: %d", w.Code)
+	}
+
 	for _, action := range []string{"parser_status", "studio_live"} {
 		w := call("GET", action, "", userSID)
 		if w.Code != 200 {

@@ -31,7 +31,7 @@
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-components.css?v=dark-boot-1" media="not all">
 <link rel="stylesheet" data-app-style="css/home.css?v=dark-boot-1" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=profile-modal-2"}}</script>
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=profile-modal-3"}}</script>
 <script type="module" src="js/public-entry.js?v=dark-boot-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
@@ -566,6 +566,12 @@
       <form id="admin-users-search" class="admin-action"><input id="admin-users-query" type="search" placeholder="Поиск по логину или ID" aria-label="Поиск пользователей"><button type="submit" class="secondary-button">Найти</button></form>
       <p id="admin-users-note" class="account-muted" role="status"></p>
       <div id="admin-users-list"></div>
+    </div>
+    <div class="account-card">
+      <h3>Вход через Telegram</h3>
+      <p class="account-muted">Создайте отдельного бота в <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> и укажите токен. Имя бота определяется автоматически. Не используйте бота публикаций.</p>
+      <form id="admin-login-bot-form" class="telegram-form"><label>Токен бота<input id="admin-login-bot-token" type="password" autocomplete="off" required maxlength="160" placeholder="Токен BotFather"></label><button type="submit" class="primary-button">Подключить Telegram</button></form>
+      <p id="admin-login-bot-note" class="account-muted" role="status"></p>
     </div>
   </section>
 

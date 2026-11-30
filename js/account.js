@@ -74,7 +74,18 @@ export function initializeAdminTab() {
     $('admin-tab').hidden = false;
     document.querySelector('.tab-btn[data-tab="admin-tab"]').hidden = false;
     document.querySelectorAll('[data-admin-nav]').forEach(b => b.addEventListener('click', () => openAdminSection(b.dataset.adminNav)));
-    adminSections.users = loadAdminUsers;
+    adminSections.users = () => Promise.all([loadAdminUsers(),loadLoginBot()]);
+    const botForm=$('admin-login-bot-form');
+    if(botForm) botForm.onsubmit=async e=>{
+        e.preventDefault();
+        const field=$('admin-login-bot-token');
+        const token=field.value.trim();
+        field.value='';
+        await busy(e.submitter,'admin-login-bot-note',async()=>{
+            const data=await api('admin_login_bot_save',{body:{token}});
+            renderLoginBot(data);
+        });
+    };
     $('admin-users-search').onsubmit = e => { e.preventDefault(); loadAdminUsers(); };
     $('admin-users-registration').onchange = async e => {
         const checkbox = e.currentTarget;
@@ -87,6 +98,15 @@ export function initializeAdminTab() {
         } finally { checkbox.disabled = false; }
     };
     onTabOpen('admin-tab', () => openAdminSection(adminCurrent));
+}
+
+function renderLoginBot(data) {
+    status('admin-login-bot-note',data.configured?'Вход через Telegram подключён: @'+data.username:'Бот входа пока не подключён.');
+}
+async function loadLoginBot() {
+    if(!$('admin-login-bot-note')) return;
+    try { renderLoginBot(await api('admin_login_bot')); }
+    catch(error) { status('admin-login-bot-note',error.message); }
 }
 
 let adminUsersVersion = 0;
