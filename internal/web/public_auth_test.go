@@ -78,7 +78,11 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("GET", "account_info", "", ""); w.Code != 401 {
 		t.Fatalf("anonymous access: %d", w.Code)
 	}
-	body := `{"login":"` + login + `","password":"test-long-password","owner":true}`
+	shortBody := `{"login":"` + login + `","password":"a7X"}`
+	if w := call("POST", "password_register", shortBody, ""); w.Code != 400 {
+		t.Fatalf("three-character password accepted: %d %s", w.Code, w.Body.String())
+	}
+	body := `{"login":"` + login + `","password":"a7X!","owner":true}`
 	w := call("POST", "password_register", body, "")
 	if w.Code != 200 {
 		t.Fatalf("registration: %d %s", w.Code, w.Body.String())

@@ -895,6 +895,8 @@ try{
     await modal.getByRole('button',{name:'Нет аккаунта? Зарегистрироваться'}).click();
     assert.ok(await modal.getByRole('heading',{name:'Регистрация в Posta'}).isVisible());
     assert.ok(await modal.getByLabel('Повторите пароль').isVisible());
+    assert.equal(await modal.getByLabel('Пароль',{exact:true}).getAttribute('minlength'),'4');
+    assert.equal(await modal.getByLabel('Повторите пароль').getAttribute('minlength'),'4');
     await modal.getByRole('button',{name:'Закрыть окно входа'}).click();
     assert.equal(await modal.isVisible(),false);
     await publicPage.getByRole('button',{name:'Войти или зарегистрироваться'}).click();

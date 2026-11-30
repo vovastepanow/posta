@@ -37,7 +37,7 @@ export function cancelAuthPolling() { loginPoll.stop(); ++widgetGeneration; vkIn
 function credentialsForm(auth) {
     const login = authField('Логин — почта, телефон или ник', { name: 'username', autocomplete: 'username', value: auth.login || '', placeholder: 'name@mail.ru или +7 999 123-45-67', maxLength: 254 });
     const current = auth.has_password ? authField('Текущий пароль', { type: 'password', autocomplete: 'current-password' }) : null;
-    const password = authField(auth.has_password ? 'Новый пароль' : 'Пароль', { type: 'password', autocomplete: 'new-password', minLength: 8, placeholder: 'Не короче 8 знаков' });
+    const password = authField(auth.has_password ? 'Новый пароль' : 'Пароль', { type: 'password', autocomplete: 'new-password', minLength: 4, placeholder: 'От 4 знаков' });
     const form = el('form', { className: 'telegram-form auth-form' }, login, current, password,
         el('button', { className: 'primary-button', type: 'submit', textContent: auth.has_password ? 'Сохранить' : 'Создать вход' }));
     form.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter, 'auth-status', async () => {
@@ -61,8 +61,8 @@ function passwordLoginForm() {
 
 function registerForm() {
     const login = authField('Логин', { name: 'username', autocomplete: 'username', placeholder: 'Ник или адрес почты', maxLength: 254 });
-    const password = authField('Пароль', { type: 'password', autocomplete: 'new-password', minLength: 12, placeholder: 'От 12 знаков' });
-    const confirm = authField('Повторите пароль', { type: 'password', autocomplete: 'new-password', minLength: 12 });
+    const password = authField('Пароль', { type: 'password', autocomplete: 'new-password', minLength: 4, placeholder: 'От 4 знаков' });
+    const confirm = authField('Повторите пароль', { type: 'password', autocomplete: 'new-password', minLength: 4 });
     const form = el('form', { className: 'telegram-form auth-form' }, login, password, confirm,
         el('p', { className: 'account-muted', textContent: 'Сохраните пароль в менеджере паролей. Почта и телефон пока не подтверждаются и не используются для восстановления.' }),
         el('button', { type: 'submit', className: 'primary-button', textContent: 'Зарегистрироваться' }));

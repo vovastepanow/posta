@@ -413,7 +413,7 @@ const (
 	loginFailureWindow   = 900
 	loginFailuresPerUser = 10
 	loginFailuresPerIP   = 30
-	passwordMinLength    = 8
+	passwordMinLength    = 4
 )
 
 var (
@@ -491,9 +491,6 @@ func (a *App) CredentialsRegister(ctx context.Context, login, password, ip strin
 	login, err := CredentialsLoginNormalize(login)
 	if err != nil {
 		return "", err
-	}
-	if runeLen(password) < 12 {
-		return "", Bad("Пароль должен содержать не менее 12 знаков.")
 	}
 	if err := credentialsPasswordCheck(password, login); err != nil {
 		return "", err
