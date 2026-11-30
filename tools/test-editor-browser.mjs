@@ -13,6 +13,10 @@ const server=createServer(async(req,res)=>{
             const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"').replace('class="studio is-app" hidden','class="studio is-app"').replace('class="public-auth public-welcome"','class="public-auth public-welcome" hidden');
             res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
         }
+        if (['/free-tools/content-plan.html','/free-tools/post-counter.html'].includes(p)) {
+            res.setHeader('Content-Type','text/html; charset=utf-8');
+            return res.end(await readFile(path.join(root,p),'utf8'));
+        }
         if(!/^\/(js|css)\/[\w./-]+\.(js|css)$/.test(p)||p.includes('..')){res.writeHead(404);return res.end();}
         res.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':'text/css');res.end(await readFile(path.join(root,p)));
     }catch{res.writeHead(404);res.end();}
@@ -799,4 +803,32 @@ try{
     await contentPage.close();
     assert.deepEqual(errors,[]);
     console.log('Editor browser: isolated variants, formatting, compound poll, mobile layout and submitted payloads passed');
+    const toolsPage = await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true});
+    const toolErrors = [];
+    toolsPage.on('pageerror', e => toolErrors.push(e.message));
+    const baseURL='http://127.0.0.1:'+server.address().port;
+    await toolsPage.goto(baseURL+'/free-tools/content-plan.html');
+    await toolsPage.getByLabel('Тема канала').fill('Маркетинг');
+    await toolsPage.getByLabel('Дата начала').fill('2026-12-01');
+    await toolsPage.getByLabel('Период').selectOption('7');
+    await toolsPage.getByLabel('Постов в день').selectOption('2');
+    await toolsPage.getByRole('button',{name:'Составить план'}).click();
+    assert.equal(await toolsPage.locator('#plan-table tbody tr').count(),14);
+    assert.ok((await toolsPage.locator('#plan-table tbody tr').first().textContent()).includes('2026-12-01'));
+    assert.ok((await toolsPage.locator('#plan-table tbody tr').last().textContent()).includes('2026-12-07'));
+    const downloaded=toolsPage.waitForEvent('download');
+    await toolsPage.getByRole('button',{name:'Скачать CSV'}).click();
+    const csv=await downloaded;
+    assert.equal(csv.suggestedFilename(),'posta-content-plan.csv');
+    const data=await readFile(await csv.path(),'utf8');
+    assert.equal(data.split('\r\n').length,15);
+    assert.ok(data.includes('Маркетинг'));
+    await toolsPage.goto(baseURL+'/free-tools/post-counter.html');
+    await toolsPage.getByLabel('Текст публикации').fill('Привет мир');
+    assert.equal(await toolsPage.locator('#counter-all').textContent(),'10');
+    assert.equal(await toolsPage.locator('#counter-nospace').textContent(),'9');
+    assert.equal(await toolsPage.locator('#counter-words').textContent(),'2');
+    assert.equal(await toolsPage.locator('#counter-lines').textContent(),'1');
+    assert.deepEqual(toolErrors,[]);
+    await toolsPage.close();
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

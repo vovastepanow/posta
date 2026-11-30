@@ -174,3 +174,7 @@ button, input, select { font: inherit; color: inherit; }
 .is-guest .guest-mode-note { display: block; font-size: 12px; line-height: 1.5; padding: 8px; }
 .is-guest #model-panel { display: none; }
 @media (max-width: 760px) { .public-welcome-layout { grid-template-columns: 1fr; } .public-welcome .public-auth-card { width: 100%; } }
+
+/* Public content must be visible while the app module and auth request load. */
+body:has(#public-auth:not([hidden])) #app-loading { display:none; }
+@font-face { font-family:Jost; font-weight:700 900; font-display:swap; src:url('../fonts/Jost-latin.woff2') format('woff2'); }

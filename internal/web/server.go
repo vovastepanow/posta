@@ -161,13 +161,17 @@ func staticSite(root string) http.Handler {
 		}
 		top := strings.SplitN(strings.TrimPrefix(clean, "/"), "/", 2)[0]
 		seoFile := clean == "/robots.txt" || clean == "/sitemap.xml"
-		featurePage := contains([]string{"/features/search.html", "/features/publishing.html", "/features/calendar.html"}, clean)
+		featurePage := contains([]string{"/features/search.html", "/features/publishing.html", "/features/calendar.html", "/guides/content-ideas.html", "/guides/telegram-content-plan.html", "/guides/social-posting-checklist.html", "/free-tools/content-plan.html", "/free-tools/post-counter.html", "/guides/index.html"}, clean)
 		if !seoFile && !featurePage && ((clean != "/index.html" && !contains([]string{"js", "css", "img", "fonts", "landing"}, top)) || !staticExt[strings.ToLower(filepath.Ext(clean))]) {
 			http.NotFound(w, r)
 			return
 		}
-		if top == "landing" { w.Header().Set("X-Robots-Tag", "noindex") }
-		if clean == "/sitemap.xml" { w.Header().Set("Content-Type", "application/xml; charset=utf-8") }
+		if top == "landing" {
+			w.Header().Set("X-Robots-Tag", "noindex")
+		}
+		if clean == "/sitemap.xml" {
+			w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+		}
 		// no-cache: браузер переспрашивает каждый раз (ответ 304, если файл не менялся) — правки интерфейса видны сразу
 		w.Header().Set("Cache-Control", "no-cache")
 		if strings.HasSuffix(clean, "/index.html") {
