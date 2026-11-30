@@ -123,3 +123,31 @@ func TestMalformedModelScoresAreUnknownNotNegativeEvidence(t *testing.T) {
 		t.Fatal("valid model score lost")
 	}
 }
+
+func TestOpenPrefilterSpendsQuotaOnlyOnCompleteText(t *testing.T) {
+	raw, err := os.ReadFile("testdata/real_video_candidates.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var videos []jx.M
+	if err := json.Unmarshal(raw, &videos); err != nil {
+		t.Fatal(err)
+	}
+	for _, video := range videos {
+		if text, full := collectorPrefilterText(video, true); text != "" || full {
+			t.Fatalf("video caption scheduled for partial model evaluation: %v", video["url"])
+		}
+	}
+	caption := "Подробная подпись к фотографии, которая может не отражать само изображение."
+	photo := jx.M{"image": "https://example.test/1.jpg", "text": caption}
+	if text, full := collectorPrefilterText(photo, true); text != "" || full {
+		t.Fatal("photo caption scheduled for partial model evaluation")
+	}
+	if text, full := collectorPrefilterText(photo, false); text != PostCaptionForAI(photo) || full {
+		t.Fatal("legacy caption behavior changed")
+	}
+	post := jx.M{"text": caption, "text_post": true}
+	if text, full := collectorPrefilterText(post, true); text != AnalysisText(post) || !full {
+		t.Fatal("complete text evidence was lost")
+	}
+}

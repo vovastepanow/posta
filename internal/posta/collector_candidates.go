@@ -613,7 +613,21 @@ func captionVerdictCanReject(item jx.M, judge string) bool {
 	return judge == "text" && !PostItemHasMedia(item)
 }
 
-// hotTextJudge — пакетная проверка подписей: слабые подписи медиа откладываются до полного анализа.
+// Open-profile media needs a full assessment. A paid or free model call
+// on its caption alone cannot provide that evidence or safely demote it.
+// Keep text-only batch analysis, whose results are reusable at admission.
+func collectorPrefilterText(item jx.M, open bool) (string, bool) {
+	hasMedia := PostItemHasMedia(item)
+	if hasMedia {
+		if open {
+			return "", false
+		}
+		return PostCaptionForAI(item), false
+	}
+	return AnalysisText(item), true
+}
+
+// hotTextJudge — пакетная проверка текста; в открытом режиме медиа оцениваются целиком.
 func (u *U) hotTextJudge(items []jx.M, topic string) []jx.M {
 	judge := u.TopicFormatOf(topic).Judge
 	if judge != "text" && judge != "both" {
@@ -630,22 +644,21 @@ func (u *U) hotTextJudge(items []jx.M, topic string) []jx.M {
 		if u.analysisPrivate(topic, item) {
 			continue // private records are analyzed individually when reached
 		}
-		hasMedia := PostItemHasMedia(item)
-		text := AnalysisText(item)
-		if hasMedia {
-			text = PostCaptionForAI(item)
-		}
+		text, full := collectorPrefilterText(item, u.openProfilesEnabled())
 		if runeLen(text) < config.HotTextMinChars {
 			continue
 		}
 		group := 0
-		if hasMedia {
+		if !full {
 			group += 2
 		}
 		if !u.collectorPublicEvidence(item, topic) {
 			group++
 		}
 		groups[group].indices = append(groups[group].indices, i)
+	}
+	if len(groups[0].indices)+len(groups[1].indices)+len(groups[2].indices)+len(groups[3].indices) == 0 {
+		return items
 	}
 	drop, late := map[int]bool{}, map[int]bool{}
 	h := u.History()
