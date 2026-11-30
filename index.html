@@ -29,9 +29,9 @@
 <link rel="stylesheet" href="css/app.css?v=dark-boot-1">
 <link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
-<link rel="stylesheet" data-app-style="css/app-components.css?v=dark-boot-1" media="not all">
+<link rel="stylesheet" data-app-style="css/app-components.css?v=account-unified-1" media="not all">
 <link rel="stylesheet" data-app-style="css/home.css?v=dark-boot-1" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=widgets-1"}}</script>
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=account-unified-1"}}</script>
 <script type="module" src="js/public-entry.js?v=widgets-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
@@ -500,7 +500,7 @@
     </div>
   </div>
   <p id="cal-status" class="cal-status" role="status" aria-live="polite" hidden></p>
-  <p id="cal-empty" class="account-muted" hidden>Подключите Telegram-канал в «Личный кабинет» → «Соцсети», и здесь появится календарь.</p>
+  <p id="cal-empty" class="account-muted" hidden>Подключите Telegram-канал в «Личный кабинет», и здесь появится календарь.</p>
   <div id="cal-main" class="cal-main" hidden>
     <div class="cal-stage">
       <aside id="cal-pool-col" class="cal-pool-col" aria-label="Предложка"></aside>
@@ -632,7 +632,7 @@
 
   <div class="account-card">
     <h3>Аккаунт</h3>
-    <p id="radar-account-empty" class="account-muted" hidden>Нет аккаунта Telegram: подключите его в «Личный кабинет» → «Соцсети» → личный аккаунт.</p>
+    <p id="radar-account-empty" class="account-muted" hidden>Нет аккаунта Telegram: подключите его в «Личный кабинет» → «Аккаунт Telegram».</p>
     <div id="radar-account-body" class="radar-stack">
       <label class="radar-field"><span>Аккаунт Telegram, через который радар читает чаты</span><select id="radar-account"></select></label>
       <label class="check-chip"><input id="radar-enabled" type="checkbox"><span class="check-box" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span><span>Радар включён: проверка раз в 10 минут, пока открыто приложение</span></label>
@@ -738,42 +738,24 @@
 <div id="account-tab" class="view-panel account-panel">
   <div id="account-exposure" class="account-card account-warning" role="alert" hidden></div>
   <nav class="account-nav" aria-label="Разделы кабинета">
-    <button type="button" data-account-section="profile" class="is-active">Профиль</button>
+    <button type="button" data-account-section="profile" class="is-active">Профиль и соцсети</button>
     <button type="button" data-account-section="billing">Тариф и баланс</button>
-    <button type="button" data-account-section="social">Соцсети</button>
     <button type="button" data-account-section="api">Автоматизация (API)</button>
   </nav>
 
-  <section class="account-section" data-section="profile"><div id="account-profile-body" class="account-card status-msg is-loading">Загрузка…</div><div class="profile-auth-actions"><button type="button" class="primary-button" data-open-auth data-profile-auth>Войти или зарегистрироваться</button></div></section>
+  <section class="account-section social-settings account-overview" data-section="profile">
+    <div class="account-card account-identity">
+      <div id="account-profile-body" class="status-msg is-loading" role="status">Загрузка…</div>
+      <div class="profile-auth-actions"><button type="button" class="secondary-button" data-open-auth data-profile-auth>Войти или зарегистрироваться</button></div>
+    </div>
 
-  <section class="account-section social-settings" data-section="social" hidden>
-    <header class="connections-heading"><h2>Соцсети и подключения</h2><p class="account-muted">Управляйте каналами для автопостинга и аккаунтами для доступа к контенту.</p></header>
-    <div class="account-card connections-card" id="max-bot-card">
-      <div class="social-head"><span class="connection-icon connection-icon-max" aria-hidden="true">MAX</span><div><h3>Бот Posta в MAX</h3><p class="account-muted">Свяжите профиль с ботом, чтобы видеть состояние контента и очереди публикаций прямо в мессенджере.</p></div></div>
-      <div id="max-bot-body"><p class="account-muted">Проверяю подключение…</p></div>
-      <p id="max-bot-status" class="account-muted" role="status"></p>
-    </div>
-    <div class="account-card connections-card" id="networks-card">
-      <div class="connections-title"><div><h3>Автопостинг</h3><p class="account-muted">Подключите каналы, сообщества и профили для публикации.</p></div><span class="connection-total" title="Ресурсы без Telegram"><strong id="networks-count">0</strong> ресурсов</span></div>
-      <h4>Подключённые ресурсы</h4>
-      <div id="networks-connected" class="connection-list"></div>
-      <h4>Добавить площадку</h4>
-      <div id="networks-list" class="connection-grid"></div>
-      <form id="networks-form" class="telegram-form connection-form" hidden></form>
-      <p id="networks-status" class="account-muted" role="status"></p>
-      <details id="networks-inactive" hidden><summary>Прежние подключения (только отключение)</summary><div id="networks-inactive-list" class="connection-list"></div></details>
-      <p class="connection-security">Токены и пароли хранятся зашифрованно и не отображаются после сохранения.</p>
-    </div>
-    <header class="connections-heading connections-subheading"><h3>Аккаунты и Telegram</h3><p class="account-muted">Доступ к публикациям, каналам и медиа.</p></header>
+    <h2 class="account-group-title">Ресурсы для публикаций</h2>
     <div class="account-card">
-      <div class="social-head"><span class="social-logo" aria-hidden="true">VK</span><div><h3>ВКонтакте · доступ к контенту</h3><p class="account-muted">Подключение для поиска и чтения пабликов.</p></div></div>
-      <div class="vk-auth-actions"><button id="vk-oauth-button" class="secondary-button" type="button">Подключить VK</button><span id="vk-oauth-status" role="status">Проверяю подключение VK...</span></div>
-    </div>
-    <div class="account-card">
-      <div class="social-head"><span class="social-logo" aria-hidden="true">TG</span><div><h3>Telegram · публикация</h3><p class="account-muted">Добавьте бота в канал, чтобы публиковать посты и планировать их по расписанию.</p></div></div>
+      <div class="social-head"><span class="connection-icon connection-icon-telegram" aria-hidden="true">TG</span><div><h3>Telegram</h3><p class="account-muted">Каналы для публикаций.</p></div></div>
       <div id="telegram-channels" class="channel-list" hidden></div>
       <div id="telegram-channels-limit" class="account-muted channel-limit" role="status" hidden></div>
       <div id="sched-panel" class="sched-panel" hidden></div>
+      <details class="account-disclosure"><summary>Добавить канал</summary>
       <form id="telegram-form" class="telegram-form">
         <details class="connection-instructions"><summary>Как подключить Telegram-канал</summary><ol class="telegram-steps account-muted">
           <li><b>Создайте бота.</b> Откройте <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> в Telegram, отправьте ему <code>/newbot</code>, придумайте имя и ник (ник должен заканчиваться на <code>bot</code>). В ответ BotFather пришлёт <b>токен</b> — длинную строку вида <code>123456789:AA…</code>. Скопируйте её. Подробнее: <a href="https://core.telegram.org/bots#how-do-i-create-a-bot" target="_blank" rel="noopener noreferrer">инструкция Telegram</a>.</li>
@@ -784,12 +766,32 @@
         <label id="telegram-token-row"><span>Токен бота — из ответа @BotFather</span><input id="telegram-token" type="password" autocomplete="off" placeholder="Вставьте токен от @BotFather" required></label>
         <label><span>Канал, куда постить</span><input id="telegram-channel" type="text" autocomplete="off" placeholder="@имя_канала или ссылка на канал" required></label>
         <button id="telegram-connect" class="primary-button" type="submit">Проверить и подключить</button>
-        <div id="telegram-status" class="account-muted" role="status"></div>
       </form>
+      </details>
+      <div id="telegram-status" class="account-muted" role="status"></div>
+      <details class="account-disclosure" id="telegram-queue-details" hidden><summary>Очередь и история публикаций</summary><div id="telegram-queue" class="telegram-queue" hidden></div></details>
+    </div>
+    <div class="account-card connections-card" id="networks-card">
+      <div class="connections-title"><div><h3>Другие площадки</h3></div><span class="connection-total" title="Ресурсы без Telegram"><strong id="networks-count">0</strong> ресурсов</span></div>
+      <div id="networks-connected" class="connection-list"></div>
+      <details class="account-disclosure"><summary>Добавить площадку</summary>
+        <div id="networks-list" class="connection-grid"></div>
+        <form id="networks-form" class="telegram-form connection-form" hidden></form>
+      </details>
+      <p id="networks-status" class="account-muted" role="status"></p>
+      <details id="networks-inactive" hidden><summary>Прежние подключения (только отключение)</summary><div id="networks-inactive-list" class="connection-list"></div></details>
+    </div>
+
+    <h2 class="account-group-title">Аккаунты и сервисы</h2>
+    <div class="account-access-grid">
+    <div class="account-card">
+      <div class="social-head"><span class="connection-icon connection-icon-vk" aria-hidden="true">VK</span><div><h3>ВКонтакте</h3><p class="account-muted">Поиск и чтение пабликов.</p></div></div>
+      <div class="vk-auth-actions"><button id="vk-oauth-button" class="secondary-button" type="button">Подключить VK</button><span id="vk-oauth-status" role="status">Проверяю подключение VK...</span></div>
+    </div>
+      <div class="account-card account-telegram-access">
       <div id="tgu-card-anchor">
       <div id="tgu-card" class="tgu-card">
-        <h4>Личный аккаунт Telegram</h4>
-        <p class="account-muted">Подключите аккаунт, чтобы скачивать большие видео из Telegram и, при необходимости, планировать публикации средствами Telegram. Вход подтверждается Telegram; сессия хранится на сервере в зашифрованном виде отдельно для вашего аккаунта.</p>
+        <div class="social-head"><span class="connection-icon connection-icon-telegram" aria-hidden="true">TG</span><div><h3>Аккаунт Telegram</h3><p class="account-muted">Скачивание видео и отложенные публикации.</p></div></div>
         <div id="tgu-connected" class="telegram-connected" hidden><div id="tgu-summary" class="telegram-summary"></div><button id="tgu-disconnect" class="account-secondary" type="button">Отключить</button></div>
         <form id="tgu-start" class="telegram-form" hidden>
           <details class="connection-instructions"><summary>Как подключить личный аккаунт</summary><ol class="telegram-steps account-muted">
@@ -801,7 +803,6 @@
             <label><span>api_hash</span><input id="tgu-api-hash" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore placeholder="Длинная строка из my.telegram.org" required></label>
           </div>
           <label><span>Телефон</span><input id="tgu-phone" type="tel" autocomplete="tel" placeholder="Номер с кодом страны" required></label>
-          <p class="account-muted">Если код не приходит или вход по коду не получается — попробуйте «Войти по QR-коду».</p>
           <div class="tgu-actions"><button class="primary-button" type="submit">Получить код</button><button id="tgu-qr-button" class="account-secondary" type="button" title="Если код не приходит">Войти по QR-коду</button></div>
         </form>
         <div id="tgu-qr" class="tgu-qr" hidden>
@@ -821,7 +822,12 @@
         <div id="tgu-status" class="account-muted" role="status"></div>
       </div>
       </div>
-      <div id="telegram-queue" class="telegram-queue" hidden></div>
+      </div>
+    <div class="account-card connections-card" id="max-bot-card">
+      <div class="social-head"><span class="connection-icon connection-icon-max" aria-hidden="true">MAX</span><div><h3>Бот Posta в MAX</h3><p class="account-muted">Статус контента и публикаций в мессенджере.</p></div></div>
+      <div id="max-bot-body"><p class="account-muted">Проверяю подключение…</p></div>
+      <p id="max-bot-status" class="account-muted" role="status"></p>
+    </div>
     </div>
   </section>
 
@@ -830,7 +836,7 @@
       <h3>Баланс и тариф</h3>
       <div id="billing-summary" class="account-stats"></div>
       <p id="billing-plan-note" class="account-muted"></p>
-      <p class="account-muted">Баланс — в рублях: 1 ₽ на балансе = 1 ₽. Тратится только на тарифы Postä, вывести его нельзя. Приём оплаты картой подключается — пока пополнить баланс можно через администратора: назовите ему ID из «Профиля».</p>
+      <p class="account-muted">Баланс — в рублях: 1 ₽ на балансе = 1 ₽. Тратится только на тарифы Postä, вывести его нельзя. Приём оплаты картой подключается — пока пополнить баланс можно через администратора: назовите ему ID из личного кабинета.</p>
     </div>
     <div class="account-card">
       <h3>Готовые тарифы</h3>
@@ -935,7 +941,7 @@
         <div id="vc-volume" class="vc-slider vc-volume" role="slider" tabindex="0" aria-label="Громкость" aria-valuemin="0" aria-valuemax="100" aria-valuenow="33"><div class="vc-track"><div id="vc-volume-fill" class="vc-fill"></div></div></div>
         <button id="vc-fullscreen" class="vc-btn" type="button" aria-label="Во весь экран"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       </div>
-      <div id="image-viewer-status" class="image-viewer-status" role="status" hidden><span id="image-viewer-status-text"></span><a id="image-viewer-source" target="_blank" rel="noopener noreferrer" hidden>Открыть исходный пост ↗</a><button id="image-viewer-refetch" class="proposal-refetch" type="button" hidden>↻ Загрузить заново</button><button id="image-viewer-tgu" class="proposal-refetch" type="button" hidden>Скачать через мой Telegram</button><button id="image-viewer-account" class="proposal-refetch" type="button" hidden>Личный кабинет → Соцсети</button></div>
+      <div id="image-viewer-status" class="image-viewer-status" role="status" hidden><span id="image-viewer-status-text"></span><a id="image-viewer-source" target="_blank" rel="noopener noreferrer" hidden>Открыть исходный пост ↗</a><button id="image-viewer-refetch" class="proposal-refetch" type="button" hidden>↻ Загрузить заново</button><button id="image-viewer-tgu" class="proposal-refetch" type="button" hidden>Скачать через мой Telegram</button><button id="image-viewer-account" class="proposal-refetch" type="button" hidden>Личный кабинет</button></div>
     </div>
   </div>
   <button id="image-viewer-prev" class="image-viewer-nav is-prev" type="button" aria-label="Предыдущая" title="Предыдущая (←)" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 4 7 12 15 20"/></svg></button>

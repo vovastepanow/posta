@@ -1,6 +1,6 @@
 // account.js — личный кабинет: профиль, соцсети (VK на весь сайт, бот и аккаунт Telegram), «Мои данные и куки», базы данных.
 import { initializeNetworks, loadNetworks } from './networks.js';
-import { $, ask, DEBUG_MODE, api, apiUrl, el, log, onTabOpen, pluralRu, switchTab } from './core.js';
+import { $, ask, DEBUG_MODE, api, apiUrl, el, log, onTabOpen, switchTab } from './core.js';
 import { initializeDatabases, loadDatabaseOptions, openPoolRecordEditor } from './account-database.js';
 import { pickDateTime } from './date-picker.js';
 import { createPoller } from './account-poll.js';
@@ -11,7 +11,6 @@ import { loadApiToken, initializeApiToken } from './account-api.js';
 export { consumeReferralLink } from './account-billing.js';
 
 const VK_MESSAGES = { signed_in: 'Вход через VK выполнен.', connected: 'VK подключён.', misconfigured: 'Настройте VK_CLIENT_ID и адрес сайта на сервере.', error: 'Не удалось подключить VK. Проверьте настройки OAuth и журнал приложения.' };
-const COLLECTIONS = { liked: 'Нравится', disliked: 'Не нравится', undecided: 'Не знаю', complaints: 'Жалобы' };
 const sections = {};
 export const adminSections = {};   // загрузчики разделов админки; радар добавляет свой
 let current = 'profile';
@@ -54,6 +53,8 @@ function telegramAuthSuccess() {
 }
 
 export function openAccountSection(name) {
+    // Existing links and cached clients may still request the former social tab.
+    if (name === 'social') name = 'profile';
     current = name;
     if (!$('account-tab').classList.contains('active')) return switchTab('account-tab');   // покажет текущий раздел сама
     document.querySelectorAll('[data-account-section]').forEach(b => b.classList.toggle('is-active', b.dataset.accountSection === name));
@@ -155,9 +156,11 @@ async function loadAdminUsers() {
 // ---- Профиль ----
 
 function renderProfile(info) {
-    const counts = info.counts || {};
-    const votes = Object.values(counts).reduce((a, b) => a + b, 0);
-    const stat = (value, label) => el('div', { className: 'account-stat' }, el('strong', { textContent: String(value) }), el('span', { textContent: label }));
+    const auth = info.auth || {};
+    const guest = auth.guest || (!auth.logged_in && !info.owner);
+    const name = guest ? 'Гость' : auth.tg_name || auth.login || (auth.tg_username ? '@' + auth.tg_username : 'Пользователь');
+    const methods = [auth.telegram && 'Telegram', auth.vk && 'VK ID', auth.has_password && 'Пароль'].filter(Boolean);
+    const description = guest ? 'Войдите, чтобы публиковать в свои ресурсы.' : methods.length ? 'Вход: ' + methods.join(' · ') : 'Ваш аккаунт Posta';
     const copy = el('button', { type: 'button', className: 'account-secondary', textContent: 'Скопировать ID' });
     copy.onclick = async () => {
         copy.textContent = await navigator.clipboard.writeText(info.user_id).then(() => 'Скопировано', () => 'Не удалось скопировать');
@@ -165,14 +168,13 @@ function renderProfile(info) {
     };
     const body = $('account-profile-body');
     body.classList.remove('is-loading', 'status-msg');
-    body.replaceChildren(
-        el('div', { className: 'account-profile-head' }, el('div', { className: 'account-avatar', textContent: info.user_id.slice(0, 2).toUpperCase(), ariaHidden: 'true' }),
-            el('div', {}, el('h3', { textContent: 'Ваш профиль' }), el('p', { className: 'account-muted' }, 'ID ', revealable(info.user_id)),
-                el('p', { className: 'account-muted', textContent: `Тема поиска: «${info.topic}» · последний заход: ${formatDate(info.last_seen)}` })), copy),
-        el('div', { className: 'account-stats' }, stat(info.pool, `${pluralRu(info.pool, 'запись', 'записи', 'записей')} ждёт оценки`), stat(votes, pluralRu(votes, 'оценка', 'оценки', 'оценок')),
-            ...Object.entries(COLLECTIONS).map(([k, label]) => stat(counts[k] ?? 0, label))));
-    const button=document.querySelector('[data-profile-auth]');
-    if(button) button.textContent=info.auth?.logged_in ? 'Настройки входа и выход' : 'Войти или зарегистрироваться';
+    body.replaceChildren(el('div', { className: 'account-profile-head' },
+        el('div', { className: 'account-avatar', textContent: name[0].toUpperCase(), ariaHidden: 'true' }),
+        el('div', {}, el('h3', { textContent: name }), el('p', { className: 'account-muted', textContent: description }),
+            ...(info.user_id ? [el('details', { className: 'account-id' }, el('summary', { textContent: 'ID аккаунта' }),
+                el('div', { className: 'account-id-actions' }, revealable(info.user_id), copy))] : []))));
+    const button = document.querySelector('[data-profile-auth]');
+    if (button) button.textContent = guest ? 'Войти или зарегистрироваться' : 'Управление входом';
 }
 
 function renderExposure(info) {
@@ -189,8 +191,8 @@ async function loadVkStatus() {
     try {
         const d = await api('vk_oauth_status');
         $('vk-oauth-button').textContent = d.connected ? 'Переподключить VK' : 'Подключить VK';
-        const callback = d.redirect_uri ? ` Адрес возврата для настроек VK: ${d.redirect_uri}` : '';
-        status('vk-oauth-status', vkMessage || (!d.configured ? `Для OAuth задайте VK_CLIENT_ID и POSTA_PUBLIC_URL на сервере.${callback}` : d.connected ? `VK подключён${d.user_id ? ` · ID ${d.user_id}` : ''}.` : `Подключите VK, чтобы подбирать паблики.${callback}`));
+        $('vk-oauth-button').disabled = !d.configured;
+        status('vk-oauth-status', vkMessage || (d.connected ? 'Подключено' : d.configured ? 'Не подключено' : 'Подключение пока недоступно.'));
         vkMessage = '';
     } catch (error) { status('vk-oauth-status', `Статус VK недоступен: ${error.message}`); }
 }
@@ -302,7 +304,7 @@ function renderTelegram(channels) {
     $('telegram-channels').replaceChildren(...channelList.map(c => el('div', { className: 'channel-row' },
         el('div', { className: 'channel-main' }, el('strong', { textContent: c.title || c.id }),
             c.username ? el('a', { href: `https://t.me/${c.username}`, target: '_blank', rel: 'noopener noreferrer', textContent: `@${c.username}` }) : el('span', { className: 'account-muted', textContent: 'канал без имени' }),
-            el('span', { className: 'account-muted', textContent: `бот @${c.bot_username} · с ${formatDate(c.connected_at)}` })),
+            el('span', { className: 'account-muted', textContent: `бот @${c.bot_username}` })),
         el('div', { className: 'channel-actions' }, c.default ? el('span', { className: 'channel-default', textContent: 'по умолчанию' })
             : channelButton('Сделать основным', 'telegram_channel_default', c, `Основной канал: «${c.title || c.id}».`),
             el('button', { type: 'button', className: 'account-secondary', textContent: 'Расписание', onclick: () => openSchedule(c) }),
@@ -352,7 +354,7 @@ async function renderChannelLimit(count) {
     box.hidden = !plan;
     if (!plan) return;
     const over = count > plan.channels;
-    box.textContent = `Каналов: ${count} из ${plan.channels} по тарифу «${plan.title}».` + (over ? ` Больше каналов, чем в тарифе: когда включатся лимиты, публиковать можно будет только в первые ${plan.channels}.` : '');
+    box.textContent = `Каналы: ${count} / ${plan.channels}` + (over ? ' · превышен лимит тарифа' : '');
     box.classList.toggle('is-warning', over);
 }
 
@@ -364,6 +366,7 @@ async function loadTelegramQueue() {
     const box = $('telegram-queue');
     const [scheduled, published] = [data?.scheduled || [], data?.published || []];
     box.hidden = !data?.connected || (!scheduled.length && !published.length);
+    $('telegram-queue-details').hidden = box.hidden;
     if (box.hidden) return;
     const multi = (data.channels || []).length > 1;   // название канала — только когда их несколько
     const row = (when, entry, extra, action = null) => el('div', { className: 'queue-row' }, el('div', { className: 'queue-main' }, el('strong', { textContent: formatDate(when) }),
@@ -405,7 +408,7 @@ function renderTelegramUser(info) {
     $('tgu-confirm').hidden = !awaiting;
     if (connected) {
         $('tgu-summary').replaceChildren(el('strong', { textContent: `Аккаунт ${info.name || ''}${info.username ? ' @' + info.username : ''} подключён` }),
-            el('span', { className: 'account-muted', textContent: `с ${formatDate(info.connected_at)} · используется для скачивания больших видео Telegram` }),
+            el('span', { className: 'account-muted', textContent: 'Подключено для скачивания видео' }),
             ...(info.warning ? [el('span', { className: 'queue-error', textContent: info.warning })] : []));
         telegramAuthSuccess();
     } else if (awaiting) {
@@ -544,6 +547,7 @@ async function loadAccount() {
         else {
             ++telegramQueueRequest;
             $('telegram-queue').hidden = true;
+            $('telegram-queue-details').hidden = true;
         }
         renderPrivacy(info);
     } catch (error) {
@@ -553,7 +557,7 @@ async function loadAccount() {
             try {
                 const auth = await api('auth_status');
                 if (request !== accountRequest) return;
-                $('account-profile-body').replaceChildren();
+                renderProfile({ auth: { ...auth, guest: true } });
                 const button=document.querySelector('[data-profile-auth]');
                 if(button) button.textContent='Войти или зарегистрироваться';
                 return;
@@ -569,7 +573,7 @@ export function initializeAccountTab({ onDatabasesReset } = {}) {
     $('vk-oauth-button').addEventListener('click', () => location.assign(apiUrl('vk_oauth_start')));
     initializeTelegram();
     initializeApiToken();
-    Object.assign(sections, { api: loadApiToken, profile: loadAccount, social: () => { loadVkStatus(); loadAccount(); loadNetworks(); }, billing: loadBilling });
+    Object.assign(sections, { api: loadApiToken, profile: () => { loadVkStatus(); loadAccount(); loadNetworks(); }, billing: loadBilling });
     Object.assign(adminSections, { privacy: loadAccount, databases: loadDatabaseOptions });
     initializeBilling();
     onTabOpen('account-tab', () => openAccountSection(current));

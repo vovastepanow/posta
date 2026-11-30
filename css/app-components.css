@@ -1056,3 +1056,44 @@ dialog::backdrop {
 .max-bot-owner { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
 .max-bot-owner summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 .max-bot-owner form { margin-top: 12px; }
+
+/* Unified account overview. Scope layout to this page, not billing or admin. */
+.account-overview { gap: 12px; }
+.account-overview .account-card { padding: 16px; gap: 10px; align-content: start; min-width: 0; }
+.account-overview .account-identity { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+#account-profile-body { flex: 1 1 220px; min-width: 0; }
+.account-overview .account-profile-head { flex-wrap: nowrap; gap: 12px; }
+.account-overview .account-profile-head > div:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+.account-overview .account-avatar { width: 44px; height: 44px; border-radius: 12px; }
+.account-overview .account-profile-head h3 { font-size: 18px; }
+.account-overview .profile-auth-actions { margin: 0; flex: 0 1 auto; }
+.account-id { font-size: 12px; color: var(--muted); }
+.account-id summary { cursor: pointer; width: fit-content; }
+.account-id-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.account-group-title { margin: 8px 0 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.account-access-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; align-items: start; }
+.account-overview .social-head { align-items: center; gap: 10px; }
+.account-overview .social-head h3 { margin: 0; font-size: 15px; }
+.connection-icon-telegram { background: #e2effb; color: #17669b; }
+.account-overview .account-disclosure { min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.account-overview .account-disclosure > summary { cursor: pointer; font-size: 14px; font-weight: 600; padding: 4px 0; }
+.account-overview .account-disclosure[open] > summary { margin-bottom: 12px; }
+.account-overview .account-disclosure .telegram-form { margin-top: 8px; }
+.account-overview .connection-total strong { display: inline; font-size: inherit; }
+.account-overview .connection-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr)); }
+.account-overview .connection-empty { padding: 0; border: 0; }
+.account-overview .connection-tile { gap: 8px; padding: 10px; }
+.account-overview .connection-list, .account-overview .channel-list { gap: 6px; }
+.account-overview .channel-limit { margin: 0; }
+.account-overview .vk-auth-actions { flex-wrap: wrap; }
+.account-overview .tgu-card { margin: 0; padding: 0; border: 0; }
+.account-overview .tgu-card form { max-width: none; }
+.account-overview .telegram-form input, .account-overview .telegram-form select { min-width: 0; max-width: 100%; }
+.account-overview .queue-row { flex-wrap: wrap; }
+.account-overview .account-muted:empty { display: none; }
+@media (max-width: 480px) {
+    .account-overview .account-card { padding: 12px; }
+    .account-overview .account-identity .profile-auth-actions { width: 100%; }
+    .account-overview .profile-auth-actions button { width: 100%; }
+    .account-overview .channel-actions { width: 100%; }
+}
