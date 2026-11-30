@@ -225,6 +225,35 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("superseded verdict rewarded query: %q %v", query, err)
 	}
+
+	// A feed edit invalidates the same-version positive observation too.
+	// Use a real indexed identity and the canonical input revision.
+	input := jx.M{"url": "https://example.test/query-learning", "text": "Полный текст исходной записи", "text_post": true}
+	postKey := CandidatePostKey(input)
+	hash := repeatDigest(postKey)
+	defer d.Pool.Exec(ctx, "DELETE FROM public_posts WHERE source_key=$1 AND post_key=$2", "rss:beta", postKey)
+	if _, err := d.Pool.Exec(ctx, `UPDATE source_autopilot_post_evidence SET post_hash=$3,
+		input_revision=posta_autopilot_input_revision($4::jsonb) WHERE scope=$1 AND topic_key=$2 AND source_id='rss:beta'`,
+		scope, key, hash, jx.Marshal(input)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Pool.Exec(ctx, `INSERT INTO public_posts(source_key,post_key,platform,data,first_seen,last_seen)
+		VALUES('rss:beta',$1,'rss',$2,$3,$3)`, postKey, jx.Marshal(input), stamp); err != nil {
+		t.Fatal(err)
+	}
+	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
+	query, err = a.autopilotChooseQuery(ctx, job)
+	if err != nil || query != "вариант бета" {
+		t.Fatalf("current indexed positive not rewarded: %q %v", query, err)
+	}
+	if _, err := d.Pool.Exec(ctx, `UPDATE public_posts SET data=data||'{"text_incomplete":true}'::jsonb WHERE source_key='rss:beta' AND post_key=$1`, postKey); err != nil {
+		t.Fatal(err)
+	}
+	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
+	query, err = a.autopilotChooseQuery(ctx, job)
+	if err != nil || query != "вариант альфа" {
+		t.Fatalf("superseded indexed content rewarded query: %q %v", query, err)
+	}
 }
 
 func TestAutopilotQueryQualityPrefersCleanSourcesOverRawVolume(t *testing.T) {

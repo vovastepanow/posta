@@ -104,6 +104,7 @@ func (a *App) autopilotChooseQuery(ctx context.Context, job *autopilotJob) (stri
 		rows, err := a.DB.Pool.Query(ctx, `WITH latest AS (
 			SELECT DISTINCT ON (source_id,post_hash) source_id,post_hash,content_hash,published_at,eligible
 			FROM source_autopilot_post_evidence e WHERE scope=$1 AND topic_key=$2 AND policy_version=$4
+			AND `+autopilotCurrentEvidenceRevisionSQL+`
 			AND e.observed_at >= COALESCE((SELECT (s.evidence->>'full_recheck_at')::bigint
 				FROM source_autopilot_sources s WHERE s.scope=e.scope AND s.topic_key=e.topic_key AND s.source_id=e.source_id),0)
 			ORDER BY source_id,post_hash,policy_version DESC
@@ -119,7 +120,11 @@ func (a *App) autopilotChooseQuery(ctx context.Context, job *autopilotJob) (stri
 			FROM source_autopilot_query_sources q
 			JOIN source_autopilot_sources s ON s.scope=q.scope AND s.topic_key=q.topic_key AND s.source_id=q.source_id
 			LEFT JOIN recent e ON e.source_id=q.source_id
-			WHERE q.scope=$1 AND q.topic_key=$2 GROUP BY q.query`,
+			WHERE q.scope=$1 AND q.topic_key=$2
+			AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
+				WHERE (o.scope=$1 OR ($1='public:shadow' AND o.scope='public'))
+				AND o.topic_key=$2 AND o.source_id=q.source_id AND o.owner_id='' AND o.decision='excluded')
+			GROUP BY q.query`,
 			job.Scope, job.TopicKey, time.Now().Add(-30*24*time.Hour).Unix(), TopicProfileVersion)
 		if err != nil {
 			return "", err
