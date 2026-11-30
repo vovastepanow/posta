@@ -9,3 +9,6 @@ Public guides target distinct informational intents, with worked examples and in
 
 ## Public entry performance
 The public entry now requests only auth status before loading the application. The editor, calendar, account module graph and app-only styles are loaded on demand, not during the initial crawl. Public HTML is visible independently of the auth response. Font files are locally hosted and cached for one day. The browser test checks the guest landing at 360px and that heavy app modules have not loaded. This is a source-level improvement, not a measured live Core Web Vitals result.
+
+## External verification
+Use Actions → Public SEO live check → Run workflow (or the automatically triggered first run). This check is independent of the production deployment gate. It requests the live canonical home, robots, sitemap and every sitemap URL with ordinary and crawler-like user agents, checks status/canonical/robots headers, TLS, redirects and response timing. It does not imitate a verified search crawler, guarantee indexing or make any account. A check started before the deploy may detect an old version. Use Search Console live URL inspection for Google's actual view.

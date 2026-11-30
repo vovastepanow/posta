@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Read-only public checks; no credentials, no cookies, no guest sessions.
+set -u
+base=https://posta.rocks
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+fail=0
+check() {
+  local url="$1" agent="$2" code
+  if ! code=$(curl -sS --connect-timeout 8 --max-time 25 -A "$agent" -D "$tmp/headers" -o "$tmp/body" -w '%{http_code} %{time_starttransfer} %{time_total} %{size_download}' "$url"); then
+    echo "ERROR $url ($agent): DNS/TLS/HTTP transport"; fail=1; return 1
+  fi
+  echo "$url ($agent): status/TTFB/total/bytes $code"
+  if [[ ${code%% *} != 200 ]]; then fail=1; return 1; fi
+  if grep -Ei '^X-Robots-Tag:.*(noindex|none)' "$tmp/headers"; then fail=1; return 1; fi
+  if grep -qi '^Set-Cookie:' "$tmp/headers"; then echo 'Unexpected session cookie on public page'; fail=1; return 1; fi
+}
+if check "$base/robots.txt" 'Posta SEO diagnostics'; then
+  grep -Fq "Sitemap: $base/sitemap.xml" "$tmp/body" || { echo 'Missing sitemap directive'; fail=1; }
+  if grep -Eq '^Disallow:[[:space:]]*/[[:space:]]*$' "$tmp/body"; then echo 'Root crawl restriction found'; fail=1; fi
+fi
+if check "$base/sitemap.xml" 'Posta SEO diagnostics'; then
+  grep -qi '^Content-Type:.*xml' "$tmp/headers" || { echo 'Wrong sitemap content type'; fail=1; }
+  cp "$tmp/body" "$tmp/sitemap"
+  mapfile -t urls < <(grep -oE '<loc>https://posta\.rocks/[^<]*</loc>' "$tmp/sitemap" | sed -e 's#<loc>##' -e 's#</loc>##')
+  if (( ${#urls[@]} < 10 )); then echo 'Missing expected public pages or old deployment'; fail=1; fi
+  for url in "${urls[@]}"; do
+    for agent in 'Posta SEO diagnostics' 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' 'Mozilla/5.0 (compatible; YandexBot/3.0; +http://yandex.com/bots)'; do
+      if check "$url" "$agent"; then
+        grep -Fq "rel=\"canonical\" href=\"$url\"" "$tmp/body" || { echo 'Missing or incorrect canonical'; fail=1; }
+        grep -qi '<h1>' "$tmp/body" || { echo 'Missing H1'; fail=1; }
+      fi
+    done
+  done
+fi
+for url in http://posta.rocks/ https://www.posta.rocks/; do
+  echo "Redirect check: $url"
+  curl -sS -L --max-redirs 5 --connect-timeout 8 --max-time 25 -o /dev/null -w '%{http_code} %{url_effective}\n' "$url" || true
+done
+exit "$fail"
