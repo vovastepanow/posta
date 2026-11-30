@@ -200,8 +200,7 @@ func (u *U) searchPublicVisual(query string, allowed []string) []publicInventory
 	}
 	ctx, cancel := context.WithTimeout(u.Ctx, 5*time.Second)
 	defer cancel()
-	var available bool
-	if err := u.DB.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM public_post_embeddings WHERE model=$1 AND source_key=ANY($2::text[]))", e.model, allowed).Scan(&available); err != nil || !available {
+	if !u.publicEmbeddingAvailable(ctx, e.model, allowed, nil) {
 		return nil
 	}
 	key := "public_visual_query:v1:" + repeatDigest(u.ID+"\x00"+e.model+"\x00"+query)

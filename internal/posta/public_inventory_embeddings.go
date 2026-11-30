@@ -240,11 +240,9 @@ func (u *U) publicQueryEmbedding(query string, allowed, directSources []string) 
 	// Use the same source, freshness, safety and direct-proof constraints
 	// as retrieval, before sending the user's query to the provider.
 	availableCtx, stop := context.WithTimeout(u.Ctx, 3*time.Second)
-	var available bool
-	err := u.DB.Pool.QueryRow(availableCtx, publicEmbeddingAvailableSQL, model, TopicProfileVersion,
-		time.Now().Add(-autopilotDirectMaxAge).Unix(), u.publicInventoryCutoff(), directSources, allowed).Scan(&available)
+	available := u.publicEmbeddingAvailable(availableCtx, model, allowed, directSources)
 	stop()
-	if err != nil || !available {
+	if !available {
 		return "", nil
 	}
 	if !u.publicEmbeddingReserve(u.Ctx, "public_query_embedding") {
@@ -271,6 +269,16 @@ const publicEmbeddingAvailableSQL = `SELECT EXISTS(
  WHERE e.model=$1 AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($4::bigint-1)
  AND ((p.source_key=ANY($6::text[]) AND ` + publicEmbeddingSafeSQL + `)
  OR (` + publicDirectSearchProofSQL + `)))`
+
+func (u *U) publicEmbeddingAvailable(ctx context.Context, model string, allowed, directSources []string) bool {
+	if model == "" || (len(allowed) == 0 && len(directSources) == 0) {
+		return false
+	}
+	var available bool
+	err := u.DB.Pool.QueryRow(ctx, publicEmbeddingAvailableSQL, model, TopicProfileVersion,
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), u.publicInventoryCutoff(), directSources, allowed).Scan(&available)
+	return err == nil && available
+}
 
 const publicEmbeddingSearchBase = `SELECT p.platform,p.data
 FROM public_post_embeddings e JOIN public_posts p USING(source_key,post_key)
