@@ -124,4 +124,22 @@ func TestServerEditorialAuditLifecyclePostgres(t *testing.T) {
 	r.Status="completed"
 	if err=a.saveOpenEditorialAudit(ctx,r);err!=nil {t.Fatal(err)}
 	if got:=a.OpenEditorialAuditStatus(ctx);got.RunID!=next.RunID || got.Status!="running" {t.Fatal("old worker overwrote current run")}
+
+	// Even a server with no model or quota reservation service can run the
+	// deterministic read-only retrieval baseline without paying a provider.
+	next.RetryAt=now()-1
+	if err=a.saveOpenEditorialAudit(ctx,next);err!=nil {t.Fatal(err)}
+	a.LLM=nil
+	baseline,err:=a.StartOpenEditorialAudit(ctx)
+	if err!=nil {t.Fatal(err)}
+	a.bg.Wait()
+	got:=a.OpenEditorialAuditStatus(ctx)
+	if got.RunID!=baseline.RunID || got.Status!="partial" || got.AttemptedCalls!=0 ||
+		got.TextMetrics.Judged!=0 || got.ImageMetrics.Judged!=0 ||
+		got.RetrievalStatus!="free_route_unavailable" || len(got.RetrievalRows)!=4 || calls.Load()!=1 {
+		t.Fatalf("baseline-only audit unavailable or called provider: %+v",got)
+	}
+	for _,row:=range got.RetrievalRows {
+		if row.Literal==nil || row.Planned!=nil {t.Fatalf("missing baseline or fabricated model result: %+v",row)}
+	}
 }

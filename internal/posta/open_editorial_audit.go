@@ -316,12 +316,12 @@ func (a *App) saveOpenEditorialAudit(ctx context.Context,r openEditorialAuditRep
 }
 
 func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditReport,error) {
-	if a.DB==nil || a.ctx==nil || a.ctx.Err()!=nil || a.LLM==nil || a.LLM.ReserveFree==nil {
+	if a.DB==nil || a.ctx==nil || a.ctx.Err()!=nil {
 		return openEditorialAuditReport{},Bad("Диагностика недоступна на сервере.")
 	}
-	if !openEditorialFreeRole(a.LLM,llm.RoleText) && !openEditorialFreeRole(a.LLM,llm.RoleAnalysis) {
-		return openEditorialAuditReport{},Bad("Нет настроенной бесплатной модели OpenRouter для текста или изображений.")
-	}
+	// The read-only retrieval baseline does not need a model. Never allow
+	// an inference route without the existing persistent free-quota gate.
+	modelReady := a.LLM != nil && a.LLM.ReserveFree != nil
 	texts,images,data,err:=openEditorialAuditFixtures()
 	if err!=nil {return openEditorialAuditReport{},err}
 	report:=newOpenEditorialAuditReport(texts,images,data,now())
@@ -348,13 +348,19 @@ func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditRe
 			report.Finished=now()
 			persist()
 		}()
-		if openEditorialFreeRole(a.LLM,llm.RoleText) {
+		// Record all deterministic baselines before a slow provider can
+		// consume the audit deadline. No AI or inventory writes here.
+		report.RetrievalStatus = runOpenEditorialRetrieval(a.User(runCtx, "", nil), texts, func() bool { return true }, func(rows []openEditorialRetrievalRow) {
+			report.RetrievalRows = rows
+			persist()
+		})
+		if modelReady && openEditorialFreeRole(a.LLM,llm.RoleText) {
 			report.TextStatus="running"
 			u:=a.User(llm.WithCallGate(runCtx,openEditorialAuditGate(&textCalls,openEditorialTextLimit)),"",nil)
 			report.TextStatus=runOpenEditorialText(u,texts,report.TextRows,func()bool{return textCalls>=openEditorialTextLimit},persist)
 		} else {report.TextStatus="free_route_unavailable"}
 		persist()
-		if runCtx.Err()==nil && openEditorialFreeRole(a.LLM,llm.RoleAnalysis) {
+		if runCtx.Err()==nil && modelReady && openEditorialFreeRole(a.LLM,llm.RoleAnalysis) {
 			report.ImageStatus="running"
 			u:=a.User(llm.WithCallGate(runCtx,openEditorialAuditGate(&imageCalls,openEditorialImageLimit)),"",nil)
 			report.ImageStatus=runOpenEditorialImages(u,images,data,report.ImageRows,func()bool{return imageCalls>=openEditorialImageLimit},persist)
@@ -362,15 +368,25 @@ func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditRe
 		// Retrieval planning is secondary. It may use only the remaining
 		// slots in the existing total cap, never an extra paid request.
 		remaining:=min(4,report.MaxCalls-textCalls-imageCalls)
-		if runCtx.Err()==nil {
+		if runCtx.Err()!=nil || remaining<=0 {
+			report.RetrievalStatus="budget_or_time_limit"
+		} else if !modelReady || !openEditorialFreeRole(a.LLM,llm.RoleSmart) {
+			report.RetrievalStatus="free_route_unavailable"
+		} else {
 			report.RetrievalStatus="running"
-			free:=openEditorialFreeRole(a.LLM,llm.RoleSmart)
 			u:=a.User(llm.WithCallGate(runCtx,openEditorialAuditGate(&planCalls,remaining)),"",nil)
-			report.RetrievalStatus=runOpenEditorialRetrieval(u,texts,func()bool{return !free || planCalls>=remaining},func(rows []openEditorialRetrievalRow){
+			report.RetrievalStatus=runOpenEditorialRetrieval(u,texts,func()bool{return planCalls>=remaining},func(rows []openEditorialRetrievalRow){
+				// If a repeated baseline fails under the deadline, retain
+				// the earlier immutable baseline rather than losing it.
+				for i:=range rows {
+					if rows[i].Literal==nil && i<len(report.RetrievalRows) && report.RetrievalRows[i].Query==rows[i].Query {
+						rows[i].Literal=report.RetrievalRows[i].Literal
+					}
+				}
 				report.RetrievalRows=rows
 				persist()
 			})
-		} else {report.RetrievalStatus="budget_or_time_limit"}
+		}
 		report.score()
 		report.Status="completed"
 		if report.TextStatus!="completed" || report.ImageStatus!="completed" ||

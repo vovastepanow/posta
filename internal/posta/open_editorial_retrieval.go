@@ -68,7 +68,8 @@ func runOpenEditorialRetrieval(u *U,cases []openPilotCase,stop func() bool,progr
 	rows:=make([]openEditorialRetrievalRow,len(queries))
 	for i,q:=range queries {rows[i]=openEditorialRetrievalRow{Query:q,Outcome:"not_attempted"}}
 	status:="completed"
-	modelUnavailable:=false
+	// Measure every deterministic baseline before the first provider call.
+	// An unavailable model must not hide SQL retrieval results for later queries.
 	for i,query:=range queries {
 		if u.Ctx.Err()!=nil {status="budget_or_time_limit";break}
 		row:=&rows[i]
@@ -76,6 +77,13 @@ func runOpenEditorialRetrieval(u *U,cases []openPilotCase,stop func() bool,progr
 		if err!=nil {row.Outcome="database_unavailable";status="partial";continue}
 		base:=scoreOpenRetrievalPilot(literal,labels[query],10)
 		row.Literal=&base
+	}
+	progress(rows)
+	modelUnavailable:=false
+	for i,query:=range queries {
+		if u.Ctx.Err()!=nil {status="budget_or_time_limit";break}
+		row:=&rows[i]
+		if row.Literal==nil {continue}
 		if modelUnavailable {
 			row.Outcome="model_unavailable"
 			status="partial"
