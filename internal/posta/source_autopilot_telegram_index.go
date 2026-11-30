@@ -100,11 +100,31 @@ func autopilotTelegramIndexRankedCandidates(data []byte, query string, at time.T
 		}
 	}
 	sort.SliceStable(ranked, func(i,j int) bool { return ranked[i].score > ranked[j].score })
-	out := make([]DiscoveryCandidate,0,min(8,len(ranked)))
-	for _, r := range ranked[:min(8,len(ranked))] {
+	out := make([]DiscoveryCandidate,0,len(ranked))
+	for _, r := range ranked {
 		out = append(out,r.candidate)
 	}
 	return out, nil
+}
+
+// Keep the full bounded directory result in the daily cache. Each search
+// pass offers at most eight publishers, prioritizing identities not yet seen
+// for this exact public topic. Known results remain useful for attribution.
+func autopilotTelegramDirectoryWindow(ranked []DiscoveryCandidate, known map[string]bool) []DiscoveryCandidate {
+	out := make([]DiscoveryCandidate, 0, min(8, len(ranked)))
+	for _, alreadyKnown := range []bool{false, true} {
+		for _, candidate := range ranked {
+			id, ok := autopilotCandidateID(candidate)
+			if !ok || known[id] != alreadyKnown {
+				continue
+			}
+			out = append(out, candidate)
+			if len(out) == 8 {
+				return out
+			}
+		}
+	}
+	return out
 }
 
 func (u *U) autopilotTelegramIndexRequest(query string) ([]DiscoveryCandidate, error) {

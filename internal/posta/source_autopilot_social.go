@@ -11,11 +11,12 @@ import (
 
 // Search uses public endpoints only. The returned links are merely
 // candidates and always go through public-page validation and assessment.
-func (u *U) autopilotFindPublicSocial(query, platform string) []DiscoveryCandidate {
+func (u *U) autopilotFindPublicSocial(query, platform string, known map[string]bool) []DiscoveryCandidate {
 	// Native directory worked in the public smoke run. Avoid spending two
 	// search-engine requests before using it, when it has usable candidates.
 	if platform == PlatformTelegram && u.Ctx.Err() == nil && autopilotBudgetError(u.Ctx) == nil {
 		if found, err := u.autopilotTelegramIndex(query); err == nil && len(found) > 0 {
+			found = autopilotTelegramDirectoryWindow(found, known)
 			for i := range found {
 				found[i].Origin = "публичный каталог Telegram «" + query + "»"
 			}

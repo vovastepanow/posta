@@ -660,6 +660,7 @@ func TestAutopilotLiveTelegramIndex(t *testing.T) {
 	defer cancel()
 	u := (&App{}).User(ctx, "", nil)
 	got, err := u.autopilotTelegramIndexRequest("продвижение в социальных сетях")
+	got = autopilotTelegramDirectoryWindow(got, nil)
 	t.Logf("TELEGRAM INDEX: candidates=%d error=%v", len(got), err)
 	if err != nil || len(got) == 0 {
 		t.Skip("directory unavailable or no public channels for this query")

@@ -165,11 +165,6 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 			recordAutopilotBackendStatus(statuses, backend, result)
 		}
 		turn := jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn")
-		var backends []func() []DiscoveryCandidate
-		if !directOnly {
-			backends = u.autopilotSearchBackends(query, job.Topic, turn)
-		}
-		enabledBackends = len(backends)
 		// Spend a bounded share of the existing search budget on finding
 		// actual publications before scanning publisher directories. Only
 		// independently admitted posts nominate their authors here. Broad
@@ -216,6 +211,8 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 		}
 		var raw []DiscoveryCandidate
 		if !directOnly {
+			backends := u.autopilotSearchBackends(query, job.Topic, turn, known)
+			enabledBackends += len(backends)
 			raw = autopilotRunSearchBackendsAdaptiveKnown(searchCtx, turn, backends, 6, 64, known)
 		}
 		sourceSearchCount = len(raw) + len(postNominations)

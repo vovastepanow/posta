@@ -4,60 +4,60 @@ import "posta/internal/jx"
 
 type autopilotSearchBackend struct {
 	name, setting string
-	search func(*U, string, string, int64) []DiscoveryCandidate
+	search func(*U, string, string, int64, map[string]bool) []DiscoveryCandidate
 }
 
 // Search order and public diagnostics are derived from the same registry.
 var autopilotSearchRegistry = []autopilotSearchBackend{
-	{"Telegram", "search_telegram", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
-		return u.autopilotFindPublicSocial(query, PlatformTelegram)
+	{"Telegram", "search_telegram", func(u *U, query, topic string, turn int64, known map[string]bool) []DiscoveryCandidate {
+		return u.autopilotFindPublicSocial(query, PlatformTelegram, known)
 	}},
-	{"ВКонтакте", "search_vk", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
-		return u.autopilotFindPublicSocial(query, PlatformVK)
+	{"ВКонтакте", "search_vk", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
+		return u.autopilotFindPublicSocial(query, PlatformVK, nil)
 	}},
-	{"YouTube", "search_youtube", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"YouTube", "search_youtube", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindYouTube(query)
 	}},
-	{"Rutube", "search_rutube", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Rutube", "search_rutube", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindRutube(query, turn)
 	}},
-	{"TikTok", "autopilot_search_tiktok", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
-		return u.autopilotFindPublicSocial(query, PlatformTikTok)
+	{"TikTok", "autopilot_search_tiktok", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
+		return u.autopilotFindPublicSocial(query, PlatformTikTok, nil)
 	}},
-	{"Одноклассники", "autopilot_search_ok", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Одноклассники", "autopilot_search_ok", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.discoveryFindOK([]string{query}, topic)
 	}},
-	{"Bluesky", "search_bluesky", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Bluesky", "search_bluesky", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.discoveryFindBluesky([]string{query})
 	}},
-	{"Lemmy", "search_lemmy", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Lemmy", "search_lemmy", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.discoveryFindLemmy([]string{query}, topic)
 	}},
-	{"Mastodon", "search_mastodon", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Mastodon", "search_mastodon", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindMastodon(query)
 	}},
-	{"Reddit", "search_reddit", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Reddit", "search_reddit", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindReddit(query)
 	}},
-	{"Пикабу", "search_pikabu", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Пикабу", "search_pikabu", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.discoveryFindPikabu([]string{query})
 	}},
-	{"Хабр", "autopilot_search_habr", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Хабр", "autopilot_search_habr", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindHabr(query, int(turn%11))
 	}},
-	{"Tumblr", "autopilot_search_tumblr", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Tumblr", "autopilot_search_tumblr", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindTumblr(query)
 	}},
-	{"Новости RSS", "search_news", func(u *U, query, topic string, turn int64) []DiscoveryCandidate {
+	{"Новости RSS", "search_news", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.discoveryFindNewsFeeds([]string{query})
 	}},
 }
 
-func (u *U) autopilotSearchBackends(query, topic string, turn int64) []func() []DiscoveryCandidate {
+func (u *U) autopilotSearchBackends(query, topic string, turn int64, known map[string]bool) []func() []DiscoveryCandidate {
 	var enabled []func() []DiscoveryCandidate
 	for _, backend := range autopilotSearchRegistry {
 		if u.TBool(backend.setting) {
-			enabled = append(enabled, func() []DiscoveryCandidate { return backend.search(u, query, topic, turn) })
+			enabled = append(enabled, func() []DiscoveryCandidate { return backend.search(u, query, topic, turn, known) })
 		}
 	}
 	return enabled

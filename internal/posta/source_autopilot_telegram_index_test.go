@@ -1,6 +1,8 @@
 package posta
 
 import (
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -45,4 +47,33 @@ func TestTelegramIndexCacheKeyNormalizesOnlySameIntent(t *testing.T) {
 	if key != telegramIndexCacheKey("smm cases") || key == telegramIndexCacheKey("smm tutorials") || key == telegramIndexCacheKey("cases smm") {
 		t.Fatal("incorrect directory search identity")
 	}
+}
+
+func TestTelegramDirectoryWindowPreservesUnseenRankedChannels(t *testing.T) {
+	type row struct {
+		Type string `json:"type"`
+		Username string `json:"username"`
+		URL string `json:"telegram_url"`
+	}
+	var rows []row
+	for i:=0;i<30;i++ {
+		name:=fmt.Sprintf("directory_channel_%02d",i)
+		rows=append(rows,row{"channel",name,"https://t.me/"+name})
+	}
+	data,err:=json.Marshal(map[string]any{"jsonrpc":"2.0","result":map[string]any{"structuredContent":map[string]any{"results":rows}}})
+	if err!=nil {t.Fatal(err)}
+	ranked,err:=autopilotTelegramIndexRankedCandidates(data,"",time.Now())
+	if err!=nil || len(ranked)!=30 {t.Fatalf("bounded cache lost candidates: %d %v",len(ranked),err)}
+	known:=map[string]bool{}
+	for pass:=0;pass<4;pass++ {
+		got:=autopilotTelegramDirectoryWindow(ranked,known)
+		if len(got)!=8 {t.Fatalf("pass %d: %d",pass,len(got))}
+		for i,c:=range got {
+			id,ok:=autopilotCandidateID(c)
+			if !ok {t.Fatal("invalid cached identity")}
+			if pass*8+i<30 && known[id] {t.Fatalf("known source displaced novel source at pass %d index %d",pass,i)}
+			known[id]=true
+		}
+	}
+	if len(known)!=30 {t.Fatalf("only %d of 30 directory publishers explored",len(known))}
 }
