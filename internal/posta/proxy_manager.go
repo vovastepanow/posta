@@ -391,7 +391,11 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		transport:=proxyPinnedTransport(p.address,addresses,m.count(p))
 		if !retry{transport.ResponseHeaderTimeout=0}
 		delegated=true
-		resp,e:=transport.RoundTrip(req)
+		outgoing := req
+		if t.role == proxycore.Scraper {
+			outgoing = proxycore.ScraperRequest(req)
+		}
+		resp,e:=transport.RoundTrip(outgoing)
 		if e!=nil{
 			m.failure(req.Context(),p,scope,"сетевая ошибка прокси",t.role)
 			if i+1==limit{return nil,errors.New("нет связи через прокси")}
@@ -405,6 +409,11 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		}else if resp.StatusCode>=200&&resp.StatusCode<400{m.recovered(req.Context(),p,scope,t.role)}
 		if t.role==proxycore.Scraper && proxyMediaResponse(resp){resp.Body.Close();return nil,errors.New("медиа отклонено в контуре парсинга")}
 		if t.strict&&(resp.StatusCode==403||resp.StatusCode==429||resp.StatusCode==407){resp.Body.Close();return nil,proxycore.ErrUnavailable}
+		if t.role == proxycore.Scraper {
+			if err := proxycore.BoundScraperResponse(resp); err != nil {
+				return nil, err
+			}
+		}
 		return resp,nil
 	}
 	return nil,errors.New("нет доступного прокси")
