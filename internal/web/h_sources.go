@@ -17,12 +17,14 @@ import (
 // Вкладка «Источники», «Свой контент», «Лучшие посты», «Зеркало», ролики по кнопке.
 
 func init() {
-	get("source_autopilot_status", func(c *Ctx) (any, error) { return c.U.SourceAutopilotStatus() })
+	get("source_autopilot_status", func(c *Ctx) (any, error) { if err := ownerOnly(c); err != nil { return nil, err }; return c.U.SourceAutopilotStatus() })
 	get("source_autopilot_sources", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
 		limit, _ := strconv.Atoi(c.Q("limit"))
 		return c.U.SourceAutopilotSources(c.Q("topic"), c.Q("mode"), c.Q("state"), c.Q("after"), limit)
 	})
 	get("source_autopilot_history", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
 		before, err := strconv.ParseInt(c.Q("before"), 10, 64)
 		if err != nil && c.Q("before") != "" {
 			return nil, fail(400, "Некорректный курсор истории.")
@@ -31,24 +33,28 @@ func init() {
 		return c.U.SourceAutopilotHistory(c.Q("topic"), c.Q("mode"), before, limit)
 	})
 	post("source_autopilot_demand", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
 		if err := c.U.SourceAutopilotDemandSave(c.Str("topic"), c.Str("mode"), jx.Float(c.In, "posts_per_day"), jx.Float(c.In, "horizon_days")); err != nil {
 			return nil, err
 		}
 		return c.U.SourceAutopilotStatus()
 	})
 	post("source_personal_blog_mode", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
 		if err := c.U.SavePersonalBlogMode(c.Str("topic"), c.Str("mode")); err != nil {
 			return nil, err
 		}
 		return c.U.SourceAutopilotStatus()
 	})
 	post("source_autopilot_request", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
 		if err := c.U.SourceAutopilotRequest(c.Str("topic")); err != nil {
 			return nil, err
 		}
 		return c.U.SourceAutopilotStatus()
 	})
 	post("source_autopilot_pause", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
 		if err := c.U.SourceAutopilotPause(c.Str("topic"), jx.Bool(c.In, "paused")); err != nil {
 			return nil, err
 		}

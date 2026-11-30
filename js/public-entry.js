@@ -64,10 +64,11 @@ async function start() {
         document.addEventListener('click', event=>{ if(event.target.closest('[data-open-auth]')) openAuth(auth); });
         if (!auth.required || auth.logged_in || auth.guest) {
             if (auth.guest) document.body.classList.add('is-guest');
+            if (auth.owner === true) { document.body.classList.add('is-owner'); document.querySelector('[data-tab="rejected-tab"]').hidden=false; }
             await appStyles();
             app.hidden=false;
             gate.hidden=true;
-            try { await import('./main.js?v=public-boot-1'); }
+            try { await import('./main.js?v=public-boot-2'); }
             catch (error) { app.hidden=true; gate.hidden=false; throw error; }
             return;
         }
@@ -82,6 +83,6 @@ async function start() {
         };
         signIn.onclick=()=>openAuth(auth);
         if (location.search.includes('vk=')) signIn.click();
-    } catch(error) { failure(error); }
+    } catch(error) { guest.disabled=false; signIn.disabled=false; signIn.onclick=()=>openAuth({registration:true}); guest.onclick=()=>location.reload(); failure(error); }
 }
 start();

@@ -195,6 +195,7 @@ function boxLine(message) {
 }
 
 export function log(message) {
+    if (!document.body.classList.contains('is-owner')) return;
     if (!String(message ?? '').trim() || boxLine(String(message))) return;
     const time = new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const ai = AI_LINE.exec(message);
@@ -290,7 +291,7 @@ async function pollParser() {
         phase = data.phase || (running ? 'парсер работает' : 'ничего не делается');
         runtime = data.runtime || 0;
         if (running && !parser.running) { console_.parserLines = []; console_.waitingShown = false; }
-        if (running || data.activity?.length) appendParserActivity(data.activity);
+        if (document.body.classList.contains('is-owner') && (running || data.activity?.length)) appendParserActivity(data.activity);
         parser.statusListeners.forEach(listener => listener(data));
     } catch { /* сервер временно недоступен */ }
     if (running !== parser.running) {
@@ -396,7 +397,7 @@ function initializeConsoleDragging() {
 }
 
 function applyConsoleState() {
-    const collapsed = consoleCollapsedPref();
+    const collapsed = !document.body.classList.contains('is-owner') || consoleCollapsedPref();
     document.body.classList.toggle('console-collapsed', collapsed);
     const toggle = $('console-toggle');   // на страницах без журнала кнопки нет
     if (toggle) {

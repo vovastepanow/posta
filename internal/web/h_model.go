@@ -12,6 +12,7 @@ import (
 // ---- Панель модели ----
 
 func modelStatus(c *Ctx) (any, error) {
+	if err := ownerOnly(c); err != nil { return nil, err }
 	ctx, cancel := context.WithTimeout(c.R.Context(), 4*time.Second)
 	defer cancel()
 	ol := c.A.LLM.Ollama

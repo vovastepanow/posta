@@ -28,6 +28,7 @@ func init() {
 		r["configured"], r["bot"], r["registration"] = bot != nil, jx.Str(bot, "username"), c.A.TBool("registration")
 		r["required"] = publicAuthRequired(c.A.Cfg, c.R)
 		r["guest"] = c.Guest
+		r["owner"] = c.U != nil && !c.Guest && c.A.IsOwner(c.R.Context(), c.U.ID)
 		return r, nil
 	})
 	post("guest_start", func(c *Ctx) (any, error) {

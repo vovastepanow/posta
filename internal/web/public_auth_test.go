@@ -111,6 +111,9 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("POST", "password_login", body, ""); w.Code != 200 {
 		t.Fatalf("password login: %d %s", w.Code, w.Body.String())
 	}
+	for _, action := range []string{"studio_rejected", "source_autopilot_status", "source_autopilot_sources", "source_autopilot_history", "model_status"} {
+		if w := call("GET", action, "", cookies[0].Value); w.Code != 401 && w.Code != 404 { t.Fatalf("private diagnostics %s: %d", action, w.Code) }
+	}
 	guest := call("POST", "guest_start", "", "")
 	if guest.Code != 200 || len(guest.Result().Cookies()) != 1 {
 		t.Fatalf("guest start: %d %s", guest.Code, guest.Body.String())
@@ -131,6 +134,13 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	for _, action := range []string{"admin_tunables_save", "model_control", "telegram_publish", "credentials_save", "api_token_create"} {
 		if w := call("POST", action, "{}", guestSID); w.Code != 403 {
 			t.Fatalf("guest action %s: %d", action, w.Code)
+		}
+	}
+	for _, action := range []string{"parser_status", "studio_live"} {
+		w := call("GET", action, "", guestSID)
+		if w.Code != 200 { t.Fatalf("guest progress %s: %d", action, w.Code) }
+		for _, key := range []string{"activity", "progress", "last_pass", "source_discovery", "stage"} {
+			if strings.Contains(w.Body.String(), `"`+key+`"`) { t.Fatalf("guest leaked %s: %s", key, w.Body.String()) }
 		}
 	}
 	guestLogin := login + "-g"

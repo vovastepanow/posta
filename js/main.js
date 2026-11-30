@@ -1,7 +1,11 @@
 // main.js — точка входа (ES-модуль, без сборки): вкладки, панель модели, демо-режим.
 import { $, DEBUG_MODE, api, el, initializeCore, log, show, startTabSession, switchTab, watchParser } from './core.js';
 import { initializeImageViewer } from './viewer.js';
-import { initializeContentTab, loadCurrentItem, openGuestEditor } from './content.js';
+import * as content from './content.js';
+import { openPostEditor } from './editor.js';
+const { initializeContentTab, loadCurrentItem } = content;
+// Compatibility with a stale cached content module during rolling deployment.
+const openGuestEditor = content.openGuestEditor || (() => openPostEditor({ key:'guest-new', targets:[{value:'tg:preview',label:'Telegram · предпросмотр',hashtags:'off'}],picked:['tg:preview'],media:[],original:'',previewOnly:true,onSubmit:async()=>{throw new Error('Для публикации войдите и подключите свой ресурс.');} }));
 import { initializeSourceTab } from './sources.js?v=source-tools-13';
 import { consumeReferralLink, consumeVkRedirectResult, initializeAccountTab, openAccountSection, openNewItemEditor } from './account.js';
 import { initializeTabs } from './tabs.js';
@@ -119,8 +123,7 @@ initializeRadarTab();
 try { initializeCalendarTab(); } catch (error) { log(`Календарь не запущен: ${error.message}`); }   // вкладка не должна ронять запуск всего приложения
 $('model-panel').addEventListener('toggle', refreshModel);
 document.querySelectorAll('#model-panel [data-model-op]').forEach(b => b.addEventListener('click', () => controlModel({ op: b.dataset.modelOp, role: b.dataset.role })));
-if (!document.body.classList.contains('is-guest')) refreshModel();
-initializeDebugMode();
+if (document.body.classList.contains('is-owner')) { refreshModel(); initializeDebugMode(); }
 
 log('Приложение запущено. Загружаю пул контента.');
 if (consumeVkRedirectResult()) openAccountSection('social');
@@ -158,4 +161,4 @@ sessionReady.then(() => {
     watchParser();
 }).catch(error => log(`Не удалось завершить запуск: ${error.message}`));
 
-import('./home.js?v=home-cleanup-2').catch(error => log(`Не удалось загрузить главную: ${error.message}`));
+import('./home.js?v=owner-panels-1').catch(error => log(`Не удалось загрузить главную: ${error.message}`));

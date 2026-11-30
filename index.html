@@ -24,13 +24,13 @@
 <link rel="apple-touch-icon" href="img/posta-favicon-180.png?v=3">
 <meta name="theme-color" content="#f5f1e6">
 <link rel="preload" href="fonts/Rubik-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/shell.css?v=auth-dialog-1">
+<link rel="stylesheet" href="css/shell.css?v=auth-dialog-2">
 <link rel="stylesheet" href="css/app.css?v=style-split-1">
 <link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-components.css?v=style-split-1" media="not all">
-<link rel="stylesheet" data-app-style="css/home.css?v=home-cleanup-2" media="not all">
-<script type="module" src="js/public-entry.js?v=auth-dialog-1"></script>
+<link rel="stylesheet" data-app-style="css/home.css?v=owner-panels-1" media="not all">
+<script type="module" src="js/public-entry.js?v=auth-dialog-2"></script>
 <script>setTimeout(() => document.getElementById('app-loading')?.classList.add('is-done'), 20000);</script>
 </head>
 <body>
@@ -71,7 +71,7 @@
     <p class="guest-mode-note" role="status">Гостевой режим</p><button class="primary-button guest-sign-in" type="button" data-open-auth>Войти или зарегистрироваться</button>
     <nav class="side-nav" role="tablist" aria-label="Вкладки">
       <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="home-tab"><i>⌂</i>Главная</button>
-      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="rejected-tab"><i>◫</i>Отсеянные</button>
+      <button class="tab-btn owner-only" type="button" role="tab" aria-selected="false" data-tab="rejected-tab" hidden><i>◫</i>Отсеянные</button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="content-tab"><i>✦</i>Предложка<em id="nav-pool"></em></button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="calendar-tab"><i>▦</i>Календарь</button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="source-tab"><i>⟲</i>Источники</button>
@@ -94,10 +94,10 @@
     <header class="top app-top">
       <div id="topic-tabs" class="topic-switch"></div>
       <button id="future-draft-open" class="console-mini" type="button" title="Открыть собранный пост">+🚀 Будущий пост</button>
-      <button id="console-mini" class="console-mini model-pill" type="button" aria-label="Журнал" title="Журнал"><span class="console-indicator" aria-hidden="true"></span><span class="console-mini-title">Сводка</span><span id="console-mini-status" class="console-mini-status"></span><span class="console-mini-open" aria-hidden="true">⌄</span></button>
+      <button id="console-mini" class="console-mini model-pill owner-only" type="button" aria-label="Журнал" title="Журнал"><span class="console-indicator" aria-hidden="true"></span><span class="console-mini-title">Сводка</span><span id="console-mini-status" class="console-mini-status"></span><span class="console-mini-open" aria-hidden="true">⌄</span></button>
     </header>
 
-<section id="activity-console" class="activity-console" aria-label="Журнал приложения">
+<section id="activity-console" class="activity-console owner-only" aria-label="Журнал приложения">
   <div class="activity-console-header"><span class="console-indicator"></span><span class="console-title">Сводка</span><span id="activity-console-status">ничего не делается</span><button id="debug-toggle" class="debug-toggle" type="button" aria-pressed="false">🐞 Демо</button><button id="console-toggle" class="console-toggle" type="button" aria-expanded="true" aria-label="Свернуть журнал" title="Свернуть журнал">—</button></div>
   <div class="activity-console-log">
     <div id="activity-track" class="activity-console-output" role="log" aria-live="polite"></div>
@@ -267,7 +267,7 @@
 
 <!-- ИСТОЧНИКИ -->
 <div id="source-tab" class="view-panel">
-  <section class="autopilot-panel" aria-labelledby="autopilot-title">
+  <section class="autopilot-panel owner-only" aria-labelledby="autopilot-title">
     <div><strong id="autopilot-title">Автопилот источников</strong><p>Новые источники проверяет автопилот. Теневой режим только оценивает; автоматический подключает прошедшие испытание источники. Ручного одобрения нет.</p></div>
     <form id="autopilot-form" class="autopilot-form">
       <label>Поисковый запрос <input id="autopilot-topic" type="text" list="autopilot-query-suggestions" placeholder="Например, мемы про электромобили" maxlength="160" required><datalist id="autopilot-query-suggestions"></datalist></label>
@@ -869,7 +869,7 @@
 
 </div>
 </div>
-    <aside class="panel" id="live-panel">
+    <aside class="panel owner-only" id="live-panel">
     <section class="box">
       <h3 id="pipeTitle">Конвейер</h3>
       <div class="pipeHead"><b id="pipeNow">—</b></div>

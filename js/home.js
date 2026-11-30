@@ -352,6 +352,7 @@ function renderLive(r) {
     $('nav-pool').textContent = poolCount ? poolCount.toLocaleString('ru-RU') : '';
     $('home-pool-count').textContent = poolCount ? `· ${poolCount.toLocaleString('ru-RU')}` : '';
 
+    if (!document.body.classList.contains('is-owner')) return;
     renderPipe(r);
     renderSourcePipe(r.source_discovery);
     const signature = JSON.stringify([r.topic, items]);
@@ -424,7 +425,7 @@ function init() {
     loadContent().catch(fail);
     const panel = $('live-panel');
     const placePanel = tab => {
-        const excluded = tab === 'tree-tab' || tab === 'calendar-tab';
+        const excluded = !document.body.classList.contains('is-owner') || tab === 'tree-tab' || tab === 'calendar-tab';
         panel.hidden = excluded;
         $('shared-layout').classList.toggle('has-shared-panel', !excluded);
     };
@@ -436,7 +437,7 @@ function init() {
     onTopicChange(() => { feedPreviewController?.abort(); loadContent().catch(fail); loadSources().catch(() => {}); loadLive(); if ($('rejected-tab').classList.contains('active')) loadRejected(); });
     document.addEventListener('posta:pool-updated', loadLive);
     loadSources().catch(() => {});
-    renderPipe({});
+    if (document.body.classList.contains('is-owner')) renderPipe({});
     loadLive();
     window.addEventListener('parser-stopped', loadLive);
     api('billing_info').then(showPlan).catch(() => {});

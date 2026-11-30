@@ -204,3 +204,6 @@ body:has(#public-auth:not([hidden])) #app-loading { display:none; }
 .posta-auth-dialog #auth-status:empty { display:none; }
 .guest-sign-in { display:none; }
 .is-guest .guest-sign-in { display:block; margin:4px 8px 12px; min-height:40px; }
+
+/* Never show operational panels before the authenticated role is known. */
+body:not(.is-owner) .owner-only { display:none !important; }

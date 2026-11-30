@@ -41,6 +41,7 @@ func init() {
 	get("parser_status", parserStatus)
 	get("studio_live", studioLive)
 	get("studio_rejected", func(c *Ctx) (any, error) {
+		if err := ownerOnly(c); err != nil { return nil, err }
 		return jx.M{"items": c.U.RejectedPosts(c.U.SearchTopicKey())}, nil
 	})
 	post("tab_open", func(c *Ctx) (any, error) {
@@ -412,6 +413,11 @@ func getCurrentItem(c *Ctx) (any, error) {
 
 func parserStatus(c *Ctx) (any, error) {
 	running := c.A.ParserRunning(c.U.ID)
+	if !c.A.IsOwner(c.R.Context(), c.U.ID) {
+		phase := "Ожидаем контент"
+		if running { phase = "Ищем контент" }
+		return jx.M{"running": running, "phase": phase}, nil
+	}
 	phase := "ничего не делается"
 	if running {
 		if phase = c.A.ParserPhaseText(c.U.ID); phase == "" {
@@ -444,6 +450,9 @@ func studioLive(c *Ctx) (any, error) {
 		key := posta.ContentItemKey(it)
 		items = append(items, jx.M{"key": key, "item_key": key, "display_image": img, "text": jx.Str(it, "text"),
 			"source": jx.Str(it, "source"), "relevance": jx.Int(it, "relevance")})
+	}
+	if !c.A.IsOwner(c.R.Context(), u.ID) {
+		return jx.M{"pool": poolCount, "topic": u.SearchTopicKey(), "running": c.A.ParserRunning(u.ID)}, nil
 	}
 	// The separate parser_status endpoint owns the console activity log.
 	// This panel needs only the progress and source/pool counters.

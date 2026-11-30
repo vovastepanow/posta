@@ -244,14 +244,14 @@ export function initializeSourceTab() {
     $('source-tools-close').addEventListener('click', () => toolsDialog.close());
     initializeSourceTools();
     $('source-add-form').addEventListener('submit', addSource);
-    initializeAutopilot();
+    if (document.body.classList.contains('is-owner')) initializeAutopilot();
     document.querySelectorAll('[data-topic-source-filter]').forEach(b => b.addEventListener('click', () => { topicSources.filter = b.dataset.topicSourceFilter; renderTopicSources(); }));
     $('topic-sources-refresh').addEventListener('click', loadTopicSources);
     initRegistry();
     $('topic-sources-section').addEventListener('toggle', () => { if ($('topic-sources-section').open) loadTopicSources(); });
     $('registry-section').addEventListener('toggle', () => { if ($('registry-section').open) loadRegistry(); });
     onTabOpen('source-tab', () => {
-        loadAutopilot(true);
+        if (document.body.classList.contains('is-owner')) loadAutopilot(true);
         if (toolsDialog.open) {
             loadTopicSources();
             if ($('registry-section').open) loadRegistry();

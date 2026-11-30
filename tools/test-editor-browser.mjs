@@ -18,7 +18,7 @@ const server=createServer(async(req,res)=>{
             return res.end(JSON.stringify({required:true,logged_in:false,guest:false,registration:true,tg_configured:true}));
         }
         if(p==='/home-test'){
-            const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"').replace('class="studio is-app" hidden','class="studio is-app"').replace('class="public-auth public-welcome"','class="public-auth public-welcome" hidden').replace(/data-app-style="([^"]+)" media="not all"/g,'href="$1"');
+            const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"').replace('<body>','<body class="is-owner">').replace('data-tab="rejected-tab" hidden','data-tab="rejected-tab"').replace('class="studio is-app" hidden','class="studio is-app"').replace('class="public-auth public-welcome"','class="public-auth public-welcome" hidden').replace(/data-app-style="([^"]+)" media="not all"/g,'href="$1"');
             res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
         }
         if (['/free-tools/content-plan.html','/free-tools/post-counter.html'].includes(p)) {
@@ -207,6 +207,11 @@ try{
         await import('/js/home.js');
     });
     await homePage.waitForFunction(()=>document.querySelectorAll('#grid .tile').length===3);
+    assert.ok(await homePage.locator('#console-mini').isVisible());
+    await homePage.evaluate(()=>document.body.classList.remove('is-owner'));
+    assert.equal(await homePage.locator('#console-mini').isVisible(),false);
+    assert.equal(await homePage.locator('#live-panel').isVisible(),false);
+    await homePage.evaluate(()=>document.body.classList.add('is-owner'));
     assert.ok(profileRequests.length>0&&profileRequests.every(value=>value==='1'));
     await homePage.evaluate(async()=>{
         const {loadProfileSummary}=await import('/js/profile.js');
