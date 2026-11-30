@@ -26,17 +26,17 @@
 <style>html,body{background:#101116;color:#f3f3f5;color-scheme:dark;margin:0}</style>
 <link rel="preload" href="fonts/Rubik-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/shell.css?v=fast-widgets-2">
-<link rel="stylesheet" href="css/app.css?v=side-clean-1">
+<link rel="stylesheet" href="css/app.css?v=clean-header-1">
 <link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-components.css?v=account-unified-1" media="not all">
-<link rel="stylesheet" data-app-style="css/home.css?v=side-clean-1" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=telegram-finish-1"}}</script>
-<script type="module" src="js/public-entry.js?v=telegram-finish-1"></script>
+<link rel="stylesheet" data-app-style="css/home.css?v=clean-header-1" media="not all">
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=clean-header-1","./js/content.js":"./js/content.js?v=clean-header-1"}}</script>
+<script type="module" src="js/public-entry.js?v=clean-header-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
 <link rel="stylesheet" href="css/server-version.css?v=1">
-<link rel="stylesheet" href="css/compact.css?v=side-clean-1">
+<link rel="stylesheet" href="css/compact.css?v=clean-header-1">
 <script type="module" src="js/server-version.js?v=1"></script>
 </head>
 <body>
@@ -81,7 +81,6 @@
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="calendar-tab"><i>▦</i>Календарь</button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="source-tab"><i>⟲</i>Источники</button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="tree-tab"><i>❖</i>Запросы</button>
-      <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="test-tab"><i>◎</i>Тест ИИ</button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="account-tab"><i>⚙</i>Личный кабинет</button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="admin-tab" hidden><i>★</i>Админка</button>
     </nav>
@@ -93,7 +92,6 @@
 
   <main class="main app-main">
     <header class="top app-top">
-      <div id="topic-tabs" class="topic-switch"></div>
       <button id="future-draft-open" class="console-mini" type="button" title="Открыть собранный пост">+🚀 Будущий пост</button>
       <button id="console-mini" class="console-mini model-pill owner-only" type="button" aria-label="Журнал" title="Журнал"><span class="console-indicator" aria-hidden="true"></span><span class="console-mini-title">Сводка</span><span id="console-mini-status" class="console-mini-status"></span><span class="console-mini-open" aria-hidden="true">⌄</span></button>
     </header>
@@ -441,33 +439,6 @@
   </div>
 </div>
 
-<!-- ТЕСТ ИИ -->
-<div id="test-tab" class="view-panel test-panel">
-  <form id="analyze-form" class="analyze-form">
-    <label class="field-label" for="image-url">Ссылка на изображение</label>
-    <div class="url-input-row">
-      <input id="image-url" name="image_url" type="url" placeholder="https://example.com/picture.jpg" autocomplete="url">
-      <button id="analyze-button" class="primary-button" type="submit">Оценить</button>
-    </div>
-    <div class="form-divider"><span>или выберите файл</span></div>
-    <label class="file-picker" for="image-file"><span>Выбрать изображение</span><input id="image-file" name="image_file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"></label>
-    <div class="field-hint">JPEG, PNG, GIF, WebP или BMP. Максимум 10 МБ. Проверки и настройки сборщика для текущей темы. Результат не добавляется в подборку.</div>
-  </form>
-  <div id="test-error" class="status-msg error-msg" role="alert" hidden></div>
-  <div id="test-loading" class="status-msg rainbow-text" role="status" hidden>ИИ анализирует изображение…</div>
-  <section id="test-result" class="test-result" aria-live="polite" hidden>
-    <figure class="test-image-figure"><figcaption>Оригинал</figcaption><div class="test-preview"><img id="test-image" alt="Исходное изображение"></div></figure>
-    <div class="test-info">
-      <div class="test-result-heading"><h2>Оценка</h2><span id="test-rating" class="badge">0%</span></div>
-      <div id="test-model" class="source-text"></div>
-      <span id="test-relevance" class="relevance-badge"></span>
-      <div id="test-tags" class="tag-row" aria-label="Метки ИИ: о чём запись" hidden></div>
-      <div id="test-description" class="desc-text"></div>
-      <div id="test-why" class="item-ai-note"></div>
-    </div>
-  </section>
-</div>
-
 <!-- КАЛЕНДАРЬ: график «каналы × время» -->
 <div id="calendar-tab" class="view-panel wide-panel calendar-panel">
   <div class="cal-bar">
@@ -520,6 +491,7 @@
     <button type="button" data-admin-nav="control" class="is-active">Управление</button>
     <button type="button" data-admin-nav="users">Пользователи</button>
     <button type="button" data-admin-nav="models">Модели</button>
+    <button type="button" data-admin-nav="ai-test">Тест ИИ</button>
     <button type="button" data-admin-nav="behavior">Поведение</button>
     <button type="button" data-admin-nav="prompts">Промпты</button>
     <button type="button" data-admin-nav="radar">Радар</button>
@@ -597,6 +569,35 @@
         <button id="admin-editorial-copy" class="secondary-button" type="button" disabled>Скопировать отчёт</button>
       </div>
       <p id="admin-editorial-state" class="account-muted" role="status"></p>
+    </div>
+  </section>
+
+  <section class="admin-section" data-admin-section="ai-test" hidden>
+    <div class="account-card test-panel">
+      <h3>Тест ИИ</h3>
+  <form id="analyze-form" class="analyze-form">
+    <label class="field-label" for="image-url">Ссылка на изображение</label>
+    <div class="url-input-row">
+      <input id="image-url" name="image_url" type="url" placeholder="https://example.com/picture.jpg" autocomplete="url">
+      <button id="analyze-button" class="primary-button" type="submit">Оценить</button>
+    </div>
+    <div class="form-divider"><span>или выберите файл</span></div>
+    <label class="file-picker" for="image-file"><span>Выбрать изображение</span><input id="image-file" name="image_file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp"></label>
+    <div class="field-hint">JPEG, PNG, GIF, WebP или BMP. Максимум 10 МБ. Проверки и настройки сборщика для текущей темы. Результат не добавляется в подборку.</div>
+  </form>
+  <div id="test-error" class="status-msg error-msg" role="alert" hidden></div>
+  <div id="test-loading" class="status-msg rainbow-text" role="status" hidden>ИИ анализирует изображение…</div>
+  <section id="test-result" class="test-result" aria-live="polite" hidden>
+    <figure class="test-image-figure"><figcaption>Оригинал</figcaption><div class="test-preview"><img id="test-image" alt="Исходное изображение"></div></figure>
+    <div class="test-info">
+      <div class="test-result-heading"><h2>Оценка</h2><span id="test-rating" class="badge">0%</span></div>
+      <div id="test-model" class="source-text"></div>
+      <span id="test-relevance" class="relevance-badge"></span>
+      <div id="test-tags" class="tag-row" aria-label="Метки ИИ: о чём запись" hidden></div>
+      <div id="test-description" class="desc-text"></div>
+      <div id="test-why" class="item-ai-note"></div>
+    </div>
+  </section>
     </div>
   </section>
 

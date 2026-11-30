@@ -473,6 +473,9 @@ func studioLive(c *Ctx) (any, error) {
 }
 
 func analyzeImage(c *Ctx) (any, error) {
+	if err := ownerOnly(c); err != nil {
+		return nil, err
+	}
 	data, err := readRequestImage(c)
 	if err != nil {
 		return nil, err

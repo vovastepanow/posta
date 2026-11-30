@@ -83,7 +83,7 @@ async function start() {
             app.hidden=false;
             gate.hidden=true;
             document.documentElement.classList.remove('auth-pending');
-            try { await import('./main.js?v=side-clean-1'); }
+            try { await import('./main.js?v=clean-header-1'); }
             catch (error) { app.hidden=true; gate.hidden=false; throw error; }
             if(new URLSearchParams(location.search).get('telegram')==='error') openAuth();
             return;

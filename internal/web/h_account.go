@@ -423,12 +423,16 @@ func logout(c *Ctx, all bool) (any, error) {
 
 func accountInfo(c *Ctx) (any, error) {
 	u := c.U
+	var accountNumber int64
+	if err := c.A.DB.Pool.QueryRow(c.R.Context(), `SELECT account_number FROM users WHERE id=$1`, u.ID).Scan(&accountNumber); err != nil {
+		return nil, err
+	}
 	if c.Q("summary") == "1" {
 		channels := []jx.M{}
 		if list := u.TelegramChannels(); len(list) > 0 {
 			channels = append(channels, jx.M{"title": list[0].ChatTitle})
 		}
-		return jx.M{"user_id": u.ID, "auth": c.A.AuthPublic(c.R.Context(), u.ID), "channels": channels}, nil
+		return jx.M{"user_id": u.ID, "account_number": strconv.FormatInt(accountNumber, 10), "auth": c.A.AuthPublic(c.R.Context(), u.ID), "channels": channels}, nil
 	}
 	counts, err := accountHistoryCounts(c)
 	if err != nil {
@@ -454,7 +458,7 @@ func accountInfo(c *Ctx) (any, error) {
 	}
 	var lastSeen int64
 	c.A.DB.Pool.QueryRow(c.R.Context(), `SELECT last_seen FROM users WHERE id = $1`, u.ID).Scan(&lastSeen)
-	return jx.M{"user_id": u.ID, "topic": u.CurrentTopic(), "last_seen": lastSeen, "pool": len(u.PoolTopicPositions(u.Pool())), "counts": counts, "files": files,
+	return jx.M{"user_id": u.ID, "account_number": strconv.FormatInt(accountNumber, 10), "topic": u.CurrentTopic(), "last_seen": lastSeen, "pool": len(u.PoolTopicPositions(u.Pool())), "counts": counts, "files": files,
 		"cookies": cookies, "session_keys": []string{}, "retention_days": 0, "exposed": []string{}, "fix_command": "", "telegram": telegram,
 		"channels": telegramChannelsPublic(c, resources.telegram), "telegram_user": u.TelegramUserPublic(), "auth": c.A.AuthPublic(c.R.Context(), u.ID), "owner": c.A.IsOwner(c.R.Context(), u.ID)}, nil
 }

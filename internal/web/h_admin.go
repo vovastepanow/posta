@@ -49,11 +49,11 @@ func init() {
 		if len(q) > 254 {
 			return nil, fail(400, "Слишком длинный запрос.")
 		}
-		rows, err := c.A.DB.Pool.Query(ctx, `SELECT u.id,coalesce(u.login,''),u.created_at,u.last_seen,
+		rows, err := c.A.DB.Pool.Query(ctx, `SELECT u.id,u.account_number,coalesce(u.login,''),u.created_at,u.last_seen,
 			u.telegram_id IS NOT NULL,u.vk_id IS NOT NULL,
 			(SELECT count(*) FROM sessions s WHERE s.user_id=u.id AND s.created_at>$2 AND s.last_seen>$3)
 			FROM users u WHERE (u.login IS NOT NULL OR u.telegram_id IS NOT NULL OR u.vk_id IS NOT NULL)
-			AND ($1='' OR strpos(lower(coalesce(u.login,'')),lower($1))>0 OR u.id=$1)
+			AND ($1='' OR strpos(lower(coalesce(u.login,'')),lower($1))>0 OR u.id=$1 OR u.account_number::text=$1)
 			ORDER BY u.created_at DESC,u.id LIMIT 100`, q, now()-30*86400, now()-14*86400)
 		if err != nil {
 			return nil, err
@@ -62,12 +62,12 @@ func init() {
 		users := []jx.M{}
 		for rows.Next() {
 			var id, login string
-			var created, seen, sessions int64
+			var created, seen, sessions, accountNumber int64
 			var telegram, vk bool
-			if err := rows.Scan(&id, &login, &created, &seen, &telegram, &vk, &sessions); err != nil {
+			if err := rows.Scan(&id, &accountNumber, &login, &created, &seen, &telegram, &vk, &sessions); err != nil {
 				return nil, err
 			}
-			users = append(users, jx.M{"id": id, "login": login, "created_at": created, "last_seen": seen, "sessions": sessions, "telegram": telegram, "vk": vk, "owner": c.A.IsOwner(ctx, id)})
+			users = append(users, jx.M{"id": id, "account_number": accountNumber, "login": login, "created_at": created, "last_seen": seen, "sessions": sessions, "telegram": telegram, "vk": vk, "owner": c.A.IsOwner(ctx, id)})
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err

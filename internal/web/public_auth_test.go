@@ -130,6 +130,13 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 		t.Fatalf("ordinary user can configure login bot: %d", w.Code)
 	}
 
+	if w := call("POST", "analyze_image", "{}", userSID); w.Code != 404 {
+		t.Fatalf("ordinary user can run admin image test: %d", w.Code)
+	}
+	if w := call("GET", "account_info&summary=1", "", userSID); w.Code != 200 || !strings.Contains(w.Body.String(), `"account_number":"`) {
+		t.Fatalf("short account number missing: %d %s", w.Code, w.Body.String())
+	}
+
 	for _, action := range []string{"parser_status", "studio_live"} {
 		w := call("GET", action, "", userSID)
 		if w.Code != 200 {
@@ -158,7 +165,7 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("GET", "account_info", "", guestSID); w.Code != 200 {
 		t.Fatalf("guest cannot view app: %d %s", w.Code, w.Body.String())
 	}
-	for _, action := range []string{"admin_tunables_save", "model_control", "telegram_publish", "credentials_save", "api_token_create"} {
+	for _, action := range []string{"admin_tunables_save", "model_control", "telegram_publish", "credentials_save", "api_token_create", "analyze_image"} {
 		if w := call("POST", action, "{}", guestSID); w.Code != 403 {
 			t.Fatalf("guest action %s: %d", action, w.Code)
 		}

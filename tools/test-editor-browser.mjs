@@ -230,7 +230,8 @@ try{
     });
     assert.equal(profileRequests.length,profileReadsBefore+1);
     assert.ok(profileRequests.every(value=>value==='1'));
-    assert.equal(await homePage.locator('#side-sources, #side-filters, .side-extra').count(),0);
+    assert.equal(await homePage.locator('#side-sources, #side-filters, .side-extra, #topic-tabs, .topic-switch, [data-tab="test-tab"]').count(),0);
+    assert.equal(await homePage.locator('[data-admin-section="ai-test"] #analyze-form').count(),1);
     assert.equal(sidebarSourceRequests.length,0);
     assert.equal(await homePage.locator('#grid .rejected-reason').count(),0);
     assert.equal(await homePage.getByRole('button',{name:'Убрать из отобранных',exact:true}).count(),3);

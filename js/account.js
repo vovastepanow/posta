@@ -4,7 +4,7 @@ import { $, ask, DEBUG_MODE, api, apiUrl, el, log, onTabOpen, switchTab } from '
 import { initializeDatabases, loadDatabaseOptions, openPoolRecordEditor } from './account-database.js';
 import { pickDateTime } from './date-picker.js';
 import { createPoller } from './account-poll.js';
-import { formatDate, files, status, revealable, busy } from './account-ui.js';
+import { formatDate, files, status, busy } from './account-ui.js';
 import { renderPrivacy } from './account-privacy.js';
 import { loadBilling, initializeBilling } from './account-billing.js';
 import { loadApiToken, initializeApiToken } from './account-api.js';
@@ -144,7 +144,7 @@ async function loadAdminUsers() {
             };
             return el('div', { className: 'admin-action' }, el('div', {},
                 el('strong', { textContent: u.login || methods || 'Пользователь' }),
-                el('p', { className: 'account-muted', textContent: [u.owner ? 'Администратор' : 'Пользователь', methods, 'ID: ' + u.id].filter(Boolean).join(' · ') }),
+                el('p', { className: 'account-muted', textContent: [u.owner ? 'Администратор' : 'Пользователь', methods, 'ID: ' + (u.account_number ?? u.id)].filter(Boolean).join(' · ') }),
                 el('p', { className: 'account-muted', textContent: 'Создан: ' + formatDate(u.created_at) + ' · Последний вход: ' + formatDate(u.last_seen) + ' · Сессии: ' + u.sessions })), action);
         }));
         status('admin-users-note', data.users.length ? 'Показано: ' + data.users.length + ' (до 100). Для уточнения используйте поиск.' : 'Пользователи не найдены.');
@@ -161,9 +161,10 @@ function renderProfile(info) {
     const name = guest ? 'Гость' : auth.tg_name || auth.login || (auth.tg_username ? '@' + auth.tg_username : 'Пользователь');
     const methods = [auth.telegram && 'Telegram', auth.vk && 'VK ID', auth.has_password && 'Пароль'].filter(Boolean);
     const description = guest ? 'Войдите, чтобы публиковать в свои ресурсы.' : methods.length ? 'Вход: ' + methods.join(' · ') : 'Ваш аккаунт Posta';
+    const accountID = info.account_number == null ? '' : String(info.account_number);
     const copy = el('button', { type: 'button', className: 'account-secondary', textContent: 'Скопировать ID' });
     copy.onclick = async () => {
-        copy.textContent = await navigator.clipboard.writeText(info.user_id).then(() => 'Скопировано', () => 'Не удалось скопировать');
+        copy.textContent = await navigator.clipboard.writeText(accountID).then(() => 'Скопировано', () => 'Не удалось скопировать');
         setTimeout(() => { copy.textContent = 'Скопировать ID'; }, 1500);
     };
     const body = $('account-profile-body');
@@ -171,8 +172,7 @@ function renderProfile(info) {
     body.replaceChildren(el('div', { className: 'account-profile-head' },
         el('div', { className: 'account-avatar', textContent: name[0].toUpperCase(), ariaHidden: 'true' }),
         el('div', {}, el('h3', { textContent: name }), el('p', { className: 'account-muted', textContent: description }),
-            ...(info.user_id ? [el('details', { className: 'account-id' }, el('summary', { textContent: 'ID аккаунта' }),
-                el('div', { className: 'account-id-actions' }, revealable(info.user_id), copy))] : []))));
+            ...(accountID ? [el('div', { className: 'account-id-actions' }, el('span', { className: 'account-muted', textContent: 'ID: ' + accountID }), copy)] : []))));
     const button = document.querySelector('[data-profile-auth]');
     if (button) button.textContent = guest ? 'Войти или зарегистрироваться' : 'Управление входом';
 }

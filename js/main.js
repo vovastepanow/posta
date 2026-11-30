@@ -8,7 +8,7 @@ const { initializeContentTab, loadCurrentItem } = content;
 const openGuestEditor = content.openGuestEditor || (() => openPostEditor({ key:'guest-new', targets:[{value:'tg:preview',label:'Telegram · предпросмотр',hashtags:'off'}],picked:['tg:preview'],media:[],original:'',previewOnly:true,onSubmit:async()=>{throw new Error('Для публикации войдите и подключите свой ресурс.');} }));
 import { initializeSourceTab } from './sources.js?v=source-tools-13';
 import { consumeReferralLink, consumeVkRedirectResult, initializeAccountTab, openAccountSection, openNewItemEditor } from './account.js';
-import { initializeTabs } from './tabs.js';
+import { initializeTabs, initializeAdminImageTest } from './tabs.js?v=clean-header-1';
 import { loadProfileSummary, showPlan, showProfile } from './profile.js';
 import { initializeRadarTab } from './radar.js';
 import { initializeCalendarTab } from './calendar.js';
@@ -85,6 +85,7 @@ initializeContentTab({ onAddItem: document.body.classList.contains("is-owner") ?
 initializeSourceTab();
 initializeAccountTab({ onDatabasesReset: loadCurrentItem });
 initializeTabs();
+if (document.body.classList.contains('is-owner')) initializeAdminImageTest();
 // Only construct links from known public identifiers; private resources may have none.
 function resourceUrl(platform, ref, username = '') {
     const id = String(ref || '');

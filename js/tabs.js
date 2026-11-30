@@ -119,6 +119,9 @@ export function initializeTabs() {
     onTopicChange(() => { if (isTabActive('tree-tab')) loadProfiles(); });
     if (DEBUG_MODE) { hide('tree-form'); hide('tree-refresh'); }
 
+}
+
+export function initializeAdminImageTest() {
     $('image-file').addEventListener('change', e => { if (e.target.files[0]) $('image-url').value = ''; setPreview(e.target.files[0] || null); hide('test-result'); });
     $('image-url').addEventListener('input', () => { if ($('image-url').value) { $('image-file').value = ''; setPreview(null); } });
     $('analyze-form').addEventListener('submit', analyze);

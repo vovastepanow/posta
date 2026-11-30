@@ -432,38 +432,13 @@ export async function refreshTopicLabel() {
         $('filter-adult').checked = Boolean(data.adult_allowed);
         $('filter-personal-blogs').checked = data.personal_blog_mode !== 'exclude';
 
-        // Тема в заголовке: одна кнопка в стиле вкладки и выпадающий список всех тем
+        // Подсказки для поля поискового запроса.
         try {
             const topics = (await api('topics')).topics || [];
             if (request !== topicLabelRequest) return;
-            renderTopicSwitch(topics, topic);
             $('topic-options').replaceChildren(...topics.map(t => el('option', { value: t.title, label: t.path })));
         } catch { /* подсказок не будет */ }
     } catch (error) { log(`Не удалось загрузить тему поиска: ${error.message}`); }
-}
-
-let topicSwitch = null;
-
-/** Меню создаётся один раз, при каждом обновлении меняются подпись кнопки и список. */
-function renderTopicSwitch(topics, currentTopic) {
-    if (!topicSwitch) {
-        const label = el('span', { className: 'topic-switch-label' });
-        const caret = el('span', { className: 'topic-switch-caret', textContent: '▾' });
-        caret.setAttribute('aria-hidden', 'true');
-        const button = el('button', { className: 'tab-btn topic-switch-button', type: 'button', title: 'Выбрать тему поиска' }, label, caret);
-        button.setAttribute('aria-haspopup', 'menu');
-        button.setAttribute('aria-expanded', 'false');
-        const menu = el('div', { className: 'topic-switch-menu', role: 'menu', hidden: true });
-        $('topic-tabs').replaceChildren(el('div', { className: 'topic-switch' }, button, menu));
-        bindMenu(button, menu, item => submitTopic(item.dataset.topic));
-        topicSwitch = { label, menu };
-    }
-    topicSwitch.label.textContent = currentTopic || 'Тема';
-    topicSwitch.menu.replaceChildren(...topics.map(t => {
-        const item = el('button', { type: 'button', role: 'menuitem', textContent: t.title, title: t.path || '', className: t.title === currentTopic ? 'is-current' : '' });
-        item.dataset.topic = t.title;
-        return item;
-    }));
 }
 
 /** Сохраняет буквальный поисковый запрос, без выбора категории или синонима. */

@@ -90,7 +90,7 @@ html, body { background:var(--bg); color:var(--text); }
 .section-head h2 { font-size:30px; letter-spacing:-.03em; }
 .section-head small { display:block; margin-top:4px; }
 .home-tab .toolbar { order:2; margin:0 0 18px; }
-.search,.topic-switch-button,.topic-switch-menu,.activity-console,.account-card,.proposal-card,.cal-card { background:var(--panel); color:var(--text); }
+.search,.activity-console,.account-card,.proposal-card,.cal-card { background:var(--panel); color:var(--text); }
 .search input { color:var(--text); }
 .cta,.primary-button,.topic-row button { background:#ffda1a; color:#171717; box-shadow:none; }
 .cta:hover { background:#ffe55c; }
@@ -154,8 +154,8 @@ html { scrollbar-gutter: stable; }
   .app-top { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
   .app-top #console-mini { width: auto; }
   .app-top #console-mini-status { display: none; }
-  .app-top .topic-switch-button { max-width: 100%; }
-  .app-top .topic-switch-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+
 }
 
 .rejected-tab .grid { margin-top: 20px; grid-template-columns: repeat(4, minmax(0, 1fr)); }

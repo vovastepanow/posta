@@ -7,7 +7,7 @@
     .studio.is-app .brand-logo { font-size: 25px; }
     .studio.is-app .app-main { padding: 15px 18px 34px; }
     .studio.is-app .app-top { gap: 12px; margin-bottom: 12px; }
-    .studio.is-app .topic-switch-button, .studio.is-app .console-mini { min-height: 34px; height: 34px; padding: 6px 10px; font-size: 12px; border-radius: 12px; }
+ .studio.is-app .console-mini { min-height: 34px; height: 34px; padding: 6px 10px; font-size: 12px; border-radius: 12px; }
     .studio.is-app .section-head { margin: 18px 0 9px; gap: 9px; }
     .studio.is-app .section-head h2 { font-size: 24px; }
     .studio.is-app .toolbar { gap: 9px; margin: 14px 0 10px; }
