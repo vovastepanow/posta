@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"compress/gzip"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -14,9 +15,36 @@ import (
 // Bounds apply only to the scraping pool, not to media downloads or posting.
 // The encoded limit counts HTTP body bytes; tunnel accounting is separate.
 const (
-	ScraperEncodedLimit = 4 << 20
-	ScraperDecodedLimit = 16 << 20
+	ScraperDecodedLimit = 64 << 20
+	ScraperEncodedLimit = ScraperDecodedLimit + (1 << 20)
 )
+
+// ResponseLimits preserves the caller's existing decoded limit, allowing one
+// extra byte to detect truncation, plus room for encoding and tunnel overhead.
+type ResponseLimits struct {
+	Encoded, Decoded, Tunnel int64
+}
+
+type responseLimitKey struct{}
+
+func WithScraperResponseLimit(ctx context.Context, maxBytes int64) context.Context {
+	if maxBytes <= 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, responseLimitKey{}, maxBytes)
+}
+
+func ScraperResponseLimits(ctx context.Context) ResponseLimits {
+	decoded := int64(ScraperDecodedLimit)
+	if n, ok := ctx.Value(responseLimitKey{}).(int64); ok && n > 0 && n < decoded {
+		decoded = n + 1
+	}
+	return ResponseLimits{
+		Decoded: decoded,
+		Encoded: decoded + (1 << 20),
+		Tunnel: decoded + (8 << 20),
+	}
+}
 
 var ErrResponseTooLarge = errors.New("scraper response exceeds size limit")
 var ErrUnsupportedEncoding = errors.New("unsupported scraper content encoding")
@@ -69,7 +97,7 @@ func (b *boundedBody) Close() error { return b.close() }
 // BoundScraperResponse takes ownership of the body, even on failure. Decode
 // in a stream; never allocate a buffer sized from the remote Content-Length.
 // Zstd's window/memory and concurrency are separately capped.
-func BoundScraperResponse(resp *http.Response) error {
+func BoundScraperResponse(resp *http.Response, profile ...ResponseLimits) error {
 	if resp.Body == nil || resp.Body == http.NoBody {
 		return nil
 	}
@@ -77,8 +105,11 @@ func BoundScraperResponse(resp *http.Response) error {
 		return nil
 	}
 	original := resp.Body
-	encodedLimit := int64(ScraperEncodedLimit)
-	decodedLimit := int64(ScraperDecodedLimit)
+	limits := ScraperResponseLimits(context.Background())
+	if len(profile) > 0 {
+		limits = profile[0]
+	}
+	encodedLimit, decodedLimit := limits.Encoded, limits.Decoded
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		encodedLimit = 64 << 10
 		decodedLimit = 64 << 10

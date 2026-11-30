@@ -47,10 +47,12 @@ share the same owner check and X-Posta mutation header.
 
 ## Traffic limits
 
-The metered scraper transport negotiates gzip, Brotli and Zstandard. It caps
-encoded bodies at 4 MiB and decoded bodies at 16 MiB, and limits tunnel
-traffic across retries to 5 MiB. A single external metadata downloader
-invocation shares a 12 MiB tunnel budget across its connections.
+The metered scraper transport negotiates gzip, Brotli and Zstandard. It
+preserves the caller's decoded response size limit (up to 64 MiB), with
+1 MiB of encoded-body headroom and 8 MiB of tunnel headroom across retries.
+RSS and individual API callers retain their smaller existing limits.
+An external metadata downloader invocation shares a 64 MiB tunnel budget.
+These are upper bounds, not preallocated response buffers or target sizes.
 
 An owner can associate proxies with a shared cumulative prepaid traffic
 quota in Administration → Proxies → Traffic limit. The group is persisted in

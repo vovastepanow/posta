@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"posta/internal/jx"
+	proxycore "posta/internal/proxy"
 )
 
 // ---- Общий HTTP: только https и публичные адреса; секреты не попадают в ошибки ----
@@ -72,7 +73,7 @@ func networkHTTP(ctx context.Context, method, rawURL string, headers map[string]
 	defer transport.CloseIdleConnections()
 	manager,_:=ctx.Value(proxyNetworkContextKey{}).(*ProxyManager)
 	client := &http.Client{Transport: manager.Wrap(transport,addresses), CheckRedirect: func(*http.Request, []*http.Request) error {return http.ErrUseLastResponse}}
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
+	req, err := http.NewRequestWithContext(proxycore.WithScraperResponseLimit(ctx, 8<<20), method, u.String(), body)
 	if err != nil {
 		return nil, Bad("Неверный адрес запроса.")
 	}

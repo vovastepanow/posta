@@ -382,10 +382,11 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 	if req.Body!=nil && req.Body!=http.NoBody{retry=false}
 	limit:=1;if retry{limit=3}
 	var budget *proxycore.ByteBudget
+	limits := proxycore.ScraperResponseLimits(req.Context())
 	if t.role == proxycore.Scraper {
 		budget, _ = req.Context().Value(scraperTrafficBudgetKey{}).(*proxycore.ByteBudget)
 		if budget == nil {
-			budget = proxycore.NewByteBudget(proxycore.ScraperTunnelLimit)
+			budget = proxycore.NewByteBudget(limits.Tunnel)
 		}
 	}
 	var quotaErr error
@@ -408,7 +409,11 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		if err:=req.Context().Err();err!=nil{return nil,err}
 		m.metric(p,proxycore.Delta{Requests:1})
 		if p.address==nil{m.failure(req.Context(),p,scope,"не удалось расшифровать адрес",t.role);continue}
-		transport:=m.proxyTrafficTransport(p,addresses,t.role,budget,proxyQuotaMax(t.role))
+		quotaMax := proxyQuotaMax(t.role)
+		if budget != nil {
+			quotaMax = min(quotaMax, budget.Remaining())
+		}
+		transport:=m.proxyTrafficTransport(p,addresses,t.role,budget,quotaMax)
 		if !retry{transport.ResponseHeaderTimeout=0}
 		delegated=true
 		outgoing := req
@@ -438,7 +443,7 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		if t.role==proxycore.Scraper && proxyMediaResponse(resp){resp.Body.Close();return nil,errors.New("медиа отклонено в контуре парсинга")}
 		if t.strict&&(resp.StatusCode==403||resp.StatusCode==429||resp.StatusCode==407){resp.Body.Close();return nil,proxycore.ErrUnavailable}
 		if t.role == proxycore.Scraper {
-			if err := proxycore.BoundScraperResponse(resp); err != nil {
+			if err := proxycore.BoundScraperResponse(resp, limits); err != nil {
 				return nil, err
 			}
 		}

@@ -8,8 +8,8 @@ import (
 )
 
 const (
-	ScraperTunnelLimit = 5 << 20
-	ScraperExternalLimit = 12 << 20
+	ScraperTunnelLimit = ScraperDecodedLimit + (8 << 20)
+	ScraperExternalLimit = 64 << 20
 )
 
 var ErrTrafficLimit = errors.New("scraper tunnel traffic limit reached")

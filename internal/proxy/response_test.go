@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -73,13 +74,14 @@ func TestScraperCompression(t *testing.T) {
 }
 
 func TestScraperCompressionLimits(t *testing.T) {
-	resp := responseFor("identity", bytes.Repeat([]byte("x"), ScraperEncodedLimit+1))
-	if !errors.Is(BoundScraperResponse(resp), ErrResponseTooLarge) {
+	profile := ResponseLimits{Encoded: 4 << 20, Decoded: 16 << 20, Tunnel: 24 << 20}
+	resp := responseFor("identity", bytes.Repeat([]byte("x"), int(profile.Encoded)+1))
+	if !errors.Is(BoundScraperResponse(resp, profile), ErrResponseTooLarge) {
 		t.Fatal("oversized Content-Length not rejected")
 	}
-	resp = responseFor("identity", bytes.Repeat([]byte("x"), ScraperEncodedLimit+1))
+	resp = responseFor("identity", bytes.Repeat([]byte("x"), int(profile.Encoded)+1))
 	resp.ContentLength = -1
-	if err := BoundScraperResponse(resp); err != nil {
+	if err := BoundScraperResponse(resp, profile); err != nil {
 		t.Fatal(err)
 	}
 	_, err := io.Copy(io.Discard, resp.Body)
@@ -87,8 +89,8 @@ func TestScraperCompressionLimits(t *testing.T) {
 	if !errors.Is(err, ErrResponseTooLarge) {
 		t.Fatalf("oversized chunked response: %v", err)
 	}
-	resp = responseFor("gzip", encodeResponse(t, "gzip", bytes.Repeat([]byte("x"), ScraperDecodedLimit+1)))
-	if err := BoundScraperResponse(resp); err != nil {
+	resp = responseFor("gzip", encodeResponse(t, "gzip", bytes.Repeat([]byte("x"), int(profile.Decoded)+1)))
+	if err := BoundScraperResponse(resp, profile); err != nil {
 		t.Fatal(err)
 	}
 	_, err = io.Copy(io.Discard, resp.Body)
@@ -96,8 +98,8 @@ func TestScraperCompressionLimits(t *testing.T) {
 	if !errors.Is(err, ErrResponseTooLarge) {
 		t.Fatalf("decompression overflow: %v", err)
 	}
-	resp = responseFor("identity", bytes.Repeat([]byte("x"), ScraperEncodedLimit))
-	if err := BoundScraperResponse(resp); err != nil {
+	resp = responseFor("identity", bytes.Repeat([]byte("x"), int(profile.Encoded)))
+	if err := BoundScraperResponse(resp, profile); err != nil {
 		t.Fatal(err)
 	}
 	_, err = io.Copy(io.Discard, resp.Body)
@@ -126,5 +128,29 @@ func TestScraperRequestAndErrorBody(t *testing.T) {
 	resp = responseFor("unknown", []byte("bad"))
 	if !errors.Is(BoundScraperResponse(resp), ErrUnsupportedEncoding) {
 		t.Fatal("unknown encoding accepted")
+	}
+}
+
+func TestScraperResponseLimitsPreserveCallerBudget(t *testing.T) {
+	for _, size := range []int64{2 << 20, 4 << 20, 8 << 20, 32 << 20} {
+		ctx := WithScraperResponseLimit(context.Background(), size)
+		p := ScraperResponseLimits(ctx)
+		if p.Decoded != size+1 || p.Encoded < p.Decoded || p.Tunnel <= p.Encoded {
+			t.Fatalf("caller limit %d not preserved: %+v", size, p)
+		}
+	}
+	p := ScraperResponseLimits(context.Background())
+	if p.Decoded != 64<<20 {
+		t.Fatal("legacy generic GET limit reduced")
+	}
+	data := bytes.Repeat([]byte("x"), (4<<20)+1)
+	resp := responseFor("identity", data)
+	if err := BoundScraperResponse(resp, ScraperResponseLimits(WithScraperResponseLimit(context.Background(), 8<<20))); err != nil {
+		t.Fatal("legitimate large response rejected:", err)
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(resp.Body)
+	if err != nil || !bytes.Equal(got, data) {
+		t.Fatal("legitimate large response truncated:", err)
 	}
 }
