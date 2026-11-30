@@ -277,3 +277,85 @@ func TestUncachedTextAnalysisRetriesUngroundedQuotationPostgres(t *testing.T) {
 		t.Fatalf("ungrounded verdict not isolated: calls=%d result=%v err=%v",calls.Load(),out,err)
 	}
 }
+
+func TestQueryPlanProviderRetryPostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_TEST_PG")
+	if dsn == "" {
+		t.Skip("POSTA_TEST_PG not set")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	var ready atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chat/completions" {
+			json.NewEncoder(w).Encode(jx.M{"data": []any{}})
+			return
+		}
+		calls.Add(1)
+		answer := "invalid JSON"
+		if ready.Load() {
+			answer = string(jx.Marshal(jx.M{"ru": []string{"шаблоны C++"}, "en": []string{"C++ templates"}, "hashtags": []string{}, "must": []string{}}))
+		}
+		json.NewEncoder(w).Encode(jx.M{"choices": []jx.M{{"message": jx.M{"content": answer}}}})
+	}))
+	defer srv.Close()
+	u := taxonomyTestUser()
+	u.Ctx, u.DB, u.Mem = ctx, d, NewMemCache(100)
+	u.ID = randHex(16)
+	u.LLM = llm.NewRouter(llm.NewOllama("http://127.0.0.1:1"), llm.NewOpenRouter(srv.URL, "test", "", ""))
+	u.LLM.LoadSettings = func() llm.Settings { return llm.Preset("free") }
+	query := "C++ ? без рекламы"
+	keyFor := func(q string) string {
+		settings := u.LLM.Settings()
+		private := u.TopicIsRestricted(q)
+		return queryScoreCacheKey("plan", u.ID, u.queryPlanPrompt(q, q), string(jx.Marshal([]any{settings.Roles[llm.RoleSmart], settings.FastOnly, private})), "", "")
+	}
+	key := keyFor(query)
+	defer d.Pool.Exec(ctx, "DELETE FROM cache WHERE key=$1 OR key=$2", key, key+":retry")
+	got := u.QuerySearchPlan(query, query)
+	if len(got.RU) == 0 || got.RU[0] != query || len(got.Must) != 0 {
+		t.Fatalf("provider failure lost literal fallback: %+v", got)
+	}
+	before := calls.Load()
+	if before == 0 {
+		t.Fatal("provider was not called")
+	}
+	var success QueryPlan
+	if u.CacheGet(ctx, key, &success) {
+		t.Fatal("failed plan cached as success")
+	}
+	ready.Store(true)
+	got = u.QuerySearchPlan(query, query)
+	if calls.Load() != before || got.RU[0] != query {
+		t.Fatal("retry marker did not suppress a repeated request")
+	}
+	// A different literal request has an independent retry key.
+	other := "C# ? без рекламы"
+	otherKey := keyFor(other)
+	defer d.Pool.Exec(ctx, "DELETE FROM cache WHERE key=$1 OR key=$2", otherKey, otherKey+":retry")
+	u.QuerySearchPlan(other, other)
+	if calls.Load() <= before {
+		t.Fatal("temporary failure blocked an independent intent")
+	}
+	before = calls.Load()
+	if _, err := d.Pool.Exec(ctx, "UPDATE cache SET expires_at=0 WHERE key=$1", key+":retry"); err != nil {
+		t.Fatal(err)
+	}
+	got = u.QuerySearchPlan(query, query)
+	if calls.Load() <= before || len(got.EN) != 1 || got.EN[0] != "C++ templates" || got.RU[0] != query {
+		t.Fatalf("expired retry marker prevented recovery: %+v", got)
+	}
+	before = calls.Load()
+	u.QuerySearchPlan(query, query)
+	if calls.Load() != before {
+		t.Fatal("successful plan was not reused")
+	}
+}

@@ -19,6 +19,7 @@ import (
 
 const (
 	querySearchPlanTTL     = 7 * 24 * time.Hour
+	querySearchPlanRetryTTL = 2 * time.Minute
 	querySearchOffsetTTL   = 30 * 24 * time.Hour
 	querySearchQueueMax    = 200
 	querySearchPlatformCap = 0.25 // не больше этой доли очереди с одной площадки
@@ -44,15 +45,31 @@ func (u *U) QuerySearchPlan(query, topic string) QueryPlan {
 	private := u.TopicIsRestricted(topic) || u.TopicIsRestricted(query)
 	key := queryScoreCacheKey("plan", u.ID, prompt, string(jx.Marshal([]any{settings.Roles[llm.RoleSmart], settings.FastOnly, private})), "", "")
 	var cached QueryPlan
-	if u.CacheGet(u.Ctx, key, &cached) && len(cached.RU) > 0 {
+	if u.DB != nil && u.CacheGet(u.Ctx, key, &cached) && len(cached.RU) > 0 {
 		return queryPlanIncludeOriginal(query, cached)
+	}
+	// A temporary provider failure must not trigger more identical planning
+	// calls during the same collection pass. Keep the retry marker separate
+	// from successful plans, which can be written by another worker.
+	retryKey := key + ":retry"
+	var retry bool
+	if u.DB != nil && u.CacheGet(u.Ctx, retryKey, &retry) && retry {
+		return queryPlanFallbackForMode(query, u.openProfilesEnabled())
+	}
+	if u.Ctx.Err() != nil {
+		return queryPlanFallbackForMode(query, u.openProfilesEnabled())
 	}
 	plan, ok := u.querySearchPlanModel(query, topic)
 	if !ok {
+		if u.DB != nil && u.Ctx.Err() == nil {
+			u.CacheSet(u.Ctx, retryKey, true, querySearchPlanRetryTTL)
+		}
 		return queryPlanFallbackForMode(query, u.openProfilesEnabled())
 	}
 	plan = queryPlanIncludeOriginal(query, plan)
-	u.CacheSet(u.Ctx, key, plan, querySearchPlanTTL)
+	if u.DB != nil {
+		u.CacheSet(u.Ctx, key, plan, querySearchPlanTTL)
+	}
 	return plan
 }
 
@@ -73,7 +90,7 @@ func (u *U) querySearchPlanModel(query, topic string) (QueryPlan, bool) {
 		"required": []string{"ru", "en", "hashtags", "must"}}
 	prompt := u.queryPlanPrompt(query, topic)
 	resp, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleSmart, Prompt: prompt, Schema: schema, MaxTokens: 300, Temperature: 0, UserID: u.ID, Quiet: true, Private: u.TopicIsRestricted(topic) || u.TopicIsRestricted(query)})
-	if err != nil {
+	if err != nil || resp == nil {
 		return QueryPlan{}, false
 	}
 	a := llm.DecodeJSON(resp.Text)
