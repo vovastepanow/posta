@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/seo-live.yml'
+      - 'tools/seo-live-check.sh'
 permissions:
   contents: read
 jobs:

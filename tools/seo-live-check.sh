@@ -15,6 +15,21 @@ check() {
   if grep -Ei '^X-Robots-Tag:.*(noindex|none)' "$tmp/headers"; then fail=1; return 1; fi
   if grep -qi '^Set-Cookie:' "$tmp/headers"; then echo 'Unexpected session cookie on public page'; fail=1; return 1; fi
 }
+# Diagnose the served frontend independently of the current checkout.
+# Only public revision and boolean markers are printed; no HTML or cookies.
+echo 'Running server revision:'
+curl -sS --connect-timeout 8 --max-time 20 -H 'Cache-Control: no-cache' "$base/server-version" | head -c 200 || true
+echo
+for asset in / /js/account.js /js/public-entry.js /css/app.css; do
+  if curl -fsS --connect-timeout 8 --max-time 20 -H 'Cache-Control: no-cache' "$base$asset" -o "$tmp/asset"; then
+    echo "$asset: bytes=$(wc -c < "$tmp/asset")"
+    for marker in 'Новый вход для этого профиля' 'data-profile-auth' 'profile-modal-2' 'dark-boot-1' 'posta-spin' 'auth-dialog-5'; do
+      if grep -Fq "$marker" "$tmp/asset"; then echo "  marker present: $marker"; fi
+    done
+  else
+    echo "$asset: unavailable"
+  fi
+done
 if check "$base/" 'Posta SEO diagnostics'; then
   grep -Fq 'rel="canonical" href="https://posta.rocks/"' "$tmp/body" || { echo 'Missing homepage canonical (possibly old deployment)'; fail=1; }
   grep -qi '<h1>' "$tmp/body" || { echo 'Missing homepage H1'; fail=1; }
