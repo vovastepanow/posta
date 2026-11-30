@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -185,6 +186,20 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	for _,action:=range []string{"telegram_publish","calendar_fill_apply","mirror_save","network_connect","api_token_create"}{
 		if w:=call("POST",action,"{}",guestSID);w.Code!=403{t.Fatalf("guest publishing %s: %d",action,w.Code)}
 	}
+	// Widget nonces are one-time and bound to the exact browser session.
+	t.Setenv("POSTA_TELEGRAM_LOGIN_CLIENT_ID","123456789")
+	prepared:=call("POST","telegram_widget_prepare","",guestSID)
+	if prepared.Code!=200 {t.Fatalf("prepare Telegram widget: %d %s",prepared.Code,prepared.Body.String())}
+	var widget struct{ClientID string `json:"client_id"`;Nonce string `json:"nonce"`}
+	if err:=json.Unmarshal(prepared.Body.Bytes(),&widget);err!=nil||widget.ClientID!="123456789"||len(widget.Nonce)!=64{t.Fatalf("widget config: %v %s",err,prepared.Body.String())}
+	badBody:=fmt.Sprintf(`{"nonce":%q,"id_token":"invalid"}`,widget.Nonce)
+	if w:=call("POST","telegram_widget_finish",badBody,userSID);w.Code!=401{t.Fatalf("other session accepted widget: %d",w.Code)}
+	var count int
+	if err:=a.DB.Pool.QueryRow(ctx,"SELECT COUNT(*) FROM kv WHERE key=$1","tg_widget:"+widget.Nonce).Scan(&count);err!=nil||count!=1{t.Fatalf("other session consumed nonce: %v %d",err,count)}
+	// A malformed token is rejected before any external key request.
+	if w:=call("POST","telegram_widget_finish",badBody,guestSID);w.Code!=400{t.Fatalf("malformed Telegram token: %d",w.Code)}
+	if w:=call("POST","telegram_widget_finish",badBody,guestSID);w.Code!=401{t.Fatalf("replayed Telegram nonce: %d",w.Code)}
+	defer a.DB.Pool.Exec(ctx,"DELETE FROM kv WHERE key=$1","tg_widget:"+widget.Nonce)
 	guestLogin := login + "-g"
 	guestBody := `{"login":"` + guestLogin + `","password":"guest-test-long-password"}`
 	upgrade := call("POST", "password_register", guestBody, guestSID)

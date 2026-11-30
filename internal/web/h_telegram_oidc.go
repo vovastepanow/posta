@@ -45,6 +45,7 @@ func telegramWidgetFinish(c *Ctx)(any,error){
  var raw []byte
  err:=c.A.DB.Pool.QueryRow(ctx,`DELETE FROM kv WHERE key=$1 AND expires_at>$2 AND value->>'uid'=$3 AND value->>'session'=$4 AND value->>'client_id'=$5 RETURNING value`,"tg_widget:"+nonce,now(),c.U.ID,b64url(hash[:]),id).Scan(&raw)
  if err!=nil{return nil,fail(401,"Сессия входа истекла. Откройте окно заново.")}
+ if strings.Count(token,".")!=2{return nil,fail(400,"Некорректный токен Telegram.")}
  claims,err:=verifyTelegramID(ctx,token,id)
  if err!=nil||claims.Nonce!=nonce{return nil,fail(401,"Telegram не подтвердил вход.")}
  sid,err:=c.A.CompleteSocialLogin(ctx,c.U.ID,c.SID,"telegram",strconv.FormatInt(claims.ID,10),claims.Name,claims.Username)

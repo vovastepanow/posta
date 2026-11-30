@@ -98,7 +98,7 @@ function loadSDK(url,read){
 }
 const currentWidget=(host,generation)=>host.isConnected&&generation===widgetGeneration;
 function widgetFailure(host,name,error){
-    if(host.isConnected)host.replaceChildren(el('p',{className:'auth-tg-caption',textContent:name+': '+error.message}));
+    if(host.isConnected)host.replaceChildren(el('p',{className:'auth-tg-caption',textContent:name+': '+error.message}),el('button',{type:'button',className:'account-secondary',textContent:'Повторить',onclick:()=>{const mount=name==='Telegram'?mountTelegram:mountVK;mount(host,widgetGeneration).catch(err=>widgetFailure(host,name,err));}}));
 }
 function providerHost(name,configured){
     const host=el('div',{className:'auth-provider-host','ariaLabel':name});

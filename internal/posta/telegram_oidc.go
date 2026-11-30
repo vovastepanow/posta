@@ -28,5 +28,8 @@ func (a *App) TelegramOIDCConfigured(ctx context.Context)bool{
 func (a *App) TelegramOIDCSave(ctx context.Context,id,secret string)error{
  id,secret=strings.TrimSpace(id),strings.TrimSpace(secret)
  if !regexp.MustCompile(`^[1-9][0-9]{0,15}$`).MatchString(id)||(secret!=""&&len(secret)<16)||len(secret)>512||strings.ContainsAny(secret,"\r\n"){return Bad("Укажите Client ID из BotFather → Login Widget.")}
- return a.KVSet(ctx,"telegram_oidc",jx.M{"client_id":id,"secret_enc":a.Box.Encrypt(secret,"telegram_oidc")},0)
+ existing:=KV(a,ctx,"telegram_oidc",jx.M(nil))
+ enc:=""
+ if secret!=""{enc=a.Box.Encrypt(secret,"telegram_oidc")}else if jx.Str(existing,"client_id")==id{enc=jx.Str(existing,"secret_enc")}
+ return a.KVSet(ctx,"telegram_oidc",jx.M{"client_id":id,"secret_enc":enc},0)
 }
