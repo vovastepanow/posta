@@ -12,6 +12,10 @@ on:
       - internal/posta/source_autopilot_queries.go
       - internal/posta/source_autopilot_shadow.go
       - internal/posta/source_autopilot_search.go
+      - internal/posta/search_engine.go
+      - internal/posta/search_backends.go
+      - internal/posta/search_diagnostics.go
+      - internal/posta/search_live_test.go
       - internal/posta/source_autopilot_assessment.go
       - internal/posta/source_autopilot_review.go
       - internal/posta/source_autopilot_feed_reader.go

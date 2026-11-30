@@ -424,24 +424,30 @@ func joyAgo(card string, at time.Time) int64 {
 // --- сеть: одна страница запроса ---
 
 func (u *U) searchGetJSON(raw string) ([]byte, error) {
-	if _, leased := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob); leased {
-		result, err := u.FetchPublic(raw, FetchOpts{MaxBytes: 3 << 20, Timeout: 12 * time.Second, UserAgent: HTTPUA, Headers: map[string]string{"Accept": "application/json"}})
-		if err != nil {
+	// All public searches must honor the worker's deadline. The old
+	// non-leased path used the application context and could keep running
+	// after the collector had already discarded its result.
+	maxBytes := int64(64 << 20)
+	if u.Ctx != nil {
+		if err := u.Ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !result.OK || result.Status != 200 {
-			return nil, fmt.Errorf("ответ %d", result.Status)
+		if _, leased := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob); leased {
+			result, err := u.FetchPublic(raw, FetchOpts{MaxBytes: 3 << 20, Timeout: 12 * time.Second, UserAgent: HTTPUA, Headers: map[string]string{"Accept": "application/json"}})
+			if err != nil {
+				return nil, err
+			}
+			if !result.OK || result.Status != 200 {
+				return nil, fmt.Errorf("ответ %d", result.Status)
+			}
+			return result.Bytes, nil
 		}
-		return result.Bytes, nil
 	}
-	body, status, err := u.App.HTTPGetStatus(raw, 12*time.Second, map[string]string{"Accept": "application/json"})
-	if err != nil {
-		return nil, err
+	result := rssGetRedirects(raw, FetchOpts{MaxBytes: maxBytes, Timeout: 12 * time.Second, UserAgent: HTTPUA, Headers: map[string]string{"Accept": "application/json"}}, u.FetchPublic)
+	if !result.OK || result.Status != 200 {
+		return nil, fmt.Errorf("поиск: %s", fetchFailure(result.FetchResult))
 	}
-	if status != 200 {
-		return nil, fmt.Errorf("ответ %d", status)
-	}
-	return body, nil
+	return result.Bytes, nil
 }
 
 // SearchRutube — поиск видео Rutube по запросу, страница page (с 1).
@@ -498,12 +504,9 @@ func (u *U) SearchJoyreactor(q string, page int) ([]jx.M, bool, error) {
 	if tag == "" {
 		return nil, false, nil
 	}
-	body, status, err := u.App.HTTPGetStatus("https://joyreactor.cc/tag/"+url.PathEscape(tag), 12*time.Second, nil)
-	if err != nil {
-		return nil, false, err
+	result := u.RSSGet("https://joyreactor.cc/tag/"+url.PathEscape(tag), 64<<20, 12*time.Second, HTTPUA)
+	if !result.OK || result.Status != 200 {
+		return nil, false, fmt.Errorf("поиск: %s", fetchFailure(result.FetchResult))
 	}
-	if status != 200 {
-		return nil, false, fmt.Errorf("ответ %d", status)
-	}
-	return JoyreactorParse(string(body), time.Now()), false, nil
+	return JoyreactorParse(string(result.Bytes), time.Now()), false, nil
 }

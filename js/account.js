@@ -1,3 +1,4 @@
+import { initializeDiagnostics, loadDiagnostics } from './admin-diagnostics.js';
 import { initializeAdminProxies, loadProxies } from './admin-proxies.js?v=3';
 // account.js — личный кабинет: профиль, соцсети (VK на весь сайт, бот и аккаунт Telegram), «Мои данные и куки», базы данных.
 import { initializeNetworks, loadNetworks } from './networks.js';
@@ -78,6 +79,8 @@ export function initializeAdminTab() {
     document.querySelectorAll('[data-admin-nav]').forEach(b => b.addEventListener('click', () => openAdminSection(b.dataset.adminNav)));
     adminSections.proxies = loadProxies;
     initializeAdminProxies();
+    adminSections.diagnostics = loadDiagnostics;
+    initializeDiagnostics();
     adminSections.users = () => Promise.all([loadAdminUsers(),loadLoginBot(),loadVKLogin()]);
     const vkForm=$('admin-vk-login-form');
     if(vkForm)vkForm.onsubmit=e=>{e.preventDefault();return busy(e.submitter,'admin-vk-login-note',async()=>renderVKLogin(await api('admin_vk_login_save',{body:{client_id:$('admin-vk-login-id').value.trim()}})));};

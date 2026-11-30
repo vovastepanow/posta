@@ -76,6 +76,11 @@ func searchBackends() []SearchBackend {
 		{"9GAG", Platform9GAG, "search_9gag", en(1), func(u *U, q string, page int) ([]jx.M, bool, error) { return u.SearchNineGAG(q, page) }, false},
 		{"Lemmy", PlatformLemmy, "search_lemmy", en(1), func(u *U, q string, page int) ([]jx.M, bool, error) { return u.SearchLemmy(q, page) }, false},
 		{"Mastodon", PlatformMastodon, "search_mastodon", tags(1), func(u *U, q string, page int) ([]jx.M, bool, error) { return u.SearchMastodon(q, page) }, false},
+		{"Bluesky", PlatformRSS, "search_bluesky", func(p QueryPlan) []string { return append(append([]string{}, p.RU...), p.EN...) },
+			func(u *U, q string, _ int) ([]jx.M, bool, error) {
+				posts, err := u.autopilotSearchBlueskyPosts(q)
+				return posts, false, err
+			}, false},
 		{"Joyreactor", PlatformJoyreactor, "search_joyreactor", ru(1), func(u *U, q string, page int) ([]jx.M, bool, error) { return u.SearchJoyreactor(q, page) }, false},
 	}
 }
@@ -142,7 +147,7 @@ func searchBackendResultStatus(name string, posts []jx.M, err error) string {
 		return "ok"
 	}
 	switch name {
-	case "vc/dtf", "Lemmy", "Mastodon":
+	case "vc/dtf", "Lemmy", "Mastodon", "Rutube":
 		return "empty"
 	default:
 		return "unknown"
@@ -333,7 +338,7 @@ func (u *U) SearchTest(query, topic string) string {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "план: ru %v, en %v, хэштеги %v, обязательные %v\n", plan.RU, plan.EN, plan.Hashtags, plan.Must)
-	for _, name := range []string{"Telegram", "Telegram каналы", "VK", "YouTube", "Новости", "vc/dtf", "TikTok", "Rutube", "9GAG", "Lemmy", "Mastodon", "Joyreactor"} {
+	for _, name := range []string{"Telegram", "Telegram каналы", "VK", "YouTube", "Новости", "vc/dtf", "TikTok", "Rutube", "9GAG", "Lemmy", "Mastodon", "Bluesky", "Joyreactor"} {
 		if n, ok := counts[name]; ok {
 			fmt.Fprintf(&b, "  %-16s %d\n", name, n)
 		}

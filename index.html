@@ -31,7 +31,7 @@
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-components.css?v=proxy-roles-1" media="not all">
 <link rel="stylesheet" data-app-style="css/home.css?v=clean-header-1" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=proxy-environment-1","./js/content.js":"./js/content.js?v=clean-header-1"}}</script>
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=diagnostics-1","./js/content.js":"./js/content.js?v=clean-header-1"}}</script>
 <script type="module" src="js/public-entry.js?v=clean-header-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
@@ -489,6 +489,7 @@
 <div id="admin-tab" class="view-panel account-panel">
   <nav class="account-nav" aria-label="Разделы админки">
     <button type="button" data-admin-nav="control" class="is-active">Управление</button>
+    <button type="button" data-admin-nav="diagnostics">Диагностика</button>
     <button type="button" data-admin-nav="users">Пользователи</button>
     <button type="button" data-admin-nav="models">Модели</button>
     <button type="button" data-admin-nav="proxies">Прокси</button>
@@ -524,6 +525,24 @@
       <h3>Заблокированные источники</h3>
       <div id="admin-ua-blocked" class="account-muted"></div>
       <p id="admin-ua-note" class="account-muted" role="status"></p>
+    </div>
+  </section>
+
+  <section class="admin-section" data-admin-section="diagnostics" hidden>
+    <div class="account-card">
+      <h3>Состояние Posta</h3>
+      <p class="account-muted" id="admin-diagnostics-summary" role="status">Не проверено.</p>
+      <div class="admin-action"><button type="button" id="admin-diagnostics-refresh" class="secondary-button">Обновить</button><button type="button" id="admin-diagnostics-copy" class="secondary-button" disabled>Скопировать отчёт</button></div>
+    </div>
+    <div class="account-card">
+      <h3>Проверка публичного поиска</h3>
+      <p class="account-muted">Реальные публичные источники, публикации и индекс. Без ИИ, записи в предложку или публикации. Только локальный режим; результаты — кандидаты, а не окончательные вердикты.</p>
+      <form id="admin-diagnostics-form" class="proxy-editor">
+        <label><span>Запрос</span><input id="admin-diagnostics-query" value="SMM и блогинг" maxlength="160" required></label>
+        <button type="submit" class="primary-button" disabled>Проверить поиск</button>
+      </form>
+      <p id="admin-diagnostics-note" role="status" class="account-muted"></p>
+      <textarea id="admin-diagnostics-report" rows="16" readonly spellcheck="false" aria-label="Отчёт диагностики"></textarea>
     </div>
   </section>
 

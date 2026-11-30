@@ -175,7 +175,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 			directAttempted = true
 			// Count configured direct adapters separately from directory routes.
 			// The same platform may participate in both independent paths.
-			for _, setting := range []string{"search_bluesky", "search_vc", "search_lemmy", "search_mastodon"} {
+			for _, setting := range []string{"search_bluesky", "search_vc", "search_lemmy", "search_mastodon", "search_rutube"} {
 				if a.TBool(setting) {
 					enabledBackends++
 				}
@@ -762,7 +762,7 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	plan := autopilotPublicPostQueryPlan(query, variants...)
 	// The public worker has no personal Telegram or VK login. Run the
 	// independent public adapters together, with one common deadline.
-	only := map[string]bool{"vc/dtf": true, "Lemmy": true, "Mastodon": true}
+	only := map[string]bool{"vc/dtf": true, "Lemmy": true, "Mastodon": true, "Rutube": true}
 	backends := u.selectedSearchBackends(only)
 	if a.TBool("search_bluesky") {
 		// Track actual visits per query; a global turn divisible by the
