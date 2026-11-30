@@ -351,3 +351,17 @@ func TestAutopilotIndexReusesExactProfileBeforePlanning(t *testing.T) {
 		t.Fatalf("cold inventory variants=%v want=%v", got, want)
 	}
 }
+
+func TestAutopilotPublicSearchUsesExistingEnglishWithoutChangingCurrentQuery(t *testing.T) {
+	query := "робототехника"
+	plan := autopilotPublicPostQueryPlan(query, "автономные машины", "robotics", "autonomous robots")
+	if !jx.Equal(plan.RU, []string{query}) || !jx.Equal(plan.EN, []string{"robotics"}) {
+		t.Fatalf("stored translation did not enable Lemmy: %+v", plan)
+	}
+	if got := autopilotPublicPostQueryPlan(query, "автономные машины"); len(got.EN) != 0 {
+		t.Fatalf("invented English search hint: %+v", got)
+	}
+	if got := autopilotPublicPostQueryPlan("C++", "robotics"); !jx.Equal(got.EN, []string{"C++"}) {
+		t.Fatalf("current English query replaced: %+v", got)
+	}
+}

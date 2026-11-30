@@ -165,13 +165,17 @@ func (u *U) searchEngineRun(plan QueryPlan, off int, budget time.Duration, only 
 // Statuses are accumulated only by the receiving goroutine. Late workers
 // cannot mutate the discovery checkpoint after the search budget expires.
 func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duration, only map[string]bool) (map[string][]jx.M, map[string]int, map[string]string) {
+	return u.searchEngineRunBackends(plan, off, budget, u.selectedSearchBackends(only), (*U).searchBackendCall)
+}
+
+func (u *U) selectedSearchBackends(only map[string]bool) []SearchBackend {
 	var selected []SearchBackend
 	for _, b := range searchBackends() {
 		if u.TBool(b.Tunable) && (only == nil || only[b.Name]) {
 			selected = append(selected, b)
 		}
 	}
-	return u.searchEngineRunBackends(plan, off, budget, selected, (*U).searchBackendCall)
+	return selected
 }
 
 func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duration, backends []SearchBackend, call func(*U, SearchBackend, string, int) ([]jx.M, string)) (map[string][]jx.M, map[string]int, map[string]string) {

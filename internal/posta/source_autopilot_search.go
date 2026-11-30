@@ -572,7 +572,7 @@ func autopilotCandidatesFromPostsWithin(by map[string][]jx.M, at int64, limit, d
 // Public post backends use different term types: Mastodon searches tags,
 // Lemmy searches English phrases, while VK and vc/dtf use Russian phrases.
 // Without these, a bare RU term silently disables Mastodon altogether.
-func autopilotPublicPostQueryPlan(query string) QueryPlan {
+func autopilotPublicPostQueryPlan(query string, variants ...string) QueryPlan {
 	query = strings.TrimSpace(query)
 	plan := QueryPlan{RU: []string{query}}
 	if query == "" {
@@ -581,6 +581,17 @@ func autopilotPublicPostQueryPlan(query string) QueryPlan {
 	plan.Hashtags = hashtagsFrom([]string{query})
 	if !cyrRe.MatchString(query) {
 		plan.EN = []string{query}
+	} else {
+		// Lemmy already has a slot in the native search budget. Supply
+		// one stored translation when the currently explored query is
+		// Russian rather than silently skipping that backend.
+		for _, raw := range variants {
+			term := autopilotCleanQuery(raw)
+			if term != "" && !cyrRe.MatchString(term) {
+				plan.EN = []string{term}
+				break
+			}
+		}
 	}
 	return plan
 }
@@ -691,15 +702,18 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		return nil, nil, nil, autopilotBudgetError(ctx)
 	}
 	u := a.User(ctx, "", nil)
-	plan := autopilotPublicPostQueryPlan(query)
-	// The public worker has no personal Telegram login. Use only backends
-	// that can search without a subscriber's private account.
-	// Bluesky's public post search is separate from account discovery.
-	// Check it before the slower backends so it gets a share of the fetch
-	// budget. The worker uses no user's private VK/Telegram session.
-	var bluesky []jx.M
+	var variants []string
+	for _, term := range a.autopilotIndexVariants(job, query) {
+		if !a.TopicIsRestricted(term) {
+			variants = append(variants, term)
+		}
+	}
+	plan := autopilotPublicPostQueryPlan(query, variants...)
+	// The public worker has no personal Telegram or VK login. Run the
+	// independent public adapters together, with one common deadline.
+	only := map[string]bool{"vc/dtf": true, "Lemmy": true, "Mastodon": true}
+	backends := u.selectedSearchBackends(only)
 	if a.TBool("search_bluesky") {
-		var err error
 		// Track actual visits per query; a global turn divisible by the
 		// directory length would repeatedly inspect the same authors.
 		checkpoint := jx.Unmarshal(job.Checkpoint)
@@ -714,22 +728,32 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		turns[query] = turn + 1
 		checkpoint["bluesky_query_turns"] = turns
 		job.Checkpoint = jx.Marshal(checkpoint)
-		bluesky, err = u.autopilotSearchBlueskyPosts(query, turn)
-		status := "unknown"
-		if err != nil {
-			status = "unavailable"
-		} else if len(bluesky) > 0 {
-			status = "ok"
-		}
-		recordAutopilotBackendStatus(statuses, "posts:bluesky", status)
+		backends = append(backends, SearchBackend{
+			Name: "bluesky", Platform: "bluesky",
+			Terms: func(QueryPlan) []string { return []string{query} },
+			Search: func(worker *U, q string, _ int) ([]jx.M, bool, error) {
+				// Return any complete author-feed observations before the
+				// overall deadline. The local cap is within the existing
+				// 30-fetch post-discovery cap, not an extra allowance.
+				routeCtx, cancel := context.WithTimeout(worker.Ctx, 20*time.Second)
+				defer cancel()
+				routeCtx = withAutopilotSearchFetchCap(routeCtx, 8)
+				posts, err := a.User(routeCtx, "", nil).autopilotSearchBlueskyPosts(q, turn)
+				return posts, false, err
+			},
+		})
 	}
-	only := map[string]bool{"vc/dtf": true, "Lemmy": true, "Mastodon": true}
-	posts, _, observed := u.searchEngineRunObserved(plan, 0, 25*time.Second, only)
+	posts, _, observed := u.searchEngineRunBackends(plan, 0, 25*time.Second, backends,
+		func(worker *U, b SearchBackend, q string, page int) ([]jx.M, string) {
+			if b.Name != "bluesky" {
+				return worker.searchBackendCall(b, q, page)
+			}
+			// A generic one-hour result cache would defeat actor rotation.
+			posts, _, err := b.Search(worker, q, page)
+			return posts, searchBackendResultStatus(b.Name, posts, err)
+		})
 	for backend, status := range observed {
 		recordAutopilotBackendStatus(statuses, "posts:"+backend, status)
-	}
-	if len(bluesky) > 0 {
-		posts["bluesky"] = bluesky
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, nil, nil, err
