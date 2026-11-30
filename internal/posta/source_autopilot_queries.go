@@ -70,7 +70,9 @@ func (a *App) autopilotChooseQuery(ctx context.Context, job *autopilotJob) (stri
 			}
 		}
 	}
-	choices := []string{job.Topic}
+	// Like interactive search, the worker can retrieve by explicit subject
+	// when the planning model is down. The job still judges the full intent.
+	choices := queryPlanFallbackForMode(job.Topic, true).RU
 	if topic := a.discoveryIntentProfile(job.Topic); topic != nil {
 		choices = append(choices, topic.Queries...)
 		if topic.Profile != nil {
@@ -278,6 +280,14 @@ func autopilotInventoryVariants(job *autopilotJob, preferred string) []string {
 			if q := autopilotCleanQuery(generated[(offset+i)%len(generated)]); q != "" && !TextIsUkrainian(q) {
 				variants = append(variants, q)
 			}
+		}
+	}
+	// During the first prepare pass there may be neither a selected query
+	// nor model-generated hints. Reuse the explicit subject fallback here
+	// as well; do not make a separate query out of an exclusion/refinement.
+	for _, term := range queryPlanFallbackForMode(job.Topic, true).RU {
+		if literalIntentKey(term) != literalIntentKey(job.Topic) {
+			variants = append(variants, term)
 		}
 	}
 	return variants

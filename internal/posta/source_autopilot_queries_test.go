@@ -286,3 +286,29 @@ func TestAutopilotIndexReusesGeneratedQueries(t *testing.T) {
 		t.Fatalf("empty checkpoint changed intent: %v", got)
 	}
 }
+
+func TestAutopilotRefinedQueryFallbackWithoutModel(t *testing.T) {
+	a := taxonomyTestUser().App
+	a.LLM = nil
+	query := "Робототехника ? без рекламы"
+	job := &autopilotJob{Topic: query, TopicKey: autopilotTopicKey(query)}
+	if got := publicInventoryTerms(query, autopilotInventoryVariants(job, "")); !jx.Equal(got, []string{query, "Робототехника"}) {
+		t.Fatalf("first prepare pass lost subject: %v", got)
+	}
+	for _, want := range []string{"робототехника без рекламы", "робототехника", "робототехника без рекламы"} {
+		got, err := a.autopilotChooseQuery(context.Background(), job)
+		if err != nil || got != want {
+			t.Fatalf("fallback rotation got %q, want %q: %v", got, want, err)
+		}
+		if job.Topic != query || job.TopicKey != autopilotTopicKey(query) {
+			t.Fatal("search hint changed editorial identity")
+		}
+	}
+	// The longer compound intent cannot fit the directory query cap.
+	// Retain the explicit technical subject instead of an unbounded query.
+	long := "C++ ? " + strings.Repeat("подробное уточнение ", 12)
+	longJob := &autopilotJob{Topic: long, TopicKey: autopilotTopicKey(long)}
+	if got, err := a.autopilotChooseQuery(context.Background(), longJob); err != nil || got != "c++" {
+		t.Fatalf("long intent fallback got %q: %v", got, err)
+	}
+}
