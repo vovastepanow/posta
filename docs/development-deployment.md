@@ -35,3 +35,7 @@ Keep development synchronized with main after releases (fast-forward when
 possible); never rewrite deployed history or edit an applied migration.
 
 Development binaries and checkouts use direct external networking, regardless of saved proxy rows or credentials. Localhost/POSTA_DEV also selects direct mode. Production keeps its configured scraper and media pools. POSTA_PROXY_MODE=direct explicitly disables proxy use. The loopback relay for external tools is retained as a public-address safety boundary; it does not connect to a paid upstream in development.
+
+## Local search verification
+
+Open Administration → Diagnostics. The snapshot reports database status, public index counts, worker liveness, direct mode, and observed proxy counters. Enter a public search query and run the live probe to inspect source and post adapters, ranked candidates, and a lexical/media-index sample. The probe does not run the editorial classifier or admit posts; copy its JSON for independent review. The live CI test uses the same probe with a disposable database and no paid model keys. A network failure or empty ranked result is reported as a failure, not silently counted as a pass.
