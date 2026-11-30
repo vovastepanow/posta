@@ -105,6 +105,20 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 			break
 		}
 	}
+	// An empty conjunction must not end candidate retrieval. Use one
+	// bounded disjunctive search of the explicit subject, within the same
+	// SQL deadline. These candidates still require the full editorial intent.
+	if ctx.Err() == nil && publicInventoryListsEmpty(lists) {
+		subject := normalizeSearchIntent(TopicBase(query))
+		if len(strings.Fields(subject)) > 1 && !u.TopicIsRestricted(subject) {
+			if len(allowed) > 0 {
+				lists = append(lists, u.searchPublicLexicalWith(ctx, publicInventoryFreshLooseSearchSQL, subject, allowed, 24))
+			}
+			if len(directSources) > 0 && ctx.Err() == nil {
+				lists = append(lists, u.searchDirectPublicIndexWith(ctx, publicDirectInventoryLooseSearchSQL, subject, directSources, sourceAllowed, 24))
+			}
+		}
+	}
 	cancel()
 	// One query embedding serves both the approved-source corpus and the
 	// independently proven publications. Neither ranking is admission.
@@ -140,8 +154,21 @@ func publicInventoryTerms(query string, variants []string) []string {
 	return terms
 }
 
+func publicInventoryListsEmpty(lists [][]publicInventoryCandidate) bool {
+	for _, list := range lists {
+		if len(list) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (u *U) searchPublicLexical(ctx context.Context, query string, allowed []string) []publicInventoryCandidate {
-	rows, err := u.DB.Pool.Query(ctx, publicInventoryFreshSearchSQL, query, allowed, 240, u.publicInventoryCutoff())
+	return u.searchPublicLexicalWith(ctx, publicInventoryFreshSearchSQL, query, allowed, 240)
+}
+
+func (u *U) searchPublicLexicalWith(ctx context.Context, sql, query string, allowed []string, limit int) []publicInventoryCandidate {
+	rows, err := u.DB.Pool.Query(ctx, sql, query, allowed, limit, u.publicInventoryCutoff())
 	var lexical []publicInventoryCandidate
 	if err == nil {
 		for rows.Next() {
@@ -192,6 +219,27 @@ LIMIT $3`
 const publicInventorySearchSQL = publicInventorySearchBaseSQL + publicInventorySearchOrderSQL
 const publicInventoryFreshSearchSQL = publicInventorySearchBaseSQL + ` AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($4::bigint-1)` + publicInventorySearchOrderSQL
 
+// The same disjunctive candidate query is evaluated in the frozen editorial
+// pilot. No user-supplied tsquery operators are executed: each lexeme is
+// quoted independently after tokenization.
+const publicInventoryLooseTermsSQL = `WITH lexemes AS (
+	SELECT DISTINCT word FROM (
+		SELECT unnest(tsvector_to_array(to_tsvector('pg_catalog.russian'::regconfig,$1))) AS word
+		UNION ALL
+		SELECT unnest(tsvector_to_array(to_tsvector('pg_catalog.english'::regconfig,$1))) AS word
+	) stems WHERE length(word)>=3
+), q AS (
+	SELECT coalesce(string_agg(quote_literal(word),' | ' ORDER BY word),'')::tsquery AS terms FROM lexemes
+)
+`
+const publicInventoryLooseSearchBaseSQL = publicInventoryLooseTermsSQL + `SELECT p.platform,p.data
+FROM public_posts p CROSS JOIN q
+WHERE p.source_key = ANY($2::text[])
+	AND posta_public_search_vector(p.data) @@ q.terms
+	AND ` + publicEmbeddingSafeSQL
+const publicInventoryLooseSearchSQL = publicInventoryLooseSearchBaseSQL + publicInventorySearchOrderSQL
+const publicInventoryFreshLooseSearchSQL = publicInventoryLooseSearchBaseSQL + ` AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($4::bigint-1)` + publicInventorySearchOrderSQL
+
 // A verified direct result is permission to discover this exact public post,
 // not permission to search the entire source. An edit, expiration, or a
 // public exclusion removes that proof immediately.
@@ -216,6 +264,14 @@ const publicDirectInventorySearchSQL = `WITH q AS (
 		|| plainto_tsquery('pg_catalog.english'::regconfig,$1) AS terms
 )
 SELECT p.source_key,p.platform,p.data
+FROM public_posts p CROSS JOIN q
+WHERE posta_public_search_vector(p.data) @@ q.terms
+	AND ` + publicDirectSearchProofSQL + `
+	AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($6::bigint-1)
+ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
+	p.last_seen DESC,p.source_key,p.post_key LIMIT $4`
+
+const publicDirectInventoryLooseSearchSQL = publicInventoryLooseTermsSQL + `SELECT p.source_key,p.platform,p.data
 FROM public_posts p CROSS JOIN q
 WHERE posta_public_search_vector(p.data) @@ q.terms
 	AND ` + publicDirectSearchProofSQL + `
@@ -287,8 +343,12 @@ func (u *U) searchDirectPublicMedia(ctx context.Context, query string, sources [
 }
 
 func (u *U) searchDirectPublicIndex(ctx context.Context, sql, query string, sources []string, allowed func(string) bool) []publicInventoryCandidate {
+	return u.searchDirectPublicIndexWith(ctx, sql, query, sources, allowed, 120)
+}
+
+func (u *U) searchDirectPublicIndexWith(ctx context.Context, sql, query string, sources []string, allowed func(string) bool, limit int) []publicInventoryCandidate {
 	rows, err := u.DB.Pool.Query(ctx, sql, query, TopicProfileVersion,
-		time.Now().Add(-autopilotDirectMaxAge).Unix(), 120, sources, u.publicInventoryCutoff())
+		time.Now().Add(-autopilotDirectMaxAge).Unix(), limit, sources, u.publicInventoryCutoff())
 	if err != nil {
 		return nil
 	}

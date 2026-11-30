@@ -16,24 +16,6 @@ import (
 	"posta/internal/llm"
 )
 
-// Experimental comparison only. An OR query is candidate retrieval, not
-// a verdict. The production conjunction query remains the baseline until
-// the measured recall/precision tradeoff is known.
-const openEditorialLoosePilotSQL = `WITH lexemes AS (
-	SELECT DISTINCT word FROM (
-		SELECT unnest(tsvector_to_array(to_tsvector('pg_catalog.russian'::regconfig,$1))) AS word
-		UNION ALL
-		SELECT unnest(tsvector_to_array(to_tsvector('pg_catalog.english'::regconfig,$1))) AS word
-	) stems WHERE length(word)>=3
-), q AS (
-	SELECT coalesce(string_agg(quote_literal(word),' | ' ORDER BY word),'')::tsquery AS terms FROM lexemes
-)
-SELECT p.platform,p.data FROM public_posts p CROSS JOIN q
-WHERE p.source_key=ANY($2::text[]) AND posta_public_search_vector(p.data) @@ q.terms
-AND ` + publicEmbeddingSafeSQL + `
-ORDER BY ts_rank_cd(posta_public_search_vector(p.data),q.terms) DESC,
-	p.last_seen DESC,p.source_key,p.post_key LIMIT $3`
-
 func TestOpenRetrievalPilotUnknownIsNotNegative(t *testing.T) {
 	a:=jx.M{"url":"https://example.org/a"}
 	b:=jx.M{"url":"https://example.org/b"}
@@ -89,7 +71,7 @@ func TestOpenEditorialLexicalPilotPostgres(t *testing.T) {
 	for qi,query:=range queries {
 		strict,err:=inventoryBenchmarkRead(ctx,d.Pool,publicInventorySearchSQL,query,[]string{source},100)
 		if err!=nil {t.Fatal(err)}
-		loose,err:=inventoryBenchmarkRead(ctx,d.Pool,openEditorialLoosePilotSQL,query,[]string{source},100)
+		loose,err:=inventoryBenchmarkRead(ctx,d.Pool,publicInventoryLooseSearchSQL,query,[]string{source},100)
 		if err!=nil {t.Fatal(err)}
 		fused:=rankPublicInventory(strict,loose)
 		var multilingual [][]publicInventoryCandidate

@@ -80,6 +80,12 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 	if got := find(query); len(got) != 0 {
 		t.Fatalf("fixture no longer demonstrates literal retrieval gap: %v", got)
 	}
+	if got := findWith(publicInventoryFreshLooseSearchSQL, query, []string{source}, 24, now()-86400); len(got) != 1 || got[0] != matching {
+		t.Fatalf("bounded recall fallback lost subject or bypassed safety: %v", got)
+	}
+	if got := findWith(publicInventoryFreshLooseSearchSQL, query, []string{}, 24, now()-86400); len(got) != 0 {
+		t.Fatalf("empty source allowlist widened fallback: %v", got)
+	}
 	profile := &TopicProfile{Queries: []string{"социальные сети", "run campaign"}}
 	found := map[string]bool{}
 	for _, term := range publicInventoryTerms(query, topicInventoryVariants(query, QueryPlan{}, profile)) {
@@ -133,6 +139,10 @@ func TestPublicInventorySearchPostgres(t *testing.T) {
 		if raw == jx.Str(stale, "url") {
 			t.Fatal("stale post consumed lexical search budget")
 		}
+	}
+
+	if got := findWith(publicInventoryFreshLooseSearchSQL, "новости судостроения", []string{source}, 24, cutoff); len(got) != 2 {
+		t.Fatalf("loose search lost fresh/undated posts or admitted expired ones: %v", got)
 	}
 
 	model := "inventory-window-test"

@@ -239,8 +239,15 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	if sources := inventoryUser.directInventorySearchSources(ctx, []string{}, func(string) bool { return false }); len(sources) != 0 {
 		t.Fatalf("personal exclusion in direct source snapshot: %v", sources)
 	}
-	if got := findDirect(publicDirectInventorySearchSQL, []string{source}, TopicProfileVersion, since, since); got != 1 {
-		t.Fatalf("direct inventory found %d, want 1", got)
+	for _, sql := range []string{publicDirectInventorySearchSQL, publicDirectInventoryLooseSearchSQL} {
+		if got := findDirect(sql, []string{source}, TopicProfileVersion, since, since); got != 1 {
+			t.Fatalf("direct inventory found %d, want 1", got)
+		}
+		if findDirect(sql, []string{}, TopicProfileVersion, since, since) != 0 ||
+			findDirect(sql, []string{source}, TopicProfileVersion-1, since, since) != 0 ||
+			findDirect(sql, []string{source}, TopicProfileVersion, since, jx.Int(post, "posted_at")+1) != 0 {
+			t.Fatal("retrieval bypassed source, proof version or freshness restrictions")
+		}
 	}
 	if got := findDirect(publicDirectInventorySearchSQL, []string{}, TopicProfileVersion, since, since); got != 0 {
 		t.Fatal("blocked source entered direct retrieval")
