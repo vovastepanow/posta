@@ -137,11 +137,16 @@ function renderProfile(info) {
                 el('p', { className: 'account-muted', textContent: `Тема поиска: «${info.topic}» · последний заход: ${formatDate(info.last_seen)}` })), copy),
         el('div', { className: 'account-stats' }, stat(info.pool, `${pluralRu(info.pool, 'запись', 'записи', 'записей')} ждёт оценки`), stat(votes, pluralRu(votes, 'оценка', 'оценки', 'оценок')),
             ...Object.entries(COLLECTIONS).map(([k, label]) => stat(counts[k] ?? 0, label))),
-        info.auth?.guest ? el('button', { type:'button', className:'primary-button', textContent:'Войти или зарегистрироваться', onclick:()=>document.querySelector('[data-open-auth]').click() }) : renderAuth(info.auth || {}),
+        authDialogButton(info.auth?.logged_in ? 'Настройки входа и выход' : 'Войти или зарегистрироваться'),
         ...(info.auth?.logged_in ? [] : [el('p', { className: 'account-muted', textContent: info.auth?.guest ? "Гостевой профиль доступен до суток. Зарегистрируйтесь, чтобы сохранить его." : "Профиль привязан к этому браузеру." })]));
 }
 
-// ---- Вход: свои логин и пароль, Telegram ----
+// ---- Вход: единственное окно, вызываемое кнопкой ----
+function authDialogButton(label) {
+    const button = el('button', { type:'button', className:'primary-button', textContent:label });
+    button.setAttribute('data-open-auth','');
+    return button;
+}
 
 const authField = (label, props) => el('label', {}, el('span', { textContent: label }), el('input', { required: true, ...props }));
 const authStatus = text => { const node=$('auth-status'); if(node) node.textContent=text; };
@@ -165,7 +170,7 @@ function credentialsForm(auth) {
 
 function passwordLoginForm() {
     const login = authField('Логин', { name: 'username', autocomplete: 'username', placeholder: 'Почта, телефон или ник' });
-    const password = authField('Пароль', { type: 'password', autocomplete: 'current-password' });
+    const password = authField('Пароль', { type: 'password', autocomplete: 'current-password', placeholder: 'Введите пароль' });
     const form = el('form', { className: 'telegram-form auth-form' }, login, password, el('button', { className: 'primary-button', type: 'submit', textContent: 'Войти' }));
     form.addEventListener('submit', e => { e.preventDefault(); busy(e.submitter, 'auth-status', async () => {
         authStatus('Проверяю…');
@@ -195,7 +200,7 @@ function registerForm() {
 
 /** Вход через Telegram: ссылка на бота, затем раз в 2 с спрашиваем, подтвердил ли человек вход (не дольше 10 минут). */
 function telegramLoginButton(label) {
-    const button = el('button', { type: 'button', className: 'auth-telegram-button', textContent: label });
+    const button = el('button', { type: 'button', className: 'auth-telegram-button' }, el('span',{className:'auth-telegram-icon',textContent:'➤',ariaHidden:'true'}), label);
     button.onclick = () => busy(button, 'auth-status', async () => {
         const attempt = loginPoll.begin();
         const { url, token } = await api('login_start', { body: null });
@@ -256,15 +261,16 @@ export function renderAuth(auth) {
     if (!auth.logged_in && auth.no_profile) {
         const panel = el('div', { className: 'public-auth-form' });
         const title = el('h2', { textContent: 'Вход в Posta' });
-        const description = el('p', {className:'account-muted',textContent:'Войдите, чтобы сохранить подборки и публиковать посты.'});
-        const toggle = el('button', { type: 'button', className: 'account-secondary', textContent: 'Создать аккаунт' });
-        const telegram = auth.tg_configured ? telegramLoginButton('Продолжить через Telegram') : null;
-        const vk = auth.vk_configured ? el('button',{type:'button',className:'account-secondary',textContent:'Продолжить через VK ID',onclick: e=>e.currentTarget.replaceWith(vkLoginWidget())}) : null;
+        const description = el('p', {className:'account-muted',textContent:'Сохраняйте подборки и публикуйте контент'});
+        const toggle = el('button', { type: 'button', className: 'auth-switch', textContent: 'Создать аккаунт' });
+        const telegram = telegramLoginButton('Продолжить через Telegram');
+        if (!auth.tg_configured) { telegram.disabled=true; telegram.title='Бот авторизации ещё не настроен'; }
+        const vk = auth.vk_configured ? el('button',{type:'button',className:'auth-switch auth-vk-alternative',textContent:'Войти через VK ID',onclick: e=>e.currentTarget.replaceWith(vkLoginWidget())}) : null;
         let registering = false;
         const render = () => {
             loginPoll.stop();
             title.textContent = registering ? 'Регистрация в Posta' : 'Вход в Posta';
-            description.textContent = registering ? 'Создайте аккаунт, чтобы сохранить свой контент.' : 'Войдите, чтобы сохранить подборки и публиковать посты.';
+            description.textContent = registering ? 'Создайте аккаунт, чтобы сохранить свой контент.' : 'Сохраняйте подборки и публикуйте контент';
             toggle.textContent = registering ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Зарегистрироваться';
             status.textContent = '';
             if (telegram) telegram.hidden=false;
@@ -273,9 +279,9 @@ export function renderAuth(auth) {
         toggle.onclick = () => { registering = !registering; render(); };
         render();
         return el('div', { className: 'auth-box public-auth-box' }, title, description,
-            telegram, telegram ? el('p',{className:'account-muted',textContent:auth.registration?'При первом входе создадим аккаунт автоматически. Пароль не нужен.':'Вход через Telegram доступен существующим пользователям.'}) : el('p',{className:'account-muted',textContent:'Вход через Telegram пока не настроен.'}),
-            vk, el('div',{className:'auth-divider',textContent:'или по логину и паролю'}), panel,
-            auth.registration ? toggle : el('p', { className: 'account-muted', textContent: 'Регистрация новых профилей сейчас отключена.' }), status);
+            telegram, el('p',{className:'auth-tg-caption',textContent:!auth.tg_configured?'Вход через Telegram пока не настроен.':auth.registration?'При первом входе аккаунт создаётся автоматически':'Вход через Telegram доступен существующим пользователям.'}),
+            el('div',{className:'auth-divider',textContent:'или по логину и паролю'}), panel,
+            auth.registration ? toggle : el('p', { className: 'account-muted', textContent: 'Регистрация новых профилей сейчас отключена.' }), vk, status);
     }
     if (!auth.logged_in) {
         return el('div', { className: 'auth-box' },
@@ -685,7 +691,7 @@ async function loadAccount() {
             try {
                 const auth = await api('auth_status');
                 if (request !== accountRequest) return;
-                $('account-profile-body').replaceChildren(renderAuth({ ...auth, no_profile: true }));
+                $('account-profile-body').replaceChildren(authDialogButton('Войти или зарегистрироваться'));
                 return;
             } catch (_) { /* Show the original error. */ }
         }

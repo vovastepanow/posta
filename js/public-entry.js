@@ -13,7 +13,7 @@ function closeAuth() { if (dialog.open) dialog.close(); }
 byId('auth-dialog-close').onclick=closeAuth;
 dialog.addEventListener('click', event=>{ if(event.target===dialog) closeAuth(); });
 dialog.addEventListener('close',()=>{ ++modalGeneration; authModule?.cancelAuthPolling(); byId('auth-dialog-body').replaceChildren(); previousFocus?.focus(); });
-async function openAuth(auth) {
+async function openAuth() {
     if(dialog.open) return;
     const generation=++modalGeneration;
     previousFocus=document.activeElement;
@@ -21,7 +21,8 @@ async function openAuth(auth) {
     body.textContent='Загрузка…';
     dialog.showModal();
     try {
-        authModule=await import('./account.js');
+        const [module,auth]=await Promise.all([import('./account.js'),authRequest('auth_status')]);
+        authModule=module;
         if(!dialog.open || generation!==modalGeneration) return;
         body.replaceChildren(authModule.renderAuth({...auth,no_profile:true}));
     } catch(error) { if(dialog.open && generation===modalGeneration) body.textContent='Не удалось открыть форму входа. Закройте окно и попробуйте снова.'; }
@@ -51,6 +52,8 @@ function appStyles() {
 }
 
 function failure(error) {
+    document.documentElement.classList.remove('auth-pending');
+    byId('app-loading')?.classList.add('is-done');
     note.textContent='Не удалось открыть приложение: ' + error.message;
     const retry=document.createElement('button');
     retry.type='button'; retry.className='account-secondary'; retry.textContent='Повторить';
@@ -61,17 +64,20 @@ function failure(error) {
 async function start() {
     try {
         const auth=await authRequest('auth_status');
-        document.addEventListener('click', event=>{ if(event.target.closest('[data-open-auth]')) openAuth(auth); });
+        document.addEventListener('click', event=>{ if(event.target.closest('[data-open-auth]')) openAuth(); });
         if (!auth.required || auth.logged_in || auth.guest) {
             if (auth.guest) document.body.classList.add('is-guest');
             if (auth.owner === true) { document.body.classList.add('is-owner'); document.querySelector('[data-tab="rejected-tab"]').hidden=false; }
             await appStyles();
             app.hidden=false;
             gate.hidden=true;
+            document.documentElement.classList.remove('auth-pending');
             try { await import('./main.js?v=public-boot-2'); }
             catch (error) { app.hidden=true; gate.hidden=false; throw error; }
             return;
         }
+        document.documentElement.classList.remove('auth-pending');
+        byId('app-loading')?.classList.add('is-done');
         note.textContent='';
         guest.disabled=false;
         signIn.disabled=false;
@@ -81,7 +87,7 @@ async function start() {
             try { await authRequest('guest_start',true); location.reload(); }
             catch(error) { byId('guest-note').textContent=error.message; guest.disabled=false; }
         };
-        signIn.onclick=()=>openAuth(auth);
+        signIn.onclick=()=>openAuth();
         if (location.search.includes('vk=')) signIn.click();
     } catch(error) { failure(error); }
 }

@@ -207,3 +207,29 @@ body:has(#public-auth:not([hidden])) #app-loading { display:none; }
 
 /* Never show operational panels before the authenticated role is known. */
 body:not(.is-owner) .owner-only { display:none !important; }
+
+/* One centered, light sign-in card, matching the agreed layout. */
+.auth-pending #public-auth { visibility:hidden; }
+.public-welcome-layout { position:relative; display:block; max-width:860px; }
+.public-entry-actions { margin-top:24px; }
+.public-entry-actions #public-entry-status { font-size:13px; overflow-wrap:anywhere; }
+.posta-auth-dialog { width:min(440px,calc(100% - 32px)); background:#fff; border:1px solid #e6e2db; color:#1e1e1e; }
+.posta-auth-dialog-inner { padding:32px; }
+.auth-dialog-brand { display:flex; justify-content:center; margin:4px 0 20px; }
+.auth-dialog-brand .brand-logo { font-size:35px; }
+.posta-auth-dialog .auth-box { border:0; padding:0; gap:14px; }
+.posta-auth-dialog .public-auth-box h2 { font-size:26px; font-weight:650; text-align:center; }
+.posta-auth-dialog .public-auth-box > p { font-size:13px; text-align:center; color:#777; }
+.posta-auth-dialog .auth-tg-caption { margin-top:-7px; font-size:12px; }
+.posta-auth-dialog .auth-telegram-button { width:100%; box-sizing:border-box; gap:9px; font-size:15px; background:#229ed9; color:#fff; border-radius:9px; }
+.posta-auth-dialog .auth-telegram-icon { font-size:18px; transform:rotate(-25deg); }
+.posta-auth-dialog .auth-divider { margin:2px 0; color:#858585; font-size:12px; }
+.posta-auth-dialog .public-auth-form .auth-form { max-width:none; gap:12px; }
+.posta-auth-dialog .auth-form label { color:#444; font-size:13px; font-weight:500; text-align:left; }
+.posta-auth-dialog .auth-form input { width:100%; background:#fff; border:1px solid #ddd; color:#222; min-height:46px; border-radius:9px; }
+.posta-auth-dialog .auth-form input:focus { outline:2px solid #d6bd30; outline-offset:1px; }
+.posta-auth-dialog .auth-form .primary-button { justify-self:stretch; width:100%; min-height:46px; background:#ffda1a; color:#191919; box-shadow:none; border-radius:9px; font-size:15px; }
+.posta-auth-dialog .auth-switch { background:none; color:#333; border:0; font-size:13px; text-align:center; cursor:pointer; padding:4px; min-height:30px; text-decoration:underline; text-underline-offset:3px; }
+.posta-auth-dialog .auth-vk-alternative { font-size:12px; color:#777; }
+.posta-auth-dialog #auth-status { text-align:center; }
+@media(max-width:480px) { .posta-auth-dialog-inner { padding:26px 22px; } }

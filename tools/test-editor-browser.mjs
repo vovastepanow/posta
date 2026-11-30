@@ -861,6 +861,7 @@ try{
     assert.equal(await publicPage.locator('.studio.is-app').isVisible(),false);
     assert.ok(!publicRequests.some(p=>/\/(main|editor|calendar|account)\.js$/.test(p)),JSON.stringify(publicRequests));
     assert.ok(await publicPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'public page horizontal overflow');
+    assert.equal(await publicPage.locator('#public-auth form').count(),0);
     await publicPage.getByRole('button',{name:'Войти или зарегистрироваться'}).click();
     const modal=publicPage.locator('#auth-dialog');
     await modal.locator('form').waitFor({state:'visible'});
@@ -906,6 +907,7 @@ try{
     await bootPage.goto(baseURL+'/public-test');
     await bootPage.waitForFunction(()=>document.querySelector('.studio.is-app')?.hidden===false && document.querySelector('#public-auth')?.hidden===true && (!document.getElementById('app-loading') || document.getElementById('app-loading').classList.contains('is-done')),null,{timeout:10000});
     assert.ok(staleModuleServed);
+    assert.equal(await bootPage.locator('#public-auth').isVisible(),false);
     await bootPage.locator('[data-server-version]').filter({hasText:'Версия: 069f80b'}).waitFor({state:'visible'});
     assert.equal(await bootPage.locator('#console-mini').isVisible(),false);
     assert.equal(await bootPage.locator('#live-panel').isVisible(),false);
