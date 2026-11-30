@@ -37,9 +37,20 @@ func (a *App) VKOAuthRedirectURI() string {
 // Existing deployments keep their configured application. A new deployment
 // may supply the public app ID from owner settings without a service restart.
 func (a *App) VKOAuthClientID() string {
- if a.Cfg.VKClientID!="" {return a.Cfg.VKClientID}
- if a.DB==nil{return ""}
- return KV(a,context.Background(),"vk_login_client_id","")
+	if a.Cfg.VKClientID != "" {
+		return a.Cfg.VKClientID
+	}
+	if a.DB != nil {
+		if id := KV(a, context.Background(), "vk_login_client_id", ""); id != "" {
+			return id
+		}
+	}
+	// Public application ID supplied by the operator of posta.rocks.
+	// Keep self-hosted deployments and explicit overrides independent.
+	if strings.TrimRight(strings.TrimSpace(a.Cfg.PublicURL), "/") == "https://posta.rocks" {
+		return "54876825"
+	}
+	return ""
 }
 func (a *App) VKOAuthConfigured() bool { return a.VKOAuthClientID() != "" && a.VKOAuthRedirectURI() != "" }
 func (a *App) VKOAuthClientIDSave(ctx context.Context,id string)error{

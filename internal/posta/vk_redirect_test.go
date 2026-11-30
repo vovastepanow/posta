@@ -24,3 +24,19 @@ func TestVKOAuthRedirectURIUsesPublicPrefix(t *testing.T) {
 		}
 	}
 }
+
+func TestPostaProductionVKClientID(t *testing.T) {
+	a := &App{Cfg: config.Server{PublicURL: "https://posta.rocks"}}
+	if a.VKOAuthClientID() != "54876825" || !a.VKOAuthConfigured() {
+		t.Fatal("production VK ID is not configured")
+	}
+	a.Cfg.VKClientID = "123"
+	if a.VKOAuthClientID() != "123" {
+		t.Fatal("explicit ID must take precedence")
+	}
+	a.Cfg.VKClientID = ""
+	a.Cfg.PublicURL = "https://example.com"
+	if a.VKOAuthClientID() != "" {
+		t.Fatal("production ID leaked into self-hosted deployment")
+	}
+}
