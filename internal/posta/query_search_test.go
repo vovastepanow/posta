@@ -339,3 +339,30 @@ func TestRankQuerySearchKeepsDistinctArticlesWithSharedCover(t *testing.T) {
 		t.Fatalf("want two distinct articles, got %d", len(got))
 	}
 }
+
+func TestOpenQueryRerankDoesNotSpendCaptionCallsOrBuryMedia(t *testing.T) {
+	media := []jx.M{
+		{"image": "https://example.org/a.jpg"},
+		{"video": "https://example.org/b.mp4"},
+		{"media_incomplete": true},
+	}
+	for _, item := range media {
+		if !queryRerankMediaProtected(item, "camera", true) {
+			t.Fatalf("media sent to caption-only reranker: %v", item)
+		}
+		if queryRerankMediaProtected(item, "camera", false) {
+			t.Fatalf("legacy unindexed behavior changed: %v", item)
+		}
+	}
+	if queryRerankMediaProtected(jx.M{"text": "camera review"}, "camera", true) {
+		t.Fatal("text-only candidate was protected")
+	}
+	if !queryRerankMediaProtected(withInventoryRank(media[0], "camera", 1), "camera", false) {
+		t.Fatal("legacy indexed media protection lost")
+	}
+	got := queryRerankRestoreSlots([]jx.M{{"text": "better"}, {"text": "worse"}}, media[:2], []int{0, 2})
+	if len(got) != 4 || jx.Str(got[0], "image") == "" || jx.Str(got[1], "text") != "better" ||
+		jx.Str(got[2], "video") == "" || jx.Str(got[3], "text") != "worse" {
+		t.Fatalf("protected positions changed: %v", got)
+	}
+}

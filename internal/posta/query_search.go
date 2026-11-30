@@ -869,12 +869,36 @@ func queryRerankProtected(item jx.M) bool {
 		sourceReviewSensitive(item)
 }
 
+// A caption-only score cannot measure the visual or audio meaning of an
+// open-profile post. Keep that candidate for the full editorial assessment.
+func queryRerankMediaProtected(item jx.M, query string, open bool) bool {
+	return PostItemHasMedia(item) && (open || inventoryPriority(item, query))
+}
+
+// Reorder text candidates in their original slots without burying media
+// and private candidates behind every scored text item.
+func queryRerankRestoreSlots(text, protected []jx.M, slots []int) []jx.M {
+	out := make([]jx.M, 0, len(text)+len(protected))
+	ti, pi := 0, 0
+	for i := 0; i < cap(out); i++ {
+		if pi < len(slots) && slots[pi] == i {
+			out = append(out, protected[pi])
+			pi++
+		} else {
+			out = append(out, text[ti])
+			ti++
+		}
+	}
+	return out
+}
+
 // queryRerank — текстовый реранк верхних queryRerankN записей (query_match 0–100).
 // Без ответа модели список не меняется: отбор по словам уже сделан.
 func (u *U) queryRerank(query, topic string, plan QueryPlan, ranked map[string][]jx.M) map[string][]jx.M {
-	if u.TopicIsRestricted(topic) || u.TopicIsRestricted(query) {
+	if u.LLM == nil || u.TopicIsRestricted(topic) || u.TopicIsRestricted(query) {
 		return ranked
 	}
+	open := u.openProfilesEnabled()
 	type ref struct {
 		plat string
 		item jx.M
@@ -882,15 +906,18 @@ func (u *U) queryRerank(query, topic string, plan QueryPlan, ranked map[string][
 	}
 	var refs []ref
 	protected := map[string][]jx.M{}
+	protectedSlots := map[string][]int{}
 	for _, p := range sortedKeys(ranked) {
-		for _, it := range ranked[p] {
+		for pos, it := range ranked[p] {
 			if ImageboardItem(it) {
 				protected[p] = append(protected[p], ImageboardMediaOnly(it))
+				protectedSlots[p] = append(protectedSlots[p], pos)
 				continue
 			}
 			if queryRerankProtected(it) || u.analysisPrivate(topic, it) ||
-				(inventoryPriority(it, query) && PostItemHasMedia(it)) {
+				queryRerankMediaProtected(it, query, open) {
 				protected[p] = append(protected[p], it)
+				protectedSlots[p] = append(protectedSlots[p], pos)
 				continue
 			}
 			refs = append(refs, ref{p, it, queryLex(it, plan)})
@@ -978,7 +1005,11 @@ func (u *U) queryRerank(query, topic string, plan QueryPlan, ranked map[string][
 		out[r.plat] = append(out[r.plat], r.item)
 	}
 	for p, items := range protected {
-		out[p] = append(out[p], items...)
+		if open {
+			out[p] = queryRerankRestoreSlots(out[p], items, protectedSlots[p])
+		} else {
+			out[p] = append(out[p], items...)
+		}
 	}
 	return out
 }
