@@ -340,10 +340,20 @@ const (
 	tiktokSearchAuthors   = 2
 )
 
+func postSearchCacheKey(platform, query, owner string) string {
+	if accountSearchBackend(platform) {
+		if owner == "" {
+			return ""
+		}
+		return "post_search_owner_v2:" + repeatDigest(owner+"\x00"+platform+"\x00"+query)
+	}
+	return "post_search:" + sha1Short(platform+"|"+query, 20)
+}
+
 func (u *U) postSearchCached(platform, query string, fetch func() ([]jx.M, bool, error)) []jx.M {
-	key := "post_search:" + sha1Short(platform+"|"+query, 20)
+	key := postSearchCacheKey(platform, query, u.ID)
 	var cached []jx.M
-	if u.CacheGet(u.Ctx, key, &cached) {
+	if key != "" && u.CacheGet(u.Ctx, key, &cached) {
 		return cached
 	}
 	posts, ran, err := fetch()
@@ -354,7 +364,9 @@ func (u *U) postSearchCached(platform, query string, fetch func() ([]jx.M, bool,
 	if !ran {
 		return nil
 	}
-	u.CacheSet(u.Ctx, key, orEmptyList(posts), postSearchCacheTTL)
+	if key != "" {
+		u.CacheSet(u.Ctx, key, orEmptyList(posts), postSearchCacheTTL)
+	}
 	return posts
 }
 

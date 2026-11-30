@@ -3,6 +3,7 @@ package posta
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -89,5 +90,43 @@ func TestSearchEnginePartialEmptyIsNotConfirmed(t *testing.T) {
 				t.Fatalf("status=%q want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestNativeSearchDistinctTermsRotateWithoutLosingPunctuation(t *testing.T) {
+	terms := []string{" C++ ", "c++", "", "C#", "C"}
+	for off, want := range [][]string{{"C++", "C#"}, {"C#", "C"}, {"C", "C++"}} {
+		if got := nativeSearchTerms(terms, off); !slices.Equal(got, want) {
+			t.Fatalf("rotation %d = %v want %v", off, got, want)
+		}
+	}
+	u := (&App{}).User(context.Background(), "", nil)
+	b := SearchBackend{Name: "dedup", Platform: "dedup", Terms: func(QueryPlan) []string { return []string{"one", "ONE", " one "} }}
+	calls := 0
+	_, _, statuses := u.searchEngineRunBackends(QueryPlan{}, 0, time.Second, []SearchBackend{b}, func(*U, SearchBackend, string, int) ([]jx.M, string) {
+		calls++
+		return nil, "empty"
+	})
+	if calls != 1 || statuses[b.Name] != "empty" {
+		t.Fatalf("dedup changed completion accounting: calls=%d status=%v", calls, statuses)
+	}
+}
+
+func TestAuthenticatedSearchCachesIsolateOwnersAtBothLayers(t *testing.T) {
+	for _, platform := range []string{"Telegram", "VK", "telegram", "vk"} {
+		a := searchBackendCacheKey(platform, "cats", 1, false, "a")
+		b := searchBackendCacheKey(platform, "cats", 1, false, "b")
+		if a == "" || b == "" || a == b || searchBackendCacheKey(platform, "cats", 1, false, "") != "" ||
+			searchBackendCacheKey(platform, "cats", 1, true, "a") != "" {
+			t.Fatalf("unsafe native cache scope for %s", platform)
+		}
+		innerA, innerB := postSearchCacheKey(platform, "cats", "a"), postSearchCacheKey(platform, "cats", "b")
+		if innerA == "" || innerB == "" || innerA == innerB || postSearchCacheKey(platform, "cats", "") != "" {
+			t.Fatalf("unsafe adapter cache scope for %s", platform)
+		}
+	}
+	if searchBackendCacheKey("YouTube", "cats", 1, false, "a") != searchBackendCacheKey("YouTube", "cats", 1, false, "b") ||
+		postSearchCacheKey("youtube", "cats", "a") != postSearchCacheKey("youtube", "cats", "b") {
+		t.Fatal("anonymous public search needlessly lost shared cache")
 	}
 }

@@ -25,9 +25,21 @@ type SearchBackend struct {
 // searchPageRotate — сколько страниц по кругу листает площадка с пагинацией за проходы.
 const searchPageRotate = 5
 
-// searchTerms — первые n строк списка формулировок.
-func searchTerms(list []string, n int) []string {
-	return list[:min(len(list), n)]
+// Deduplicate before rotation. The native adapters receive at most two
+// distinct queries, even if both language lists contain the same phrase.
+func nativeSearchTerms(list []string, off int) []string {
+	var distinct []string
+	seen := map[string]bool{}
+	for _, raw := range list {
+		term := strings.TrimSpace(raw)
+		key := literalIntentKey(term)
+		if key != "" && !seen[key] {
+			seen[key] = true
+			distinct = append(distinct, term)
+		}
+	}
+	terms := DiscoveryRotate(distinct, off)
+	return terms[:min(len(terms), 2)]
 }
 
 // searchBackends — все площадки поиска по запросу. Встроенные поиски оборачиваются тем же интерфейсом.
@@ -64,11 +76,22 @@ func searchBackends() []SearchBackend {
 	}
 }
 
-// Shared autopilot evidence must not reuse cached results from personal search.
-func searchBackendCacheKey(name, query string, page int, publicAutopilot bool) string {
+// Authenticated results must not cross owner boundaries, including the
+// outer native-search cache that wraps the individual adapter cache.
+func accountSearchBackend(name string) bool {
+	return strings.EqualFold(name, "telegram") || strings.EqualFold(name, "vk")
+}
+
+func searchBackendCacheKey(name, query string, page int, publicAutopilot bool, owner string) string {
 	prefix := "search_engine:"
 	if publicAutopilot {
 		prefix = "search_engine_public_autopilot_v2:"
+	}
+	if accountSearchBackend(name) {
+		if owner == "" || publicAutopilot {
+			return "" // authenticated backends do not cache anonymous or leased results
+		}
+		return "search_engine_owner_v2:" + repeatDigest(owner+"\x00"+name+"\x00"+query+"\x00"+strconv.Itoa(page))
 	}
 	return prefix + sha1Short(name+"|"+query+"|"+strconv.Itoa(page), 20)
 }
@@ -85,9 +108,9 @@ func (u *U) searchBackendCall(b SearchBackend, q string, page int) (posts []jx.M
 		return nil, "unavailable"
 	}
 	_, leased := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob)
-	key := searchBackendCacheKey(b.Name, q, page, leased)
+	key := searchBackendCacheKey(b.Name, q, page, leased, u.ID)
 	var cached []jx.M
-	if u.CacheGet(u.Ctx, key, &cached) {
+	if key != "" && u.CacheGet(u.Ctx, key, &cached) {
 		return cached, searchBackendResultStatus(b.Name, cached, nil)
 	}
 	posts, _, err := b.Search(u, q, page)
@@ -99,7 +122,7 @@ func (u *U) searchBackendCall(b SearchBackend, q string, page int) (posts []jx.M
 		return nil, "unavailable"
 	}
 	// пустой ответ не кэшируем: временный сбой площадки не должен держаться час
-	if len(posts) > 0 {
+	if key != "" && len(posts) > 0 {
 		u.CacheSet(u.Ctx, key, posts, postSearchCacheTTL)
 	}
 	return posts, searchBackendResultStatus(b.Name, posts, nil)
@@ -154,7 +177,7 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 	planned := map[string]int{}
 	var order []string
 	for _, b := range backends {
-		planned[b.Name] += min(len(b.Terms(plan)), 2)
+		planned[b.Name] += len(nativeSearchTerms(b.Terms(plan), off))
 		// YouTube, news and vc/dtf share a result category, not a rate limit.
 		// Run them independently so a slow YouTube lookup cannot starve RSS.
 		group := b.Platform
@@ -179,12 +202,12 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 			worker := u.App.User(ctx, u.ID, u.log)
 			worker.run = u.run
 			for _, b := range list {
-				terms := DiscoveryRotate(b.Terms(plan), off)
+				terms := nativeSearchTerms(b.Terms(plan), off)
 				page := 1
 				if b.Paged {
 					page = 1 + off%searchPageRotate
 				}
-				for _, q := range searchTerms(terms, 2) {
+				for _, q := range terms {
 					if ctx.Err() != nil {
 						return
 					}
