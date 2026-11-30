@@ -80,6 +80,8 @@ function registerForm() {
 // Load independent SDKs concurrently, but serialize session-creating requests.
 const sdkCache = new Map();
 let widgetGeneration = 0;
+let telegramAttempt = 0;
+let telegramFinishing = false;
 let vkInstance;
 let prepareQueue = Promise.resolve();
 function prepare(action) {
@@ -135,23 +137,68 @@ function providerHost(name, configured) {
 async function mountTelegram(host, generation) {
     const [config, sdk] = await Promise.all([prepare('telegram_widget_prepare'), telegramSDK()]);
     if (!currentWidget(host, generation)) return;
-    // The documented SDK opens Telegram's own authorization popup.
-    // No browser-side user data is accepted as identity.
-    const button=el('button',{type:'button',className:'tg-auth-button auth-telegram-button',textContent:'Войти через Telegram'});
+    const button = el('button', {type:'button', className:'tg-auth-button auth-telegram-button', textContent:'Войти через Telegram'});
     button.setAttribute('data-style','rounded');
-    host.replaceChildren(button);
-    let busyLogin=false;
-    const complete=async data=>{
-        if(!currentWidget(host,generation)||busyLogin)return;
-        if(!data?.id_token){authStatus('Вход через Telegram не подтверждён.');return;}
-        busyLogin=true;button.disabled=true;
-        try{
-            await api('telegram_widget_finish',{body:{id_token:data.id_token,nonce:config.nonce}});
-            location.reload();
-        }catch(error){authStatus(error.message);host.replaceChildren(el('button',{type:'button',className:'account-secondary',textContent:'Повторить вход через Telegram',onclick:()=>mountTelegram(host,generation).catch(err=>widgetFailure(host,'Telegram',err,generation))}));}
-        finally{busyLogin=false;button.disabled=false;}
+    const note = el('p', {className:'auth-tg-caption', role:'status'});
+    host.replaceChildren(button, note);
+    let timer;
+    let activeAttempt = 0;
+    let callbackReceived = false;
+    const clearTimer = () => { clearTimeout(timer); timer = undefined; };
+    const retry = message => {
+        if (!currentWidget(host, generation)) return;
+        note.textContent = message;
+        button.textContent = 'Повторить вход через Telegram';
+        button.disabled = false;
+        button.onclick = () => {
+            ++telegramAttempt;
+            clearTimer();
+            button.disabled = true;
+            mountTelegram(host, generation).catch(error => widgetFailure(host, 'Telegram', error, generation));
+        };
     };
-    button.onclick=()=>sdk.auth({client_id:Number(config.client_id),scope:['profile'],lang:'ru',nonce:config.nonce},complete);
+    button.onclick = () => {
+        if (button.disabled || telegramFinishing) return;
+        activeAttempt = ++telegramAttempt;
+        callbackReceived = false;
+        button.disabled = true;
+        note.textContent = 'Подтвердите вход в Telegram и вернитесь в окно браузера.';
+        // Do not discard a valid late callback merely because a dialog was closed
+        // or a hint was shown; the backend still requires the exact browser session.
+        timer = setTimeout(() => {
+            if (!callbackReceived && activeAttempt === telegramAttempt) {
+                retry('Telegram ещё не передал результат в Posta. Вернитесь в окно входа Telegram; если оно закрыто, повторите вход.');
+            }
+        }, 45000);
+        const complete = async data => {
+            if (activeAttempt !== telegramAttempt || callbackReceived || telegramFinishing) return;
+            callbackReceived = true;
+            clearTimer();
+            if (!data?.id_token) {
+                retry(data?.error ? 'Telegram не завершил вход: ' + String(data.error).slice(0,180) : 'Telegram не передал токен входа.');
+                return;
+            }
+            telegramFinishing = true;
+            button.disabled = true;
+            note.textContent = 'Telegram подтвердил вход. Создаём сессию Posta…';
+            try {
+                const result = await api('telegram_widget_finish', {body:{id_token:data.id_token,nonce:config.nonce}});
+                if (result.status !== 'done') throw new Error('Сервер не подтвердил завершение входа.');
+                const auth = await api('auth_status');
+                if (!auth.logged_in || !auth.telegram) throw new Error('Сессия создана, но браузер не сохранил вход. Проверьте cookies для posta.rocks.');
+                location.reload();
+            } catch (error) {
+                authStatus(error.message);
+                retry(error.message);
+            } finally { telegramFinishing = false; }
+        };
+        try {
+            sdk.auth({client_id:Number(config.client_id),scope:['profile'],lang:'ru',nonce:config.nonce},complete);
+        } catch (error) {
+            clearTimer();
+            retry('Не удалось открыть Telegram: '+error.message);
+        }
+    };
 }
 
 // Server supplies a fresh PKCE state and authorization URL even if both CDNs

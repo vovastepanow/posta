@@ -9,6 +9,7 @@ import (
  "encoding/json"
  "errors"
  "io"
+ "log"
  "math/big"
  "net/http"
  "net/url"
@@ -37,17 +38,33 @@ func telegramWidgetPrepare(c *Ctx)(any,error){
  return jx.M{"client_id":id,"nonce":nonce},nil
 }
 func telegramWidgetFinish(c *Ctx)(any,error){
+ return telegramWidgetFinishWithVerifier(c,verifyTelegramID)
+}
+
+type telegramTokenVerifier func(context.Context,string,string)(tgClaims,error)
+
+// Keep the production verifier fixed while exercising the entire session
+// completion path with locally signed JWTs in integration tests.
+func telegramWidgetFinishWithVerifier(c *Ctx,verify telegramTokenVerifier)(any,error){
  ctx:=c.R.Context()
  id:=c.A.TelegramLoginClientID(ctx)
  nonce,token:=c.Str("nonce"),c.Str("id_token")
- if c.U==nil||c.SID==""||id==""||len(nonce)!=64||token==""||len(token)>32768{return nil,fail(400,"Сессия входа истекла.")}
+ if c.U==nil||c.SID==""{return nil,fail(401,"Браузер потерял сессию входа Posta. Разрешите cookies и повторите вход.")}
+ if id==""||len(nonce)!=64||token==""||len(token)>32768{return nil,fail(400,"Некорректные данные входа Telegram.")}
  hash:=sha256.Sum256([]byte(c.SID))
  var raw []byte
  err:=c.A.DB.Pool.QueryRow(ctx,`DELETE FROM kv WHERE key=$1 AND expires_at>$2 AND value->>'uid'=$3 AND value->>'session'=$4 AND value->>'client_id'=$5 RETURNING value`,"tg_widget:"+nonce,now(),c.U.ID,b64url(hash[:]),id).Scan(&raw)
  if err!=nil{return nil,fail(401,"Сессия входа истекла. Откройте окно заново.")}
  if strings.Count(token,".")!=2{return nil,fail(400,"Некорректный токен Telegram.")}
- claims,err:=verifyTelegramID(ctx,token,id)
- if err!=nil||claims.Nonce!=nonce{return nil,fail(401,"Telegram не подтвердил вход.")}
+ claims,err:=verify(ctx,token,id)
+ if err!=nil{
+  log.Printf("Telegram widget: token verification failed: %v",err)
+  return nil,fail(401,"Posta не смогла проверить токен Telegram: %s",err.Error())
+ }
+ if claims.Nonce!=nonce{
+  log.Print("Telegram widget: nonce mismatch")
+  return nil,fail(401,"Telegram вернул неверный или отсутствующий nonce. Повторите вход.")
+ }
  sid,err:=c.A.CompleteSocialLogin(ctx,c.U.ID,c.SID,"telegram",strconv.FormatInt(claims.ID,10),claims.Name,claims.Username)
  if err!=nil{return nil,err}
  c.setSessionCookie(sid)
@@ -114,12 +131,12 @@ func verifyTelegramID(ctx context.Context,token,id string)(tgClaims,error){
  var keys struct{Keys []tgKey `json:"keys"`}
  req,err:=http.NewRequestWithContext(ctx,"GET",tgIssuer+"/.well-known/jwks.json",nil)
  if err!=nil{return tgClaims{},err}
- if err=oidcJSON(req,&keys);err!=nil{return tgClaims{},err}
+ if err=oidcJSON(req,&keys);err!=nil{return tgClaims{},errors.New("сервер не получил открытые ключи Telegram")}
  return verifyTelegramJWT(token,id,keys.Keys,time.Now().Unix())
 }
 func verifyTelegramJWT(token,id string,keys []tgKey,now int64)(tgClaims,error){
  var claims tgClaims
- bad:=errors.New("invalid Telegram ID token")
+ bad:=errors.New("некорректный JWT")
  parts:=strings.Split(token,".")
  if len(parts)!=3||len(token)>32768{return claims,bad}
  decode:=base64.RawURLEncoding.DecodeString
@@ -137,10 +154,12 @@ func verifyTelegramJWT(token,id string,keys []tgKey,now int64)(tgClaims,error){
   if exponent<3||exponent%2==0{continue}
   if rsa.VerifyPKCS1v15(&rsa.PublicKey{N:new(big.Int).SetBytes(n),E:exponent},crypto.SHA256,digest[:],sig)==nil{verified=true;break}
  }
- if !verified{return claims,bad}
+ if !verified{return claims,errors.New("не совпала подпись RS256")}
  payload,err:=decode(parts[1]);if err!=nil||json.Unmarshal(payload,&claims)!=nil{return claims,bad}
  var aud string
  if json.Unmarshal(claims.Aud,&aud)!=nil{var a []string;if json.Unmarshal(claims.Aud,&a)!=nil||len(a)!=1{return claims,bad};aud=a[0]}
- if claims.Iss!=tgIssuer||aud!=id||claims.Sub==""||claims.ID<=0||claims.Exp<=now||claims.Iat<=0||claims.Iat>now+60||claims.Iat<now-600{return claims,bad}
+ if claims.Iss!=tgIssuer||aud!=id{return claims,errors.New("не совпал издатель или Client ID")}
+ if claims.Sub==""||claims.ID<=0{return claims,errors.New("нет подтверждённого ID пользователя")}
+ if claims.Exp<=now||claims.Iat<=0||claims.Iat>now+60||claims.Iat<now-600{return claims,errors.New("срок действия токена или время сервера неверны")}
  return claims,nil
 }

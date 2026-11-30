@@ -892,6 +892,7 @@ try{
     await modal.locator('#auth-status').filter({hasText:'Telegram test rejection'}).waitFor({state:'visible'});
     assert.deepEqual(tgBody,{id_token:'test-token',nonce:'test-nonce'});
     assert.equal(await publicPage.evaluate(()=>window.tgOptions.nonce),'test-nonce');
+    assert.ok(await modal.getByRole('button',{name:'Повторить вход через Telegram'}).isVisible());
     await modal.getByRole('button',{name:'Нет аккаунта? Зарегистрироваться'}).click();
     assert.ok(await modal.getByRole('heading',{name:'Регистрация в Posta'}).isVisible());
     assert.ok(await modal.getByLabel('Повторите пароль').isVisible());
