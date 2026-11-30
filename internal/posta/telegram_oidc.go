@@ -16,11 +16,37 @@ func (a *App) TelegramOIDC(ctx context.Context)(string,string){
  return id,secret
 }
 // The official browser SDK returns a signed ID token; no client secret is needed.
-func (a *App) TelegramLoginClientID(ctx context.Context)string{
- id:=strings.TrimSpace(os.Getenv("POSTA_TELEGRAM_LOGIN_CLIENT_ID"))
- if id=="" {id=jx.Str(KV(a,ctx,"telegram_oidc",jx.M(nil)),"client_id")}
- if !regexp.MustCompile(`^[1-9][0-9]{0,15}$`).MatchString(id){return ""}
- return id
+func (a *App) TelegramLoginClientID(ctx context.Context) string {
+	id := strings.TrimSpace(os.Getenv("POSTA_TELEGRAM_LOGIN_CLIENT_ID"))
+	if id == "" && a.DB != nil {
+		id = strings.TrimSpace(jx.Str(KV(a, ctx, "telegram_oidc", jx.M(nil)), "client_id"))
+	}
+	// Public Login Widget Client ID for the operator's production domain.
+	if id == "" && strings.TrimRight(strings.TrimSpace(a.Cfg.PublicURL), "/") == "https://posta.rocks" {
+		id = "9281145501"
+	}
+	if !regexp.MustCompile(`^[1-9][0-9]{0,15}package posta
+
+import (
+ "context"
+ "os"
+ "regexp"
+ "strings"
+ "posta/internal/jx"
+)
+
+func (a *App) TelegramOIDC(ctx context.Context)(string,string){
+ d:=KV(a,ctx,"telegram_oidc",jx.M(nil))
+ id:=jx.Str(d,"client_id")
+ secret,ok:=a.decryptAny(jx.Str(d,"secret_enc"),"telegram_oidc")
+ if !ok || id=="" || secret=="" {return "",""}
+ return id,secret
+}
+// The official browser SDK returns a signed ID token; no client secret is needed.
+).MatchString(id) {
+		return ""
+	}
+	return id
 }
 func (a *App) TelegramOIDCConfigured(ctx context.Context)bool{
  return a.TelegramLoginClientID(ctx)!="" && strings.HasPrefix(a.Cfg.PublicURL,"https://")
