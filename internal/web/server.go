@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -108,7 +109,28 @@ func (s *Server) Handler() http.Handler {
 	if base := strings.TrimRight(cfg.BasePath, "/"); base != "" {
 		h = http.StripPrefix(base, mux)
 	}
-	return securityHeaders(withBuildRevision(h, runningBuildRevision()))
+	return securityHeaders(withBuildRevision(canonicalHost(h, cfg.PublicURL), runningBuildRevision()))
+}
+
+// Redirect only the known www alias of the configured public HTTPS host.
+// Never derive the destination from the client's Host or forwarded headers.
+func canonicalHost(h http.Handler, publicURL string) http.Handler {
+	u, err := url.Parse(publicURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || strings.HasPrefix(strings.ToLower(u.Hostname()), "www.") {
+		return h
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if name, _, err := net.SplitHostPort(host); err == nil {
+			host = name
+		}
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.EqualFold(host, "www."+u.Hostname()) {
+			dest := url.URL{Scheme: "https", Host: u.Host, Path: r.URL.Path, RawPath: r.URL.RawPath, RawQuery: r.URL.RawQuery}
+			http.Redirect(w, r, dest.String(), http.StatusMovedPermanently)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // Read the executing binary's build metadata, never the mutable checkout.

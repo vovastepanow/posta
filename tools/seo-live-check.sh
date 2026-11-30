@@ -15,6 +15,10 @@ check() {
   if grep -Ei '^X-Robots-Tag:.*(noindex|none)' "$tmp/headers"; then fail=1; return 1; fi
   if grep -qi '^Set-Cookie:' "$tmp/headers"; then echo 'Unexpected session cookie on public page'; fail=1; return 1; fi
 }
+if check "$base/" 'Posta SEO diagnostics'; then
+  grep -Fq 'rel="canonical" href="https://posta.rocks/"' "$tmp/body" || { echo 'Missing homepage canonical (possibly old deployment)'; fail=1; }
+  grep -qi '<h1>' "$tmp/body" || { echo 'Missing homepage H1'; fail=1; }
+fi
 if check "$base/robots.txt" 'Posta SEO diagnostics'; then
   grep -Fq "Sitemap: $base/sitemap.xml" "$tmp/body" || { echo 'Missing sitemap directive'; fail=1; }
   if grep -Eq '^Disallow:[[:space:]]*/[[:space:]]*$' "$tmp/body"; then echo 'Root crawl restriction found'; fail=1; fi
@@ -35,6 +39,9 @@ if check "$base/sitemap.xml" 'Posta SEO diagnostics'; then
 fi
 for url in http://posta.rocks/ https://www.posta.rocks/; do
   echo "Redirect check: $url"
-  curl -sS -L --max-redirs 5 --connect-timeout 8 --max-time 25 -o /dev/null -w '%{http_code} %{url_effective}\n' "$url" || true
+  if result=$(curl -sS -L --max-redirs 5 --connect-timeout 8 --max-time 25 -o /dev/null -w '%{http_code} %{url_effective}' "$url"); then
+    echo "$result"
+    if [[ "$result" != "200 $base/" ]]; then echo 'Canonical redirect not confirmed'; fail=1; fi
+  else fail=1; fi
 done
 exit "$fail"

@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/xml"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -44,6 +45,26 @@ func TestSEOCanonicalSitemap(t *testing.T) {
 		h.ServeHTTP(w, httptest.NewRequest("GET", "https://posta.rocks"+path, nil))
 		if w.Code != 404 {
 			t.Fatalf("unexpected public path %s: %d", path, w.Code)
+		}
+	}
+}
+
+func TestSEOCanonicalHost(t *testing.T) {
+	h := canonicalHost(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }), "https://posta.rocks")
+	for _, tc := range []struct {
+		method, target, location string
+		status int
+	}{
+		{"GET", "https://www.posta.rocks/features/search.html?q=x", "https://posta.rocks/features/search.html?q=x", 301},
+		{"HEAD", "https://www.posta.rocks/", "https://posta.rocks/", 301},
+		{"GET", "https://posta.rocks/", "", 200},
+		{"GET", "http://127.0.0.1:8090/", "", 200},
+		{"POST", "https://www.posta.rocks/api", "", 200},
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, nil))
+		if w.Code != tc.status || w.Header().Get("Location") != tc.location {
+			t.Fatalf("%s %s: %d %q", tc.method, tc.target, w.Code, w.Header().Get("Location"))
 		}
 	}
 }
