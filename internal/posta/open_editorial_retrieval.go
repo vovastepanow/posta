@@ -34,20 +34,46 @@ func scoreOpenRetrievalPilot(rows []publicInventoryCandidate,labels map[string]b
 // The exact production lexical SELECT is executed against a small CTE, not
 // inserted into the shared inventory. No temporary table or cache writes.
 func openEditorialFrozenSearch(ctx context.Context,q db.Querier,posts []jx.M,term string) ([]publicInventoryCandidate,error) {
+	return openEditorialFrozenSearchWith(ctx,q,posts,publicInventorySearchSQL,term,100)
+}
+
+func openEditorialFrozenSearchWith(ctx context.Context,q db.Querier,posts []jx.M,querySQL,term string,limit int) ([]publicInventoryCandidate,error) {
 	const prefix = `WITH public_posts AS (
 		SELECT 'audit'::text AS source_key,'RSS'::text AS platform,
 			value->>'url' AS post_key,value AS data,0::bigint AS last_seen,
 			'[]'::jsonb AS media_safety_review
 		FROM jsonb_array_elements($4::jsonb)
 	), `
-	sql:=prefix+strings.TrimPrefix(publicInventorySearchSQL,"WITH ")
-	return inventoryBenchmarkRead(ctx,q,sql,term,[]string{"audit"},100,jx.Marshal(posts))
+	sql:=prefix+strings.TrimPrefix(querySQL,"WITH ")
+	return inventoryBenchmarkRead(ctx,q,sql,term,[]string{"audit"},limit,jx.Marshal(posts))
+}
+
+// Replay the text-index path without a query-planning model. Exclude vector
+// and media retrieval so the small frozen text cohort has a clear scope.
+func openEditorialFrozenFallback(u *U,posts []jx.M,query string,literal []publicInventoryCandidate) ([]publicInventoryCandidate,error) {
+	var lists [][]publicInventoryCandidate
+	query=normalizeSearchIntent(query)
+	plan:=queryPlanFallbackForMode(query,true)
+	for _,term:=range publicInventoryTerms(query,topicInventoryVariants(query,plan,nil)) {
+		if u.TopicIsRestricted(term) {continue}
+		if term==query {lists=append(lists,literal);continue}
+		rows,err:=openEditorialFrozenSearch(u.Ctx,u.DB.Pool,posts,term)
+		if err!=nil {return nil,err}
+		lists=append(lists,rows)
+	}
+	if subject:=publicInventoryRecallSubject(query); publicInventoryListsEmpty(lists) && subject!="" && !u.TopicIsRestricted(subject) {
+		rows,err:=openEditorialFrozenSearchWith(u.Ctx,u.DB.Pool,posts,publicInventoryLooseSearchSQL,subject,24)
+		if err!=nil {return nil,err}
+		lists=append(lists,rows)
+	}
+	return rankPublicInventory(lists...),nil
 }
 
 type openEditorialRetrievalRow struct {
 	Query string `json:"query"`
 	Outcome string `json:"outcome"`
 	Literal *openRetrievalPilotScore `json:"literal,omitempty"`
+	Fallback *openRetrievalPilotScore `json:"fallback,omitempty"`
 	Planned *openRetrievalPilotScore `json:"planned,omitempty"`
 }
 
@@ -77,13 +103,17 @@ func runOpenEditorialRetrieval(u *U,cases []openPilotCase,stop func() bool,progr
 		if err!=nil {row.Outcome="database_unavailable";status="partial";continue}
 		base:=scoreOpenRetrievalPilot(literal,labels[query],10)
 		row.Literal=&base
+		fallback,err:=openEditorialFrozenFallback(u,posts,query,literal)
+		if err!=nil {row.Outcome="database_unavailable";status="partial";continue}
+		score:=scoreOpenRetrievalPilot(fallback,labels[query],10)
+		row.Fallback=&score
 	}
 	progress(rows)
 	modelUnavailable:=false
 	for i,query:=range queries {
 		if u.Ctx.Err()!=nil {status="budget_or_time_limit";break}
 		row:=&rows[i]
-		if row.Literal==nil {continue}
+		if row.Literal==nil || row.Fallback==nil {continue}
 		if modelUnavailable {
 			row.Outcome="model_unavailable"
 			status="partial"

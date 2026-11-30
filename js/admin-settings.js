@@ -169,6 +169,7 @@ function renderEditorialAudit(report) {
         summary('Текст', report.text_metrics), summary('Изображения', report.image_metrics),
         `Статусы: ${report.text_status || '—'} / ${report.image_status || '—'}`,
         `Буквальный поиск: ${retrievalSummary('literal')}`,
+        `Текстовый поиск без планировщика: ${retrievalSummary('fallback')}`,
         `Планирование поиска: ${retrievalSummary('planned')} (${report.retrieval_status || '—'})`,
         'Неопределённые ответы не считаются отказами.'].join(' · ');
 }

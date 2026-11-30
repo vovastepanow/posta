@@ -109,8 +109,7 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	// bounded disjunctive search of the explicit subject, within the same
 	// SQL deadline. These candidates still require the full editorial intent.
 	if ctx.Err() == nil && publicInventoryListsEmpty(lists) {
-		subject := normalizeSearchIntent(TopicBase(query))
-		if len(strings.Fields(subject)) > 1 && !u.TopicIsRestricted(subject) {
+		if subject := publicInventoryRecallSubject(query); subject != "" && !u.TopicIsRestricted(subject) {
 			if len(allowed) > 0 {
 				lists = append(lists, u.searchPublicLexicalWith(ctx, publicInventoryFreshLooseSearchSQL, subject, allowed, 24))
 			}
@@ -152,6 +151,14 @@ func publicInventoryTerms(query string, variants []string) []string {
 		}
 	}
 	return terms
+}
+
+func publicInventoryRecallSubject(query string) string {
+	subject := normalizeSearchIntent(TopicBase(query))
+	if len(strings.Fields(subject)) < 2 {
+		return ""
+	}
+	return subject
 }
 
 func publicInventoryListsEmpty(lists [][]publicInventoryCandidate) bool {

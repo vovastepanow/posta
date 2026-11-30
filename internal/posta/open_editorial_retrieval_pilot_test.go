@@ -85,7 +85,10 @@ func TestOpenEditorialLexicalPilotPostgres(t *testing.T) {
 		if err!=nil {t.Fatal(err)}
 		if !jx.Equal(scoreOpenRetrievalPilot(frozen,labels[query],100),scoreOpenRetrievalPilot(strict,labels[query],100)) {t.Fatal("frozen read-only search differs from indexed query")}
 		known:=labels[query]
+		fallback,err:=openEditorialFrozenFallback(a.User(ctx,"",nil),posts,query,frozen)
+		if err!=nil {t.Fatal(err)}
 		report[query]=map[string]openRetrievalPilotScore{
+			"production_no_planner_top10":scoreOpenRetrievalPilot(fallback,known,10),
 			"strict_top10":scoreOpenRetrievalPilot(strict,known,10),
 			"manual_bilingual_top10":scoreOpenRetrievalPilot(translated,known,10),
 			"manual_bilingual_all":scoreOpenRetrievalPilot(translated,known,100),
@@ -155,7 +158,7 @@ func TestOpenEditorialRetrievalPlannerPostgres(t *testing.T) {
 	u:=a.User(llm.WithCallGate(ctx,openEditorialAuditGate(&attempts,1)),"",nil)
 	status:=runOpenEditorialRetrieval(u,cases,func()bool{return attempts>=1},func(r []openEditorialRetrievalRow){rows=r})
 	if status!="completed" || calls!=1 || attempts!=1 || len(rows)!=1 ||
-		rows[0].Literal==nil || rows[0].Planned==nil ||
+		rows[0].Literal==nil || rows[0].Fallback==nil || rows[0].Planned==nil ||
 		rows[0].Literal.RetrievedPositive!=0 || rows[0].Planned.RetrievedPositive!=3 {
 		t.Fatalf("status=%s calls=%d attempts=%d rows=%+v",status,calls,attempts,rows)
 	}
@@ -172,7 +175,7 @@ func TestOpenEditorialRetrievalPlannerPostgres(t *testing.T) {
 		t.Fatalf("unavailable planning should remain unknown: status=%s rows=%+v",status,rows)
 	}
 	for _,row:=range rows {
-		if row.Literal==nil || row.Planned!=nil {
+		if row.Literal==nil || row.Fallback==nil || row.Planned!=nil {
 			t.Fatalf("missing literal baseline or fabricated planning score: %+v",row)
 		}
 	}

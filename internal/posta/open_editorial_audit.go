@@ -382,6 +382,9 @@ func (a *App) StartOpenEditorialAudit(ctx context.Context) (openEditorialAuditRe
 					if rows[i].Literal==nil && i<len(report.RetrievalRows) && report.RetrievalRows[i].Query==rows[i].Query {
 						rows[i].Literal=report.RetrievalRows[i].Literal
 					}
+					if rows[i].Fallback==nil && i<len(report.RetrievalRows) && report.RetrievalRows[i].Query==rows[i].Query {
+						rows[i].Fallback=report.RetrievalRows[i].Fallback
+					}
 				}
 				report.RetrievalRows=rows
 				persist()
