@@ -214,6 +214,9 @@ func TestAutopilotPublisherSearchDoesNotLearnFromUnknownBravePage(t *testing.T) 
 	if got := autopilotPublisherSearchStatus(primary, PlatformTelegram); got != "unavailable" {
 		t.Fatalf("unknown markup treated as %s", got)
 	}
+	if autopilotPublisherSearchResponseValid(primary) {
+		t.Fatal("unknown consent page counted as recognized provider response")
+	}
 	primary.Bytes = []byte("<html>No results found for your query</html>")
 	if got := autopilotPublisherSearchStatus(primary, PlatformTelegram); got != "empty" {
 		t.Fatalf("explicit empty result treated as %s", got)

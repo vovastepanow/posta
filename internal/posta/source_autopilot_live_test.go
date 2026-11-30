@@ -498,7 +498,12 @@ func TestAutopilotLiveSearchLinkComparison(t *testing.T) {
 		if ctx.Err() != nil {
 			break
 		}
-		res := u.autopilotPublisherSearch(tc.query, tc.platform)
+		res := u.autopilotPublisherSearchObserved(tc.query, tc.platform, func(provider string, response FetchResultURL) {
+			doc := autopilotReadSearchDocument(response, tc.platform)
+			candidates, status := doc.assess(tc.platform)
+			t.Logf("LIVE PROVIDER: query=%q provider=%s HTTP=%d recognized=%t links=%d target_candidates=%d status=%s",
+				tc.query, provider, response.Status, doc.valid, len(doc.links), len(candidates), status)
+		})
 		if !autopilotPublisherSearchResponseValid(res) {
 			t.Logf("LIVE SEARCH: query=%q unavailable HTTP=%d", tc.query, res.Status)
 			continue
@@ -533,7 +538,7 @@ func TestAutopilotLiveSearchLinkComparison(t *testing.T) {
 		t.Logf("LIVE SEARCH: query=%q provider=%s legacy=%d direct=%d ids=%v", tc.query, p.Host, len(old), len(newIDs), newIDs[:min(len(newIDs), 8)])
 	}
 	if available == 0 {
-		t.Skip("anonymous search provider unavailable; no live comparison can be claimed")
+		t.Fatal("all anonymous search providers unavailable; no live comparison can be claimed")
 	}
 	if found == 0 {
 		t.Fatalf("external site search yielded no publishers (unavailable or ignored site filter=%d/%d); native discovery is tested separately", unavailableSiteSearch, available)

@@ -46,8 +46,33 @@ func (u *U) autopilotSearchFetch(pause *searchProviderPause, raw string, maxByte
 var autopilotDuckDuckGoPause = searchProviderPause{key: "autopilot_ddg_search_pause_until"}
 
 func (u *U) autopilotPublisherSearch(query, platform string) FetchResultURL {
-	result := autopilotPublisherSearchWith(query, platform, u.autopilotBraveSearch, u.autopilotTikTokBingFetch)
-	return autopilotPublisherSearchLastResort(result, query, platform, u.autopilotDuckDuckGoSearch)
+	return u.autopilotPublisherSearchObserved(query, platform, nil)
+}
+
+// An isolated live test can inspect every attempted provider, including a
+// rejected fallback that would otherwise be hidden by the selected result.
+// Production uses the same bounded chain without retaining raw diagnostics.
+func (u *U) autopilotPublisherSearchObserved(query, platform string, observe func(string, FetchResultURL)) FetchResultURL {
+	report := func(provider string, r FetchResultURL) FetchResultURL {
+		if observe != nil {
+			observe(provider, r)
+		}
+		return r
+	}
+	result := autopilotPublisherSearchWith(query, platform,
+		func(q string) FetchResultURL {
+			return report("brave-html", u.autopilotBraveSearch(q))
+		},
+		func(raw string, maxBytes int64, timeout time.Duration, ua string) FetchResultURL {
+			provider := "bing-html"
+			if p, err := url.Parse(raw); err == nil && p.Query().Get("format") == "rss" {
+				provider = "bing-rss"
+			}
+			return report(provider, u.autopilotTikTokBingFetch(raw, maxBytes, timeout, ua))
+		})
+	return autopilotPublisherSearchLastResort(result, query, platform, func(q string) FetchResultURL {
+		return report("ddg-html", u.autopilotDuckDuckGoSearch(q))
+	})
 }
 
 func (u *U) autopilotDuckDuckGoSearch(query string) FetchResultURL {
@@ -146,7 +171,7 @@ func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSea
 		if strings.Contains(lower, "captcha") || strings.Contains(lower, "challenge_required") {
 			return autopilotSearchDocument{}
 		}
-		d := autopilotSearchDocument{valid: true, empty: strings.Contains(lower, "no results found for")}
+		d := autopilotSearchDocument{empty: strings.Contains(lower, "no results found for")}
 		z := html.NewTokenizer(strings.NewReader(string(r.Bytes)))
 		for {
 			t := z.Next()
@@ -167,6 +192,7 @@ func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSea
 				}
 			}
 		}
+		d.valid = len(d.links) > 0 || d.empty
 		return d
 	case "www.bing.com":
 		doc := rssLoad(r.Bytes)
