@@ -223,7 +223,22 @@ func TestAutopilotBlueskyFallbackRotatesPastInactiveAuthors(t *testing.T) {
 	}
 	visited = nil
 	posts, err = autopilotBlueskyAuthorFallbackAt("astronomy", at.Unix(), 1, fetch)
-	if err != nil || len(posts) != 1 || len(visited) != 6 || visited[0] != jx.Str(actors[1], "did") {
+	if err != nil || len(posts) != 1 || len(visited) != 6 || visited[0] != jx.Str(actors[6], "did") {
 		t.Fatalf("later active author starved: posts=%d visited=%v err=%v", len(posts), visited, err)
+	}
+}
+
+func TestAutopilotBlueskyAuthorWindowsCoverDirectoryAndShift(t *testing.T) {
+	for _, tc := range []struct {
+		count int
+		turn int64
+		want int
+	}{
+		{0, 0, 0}, {1, 100, 0}, {12, 0, 0}, {12, 1, 6}, {12, 2, 1}, {12, 3, 7},
+		{8, 1, 6}, {8, 2, 1}, {5, 1, 1}, {12, -1, 0},
+	} {
+		if got := autopilotBlueskyAuthorOffset(tc.count, tc.turn); got != tc.want {
+			t.Errorf("count=%d turn=%d offset=%d want=%d", tc.count, tc.turn, got, tc.want)
+		}
 	}
 }

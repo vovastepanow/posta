@@ -254,6 +254,20 @@ func autopilotBlueskyAuthorFallback(query string, at int64, fetch func(string)([
 	return autopilotBlueskyAuthorFallbackAt(query, at, 0, fetch)
 }
 
+const autopilotBlueskyAuthorWindow = 6
+
+// Explore a whole new window on the next pass instead of spending five
+// of six requests on the same authors. Shift subsequent rounds by one
+// so early success cannot permanently hide the end of a window.
+func autopilotBlueskyAuthorOffset(count int, turn int64) int {
+	if count <= 1 {
+		return 0
+	}
+	turn = max(int64(0), turn)
+	windows := int64((count + autopilotBlueskyAuthorWindow - 1) / autopilotBlueskyAuthorWindow)
+	return int((turn%windows*autopilotBlueskyAuthorWindow + (turn/windows)%int64(count)) % int64(count))
+}
+
 func autopilotBlueskyAuthorFallbackAt(query string, at, turn int64, fetch func(string) ([]byte, error)) ([]jx.M, error) {
 	body,err := fetch(autopilotBlueskyAPI+"app.bsky.actor.searchActors?limit=12&q="+url.QueryEscape(query))
 	if err!=nil {
@@ -274,7 +288,7 @@ func autopilotBlueskyAuthorFallbackAt(query string, at, turn int64, fetch func(s
 	// can put inactive accounts first forever, hiding recent publishers.
 	// Keep the same six-fetch cap and original-post identity checks.
 	if len(actors) > 1 {
-		offset := int(max(int64(0), turn) % int64(len(actors)))
+		offset := autopilotBlueskyAuthorOffset(len(actors), turn)
 		actors = append(append([]DiscoveryCandidate(nil), actors[offset:]...), actors[:offset]...)
 	}
 	seen := map[string]bool{}
@@ -290,7 +304,7 @@ func autopilotBlueskyAuthorFallbackAt(query string, at, turn int64, fetch func(s
 		// The previous three-author cap often exhausted the entire
 		// search on inactive accounts. Stop early when diverse useful
 		// material is available, otherwise inspect at most six authors.
-		if attempted >= 6 || (len(out) >= 6 && usefulAuthors >= 3) {
+		if attempted >= autopilotBlueskyAuthorWindow || (len(out) >= 6 && usefulAuthors >= 3) {
 			break
 		}
 		attempted++

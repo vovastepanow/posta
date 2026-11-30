@@ -713,7 +713,7 @@ func TestAutopilotLiveBlueskyAuthorFallback(t *testing.T) {
 	_,globalErr:=u.autopilotBlueskySearchData("software engineering")
 	t.Logf("BLUESKY GLOBAL: error=%v",globalErr)
 	at := time.Now().Unix()
-	posts,err:=autopilotBlueskyAuthorFallback("software engineering",at,func(raw string)([]byte,error){
+	fetch:=func(raw string)([]byte,error){
 		p,_:=url.Parse(raw)
 		body,err:=u.autopilotBlueskyFeedJSON(raw)
 		t.Logf("BLUESKY AUTHOR API: endpoint=%s bytes=%d error=%v",p.Path,len(body),err)
@@ -759,8 +759,13 @@ func TestAutopilotLiveBlueskyAuthorFallback(t *testing.T) {
 			}
 		}
 		return body,err
-	})
-	t.Logf("BLUESKY FALLBACK: safe_recent_text_posts=%d error=%v",len(posts),err)
+	}
+	posts,err:=autopilotBlueskyAuthorFallbackAt("software engineering",at,0,fetch)
+	t.Logf("BLUESKY FALLBACK: window=0 safe_recent_text_posts=%d error=%v",len(posts),err)
+	if err==nil && len(posts)==0 && ctx.Err()==nil {
+		posts,err=autopilotBlueskyAuthorFallbackAt("software engineering",at,1,fetch)
+		t.Logf("BLUESKY FALLBACK: window=1 safe_recent_text_posts=%d error=%v",len(posts),err)
+	}
 	if err!=nil || len(posts)==0 {
 		t.Skip("author fallback could not produce independently assessable recent text in this environment")
 	}
