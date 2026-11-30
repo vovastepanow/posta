@@ -19,7 +19,7 @@ let adminCurrent = 'control';
 let vkMessage = '';
 const qrPoll = createPoller();
 // Login lives in an independent module; re-export for older cached entrypoints.
-export { renderAuth, cancelAuthPolling } from './auth-dialog.js?v=oidc-1';
+export { renderAuth, cancelAuthPolling } from './auth-dialog.js?v=widgets-1';
 let telegramUserConnected = false;
 let telegramAccountLoaded = false;
 let telegramAuthDone = null;

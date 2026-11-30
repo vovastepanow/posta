@@ -243,3 +243,5 @@ body:not(.is-owner) .owner-only { display:none !important; }
 
 .posta-auth-dialog .auth-vk-button{background:#0077ff;color:#fff;}
 .posta-auth-dialog .auth-vk-button:hover{background:#0064d9;}
+
+.auth-provider-widgets{display:grid;gap:10px;min-width:0}.auth-provider-host{min-height:44px;width:100%;display:grid;align-content:center;text-align:center;font-size:13px;color:#777}.auth-provider-host iframe{max-width:100%;border:0}.auth-provider-host .tg-auth-button{width:100%;min-height:44px}

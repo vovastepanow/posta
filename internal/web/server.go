@@ -179,6 +179,7 @@ func securityHeaders(h http.Handler) http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
 		h.ServeHTTP(w, r)
 	})
 }
@@ -376,7 +377,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 // authActions — работают без профиля: вход и проверка, что за браузер.
 var authActions = map[string]bool{"auth_status": true, "guest_start": true, "password_login": true, "password_register": true, "login_start": true, "login_status": true, "radar_access": true,
-	"network_oauth_callback": true, "vk_oauth_callback": true, "vk_login_prepare": true, "telegram_oidc_start": true, "telegram_oidc_callback": true}
+	"network_oauth_callback": true, "vk_oauth_callback": true, "vk_login_prepare": true, "telegram_oidc_start": true, "telegram_oidc_callback": true, "telegram_widget_prepare":true, "telegram_widget_finish":true}
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
@@ -478,7 +479,7 @@ func (s *Server) bindUser(c *Ctx) error {
 		if res.UID != "" && !s.A.UserHasIdentity(ctx, res.UID) {
 			if s.A.GuestActive(ctx, res.UID) && !s.A.IsOwner(ctx, res.UID) {
 				c.Guest = true
-			} else if !contains([]string{"login_start", "login_status", "vk_login_prepare", "vk_oauth_callback", "telegram_oidc_start", "telegram_oidc_callback"}, c.Action) || s.A.IsOwner(ctx, res.UID) {
+			} else if !contains([]string{"login_start", "login_status", "vk_login_prepare", "vk_oauth_callback", "telegram_oidc_start", "telegram_oidc_callback", "telegram_widget_prepare", "telegram_widget_finish"}, c.Action) || s.A.IsOwner(ctx, res.UID) {
 				res.UID = ""
 			}
 		}
@@ -503,8 +504,8 @@ func (s *Server) bindUser(c *Ctx) error {
 		if !authActions[c.Action] {
 			return fail(401, "Войдите в Posta, чтобы продолжить.")
 		}
-		if c.Action == "login_start" || c.Action == "vk_login_prepare" || c.Action == "telegram_oidc_start" {
-			if (c.Action == "login_start" && s.A.TelegramLoginBot(ctx) == nil) || (c.Action == "vk_login_prepare" && !s.A.VKOAuthConfigured()) || (c.Action == "telegram_oidc_start" && !s.A.TelegramOIDCConfigured(ctx)) {
+		if c.Action == "login_start" || c.Action == "vk_login_prepare" || c.Action == "telegram_oidc_start" || c.Action == "telegram_widget_prepare" {
+			if (c.Action == "login_start" && s.A.TelegramLoginBot(ctx) == nil) || (c.Action == "vk_login_prepare" && !s.A.VKOAuthConfigured()) || ((c.Action == "telegram_oidc_start" || c.Action == "telegram_widget_prepare") && !s.A.TelegramOIDCConfigured(ctx)) {
 				return fail(400, "Этот способ входа не настроен.")
 			}
 			if public {

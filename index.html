@@ -25,14 +25,14 @@
 <meta name="theme-color" content="#101116">
 <style>html,body{background:#101116;color:#f3f3f5;color-scheme:dark;margin:0}</style>
 <link rel="preload" href="fonts/Rubik-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/shell.css?v=oidc-1">
+<link rel="stylesheet" href="css/shell.css?v=widgets-1">
 <link rel="stylesheet" href="css/app.css?v=dark-boot-1">
 <link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-components.css?v=dark-boot-1" media="not all">
 <link rel="stylesheet" data-app-style="css/home.css?v=dark-boot-1" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=oidc-3"}}</script>
-<script type="module" src="js/public-entry.js?v=oidc-2"></script>
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=widgets-1"}}</script>
+<script type="module" src="js/public-entry.js?v=widgets-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
 <link rel="stylesheet" href="css/server-version.css?v=1">
@@ -569,8 +569,8 @@
     </div>
     <div class="account-card">
       <h3>Вход через Telegram</h3>
-      <p class="account-muted">В <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> откройте Login Widget, добавьте https://posta.rocks и https://posta.rocks/index.php?action=telegram_oidc_callback в Allowed URLs. Укажите Client ID и Client Secret (RS256).</p>
-      <form id="admin-login-bot-form" class="telegram-form"><label>Client ID<input id="admin-login-client-id" inputmode="numeric" required maxlength="20"></label><label>Client Secret<input id="admin-login-bot-token" type="password" autocomplete="off" required maxlength="512"></label><button type="submit" class="primary-button">Подключить Telegram</button></form>
+      <p class="account-muted">В <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> откройте Login Widget, добавьте https://posta.rocks в Allowed URLs. Для виджета нужен только Client ID (RS256).</p>
+      <form id="admin-login-bot-form" class="telegram-form"><label>Client ID<input id="admin-login-client-id" inputmode="numeric" required maxlength="20"></label><label hidden>Client Secret<input id="admin-login-bot-token" type="password" autocomplete="off" maxlength="512"></label><button type="submit" class="primary-button">Подключить Telegram</button></form>
       <p id="admin-login-bot-note" class="account-muted" role="status"></p>
     </div>
     <div class="account-card"><h3>Вход через VK ID</h3><p class="account-muted">Создайте веб-приложение в VK ID и зарегистрируйте Redirect URI. ID приложения не является секретом.</p><form id="admin-vk-login-form" class="telegram-form"><label>Client ID<input id="admin-vk-login-id" required inputmode="numeric" maxlength="20"></label><button class="primary-button" type="submit">Подключить VK ID</button></form><p id="admin-vk-login-note" class="account-muted" role="status"></p></div>

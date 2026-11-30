@@ -22,7 +22,7 @@ func init() {
 
 	get("admin_login_bot", func(c *Ctx) (any, error) {
 		if err := ownerOnly(c); err != nil { return nil, err }
-		id,_ := c.A.TelegramOIDC(c.R.Context())
+		id := c.A.TelegramLoginClientID(c.R.Context())
 		return jx.M{"configured":c.A.TelegramOIDCConfigured(c.R.Context()),"client_id":id,"redirect_uri":telegramCallbackURL(c)}, nil
 	})
 	post("admin_login_bot_save", func(c *Ctx) (any, error) {

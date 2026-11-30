@@ -22,8 +22,35 @@ import (
 const tgIssuer="https://oauth.telegram.org"
 func telegramCallbackURL(c *Ctx)string{return strings.TrimRight(c.A.Cfg.PublicURL,"/")+"/index.php?action=telegram_oidc_callback"}
 func init(){
+ post("telegram_widget_prepare",telegramWidgetPrepare)
+ post("telegram_widget_finish",telegramWidgetFinish)
  post("telegram_oidc_start",telegramOIDCStart)
  get("telegram_oidc_callback",telegramOIDCCallback)
+}
+func telegramWidgetPrepare(c *Ctx)(any,error){
+ ctx:=c.R.Context()
+ id:=c.A.TelegramLoginClientID(ctx)
+ if !c.A.TelegramOIDCConfigured(ctx)||c.U==nil||c.SID==""{return nil,fail(400,"Telegram Login не настроен.")}
+ nonce:=randUID()+randUID()
+ hash:=sha256.Sum256([]byte(c.SID))
+ if err:=c.A.KVSet(ctx,"tg_widget:"+nonce,jx.M{"uid":c.U.ID,"session":b64url(hash[:]),"client_id":id},10*time.Minute);err!=nil{return nil,err}
+ return jx.M{"client_id":id,"nonce":nonce},nil
+}
+func telegramWidgetFinish(c *Ctx)(any,error){
+ ctx:=c.R.Context()
+ id:=c.A.TelegramLoginClientID(ctx)
+ nonce,token:=c.Str("nonce"),c.Str("id_token")
+ if c.U==nil||c.SID==""||id==""||len(nonce)!=64||token==""||len(token)>32768{return nil,fail(400,"Сессия входа истекла.")}
+ hash:=sha256.Sum256([]byte(c.SID))
+ var raw []byte
+ err:=c.A.DB.Pool.QueryRow(ctx,`DELETE FROM kv WHERE key=$1 AND expires_at>$2 AND value->>'uid'=$3 AND value->>'session'=$4 AND value->>'client_id'=$5 RETURNING value`,"tg_widget:"+nonce,now(),c.U.ID,b64url(hash[:]),id).Scan(&raw)
+ if err!=nil{return nil,fail(401,"Сессия входа истекла. Откройте окно заново.")}
+ claims,err:=verifyTelegramID(ctx,token,id)
+ if err!=nil||claims.Nonce!=nonce{return nil,fail(401,"Telegram не подтвердил вход.")}
+ sid,err:=c.A.CompleteSocialLogin(ctx,c.U.ID,c.SID,"telegram",strconv.FormatInt(claims.ID,10),claims.Name,claims.Username)
+ if err!=nil{return nil,err}
+ c.setSessionCookie(sid)
+ return jx.M{"status":"done"},nil
 }
 func telegramOIDCStart(c *Ctx)(any,error){
  ctx:=c.R.Context()
@@ -74,6 +101,7 @@ type tgClaims struct{
  Iss string `json:"iss"`
  Aud json.RawMessage `json:"aud"`
  Sub string `json:"sub"`
+ Nonce string `json:"nonce"`
  Exp int64 `json:"exp"`
  Iat int64 `json:"iat"`
  ID int64 `json:"id"`

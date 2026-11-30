@@ -856,6 +856,11 @@ try{
     // Public login works even when account/editor module graph is broken.
     await publicPage.route('**/js/account.js*',route=>route.abort());
     await publicPage.route('**/js/editor.js*',route=>route.abort());
+    // Stub only external provider SDKs; assert the real UI initializes them.
+    await publicPage.route('https://oauth.telegram.org/js/telegram-login.js*',route=>route.fulfill({contentType:'text/javascript',body:'window.Telegram={Login:{auth:(opts,cb)=>{window.tgOptions=opts;cb({id_token:"test-token"});}}};'}));
+    await publicPage.route('https://unpkg.com/@vkid/sdk@2.6.1/dist-sdk/umd/index.js',route=>route.fulfill({contentType:'text/javascript',body:'window.VKIDSDK={Config:{init:o=>window.vkOptions=o},ConfigAuthMode:{Redirect:1},WidgetEvents:{ERROR:"error"},OneTap:class{render({container}){const b=document.createElement("button");b.textContent="Войти через VK ID";container.append(b);return this}on(){return this}destroy(){}}};'}));
+    await publicPage.route('**/index.php?action=telegram_widget_prepare',route=>route.fulfill({json:{client_id:'12345',nonce:'test-nonce'}}));
+    await publicPage.route('**/index.php?action=vk_login_prepare',route=>route.fulfill({json:{app:'12345',redirect_url:'https://posta.rocks/index.php?action=vk_oauth_callback',state:'test-state',code_challenge:'test-challenge'}}));
     await publicPage.goto(baseURL+'/public-test');
     await publicPage.getByRole('button',{name:'Открыть Posta без регистрации'}).waitFor({state:'visible'});
     await publicPage.waitForFunction(()=>!document.getElementById('guest-enter').disabled);
@@ -877,8 +882,15 @@ try{
     await modal.getByRole('button',{name:'Войти',exact:true}).click();
     await modal.locator('#auth-status').filter({hasText:'Неверный логин или пароль'}).waitFor({state:'visible'});
     assert.deepEqual(loginBody,{login:'test-login',password:'test-password'});
-    assert.ok(await modal.getByRole('button',{name:'Продолжить через Telegram'}).isVisible());
-    assert.ok(await modal.getByRole('button',{name:'Продолжить через VK ID'}).isVisible());
+    await modal.getByRole('button',{name:'Войти через Telegram'}).waitFor({state:'visible'});
+    await modal.getByRole('button',{name:'Войти через VK ID'}).waitFor({state:'visible'});
+    assert.equal(await publicPage.evaluate(()=>window.vkOptions.codeChallenge),'test-challenge');
+    let tgBody;
+    await publicPage.route('**/index.php?action=telegram_widget_finish',route=>{tgBody=route.request().postDataJSON();return route.fulfill({status:401,json:{message:'Telegram test rejection'}});});
+    await modal.getByRole('button',{name:'Войти через Telegram'}).click();
+    await modal.locator('#auth-status').filter({hasText:'Telegram test rejection'}).waitFor({state:'visible'});
+    assert.deepEqual(tgBody,{id_token:'test-token',nonce:'test-nonce'});
+    assert.equal(await publicPage.evaluate(()=>window.tgOptions.nonce),'test-nonce');
     await modal.getByRole('button',{name:'Нет аккаунта? Зарегистрироваться'}).click();
     assert.ok(await modal.getByRole('heading',{name:'Регистрация в Posta'}).isVisible());
     assert.ok(await modal.getByLabel('Повторите пароль').isVisible());
