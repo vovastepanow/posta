@@ -660,7 +660,7 @@ func TestAutopilotLiveTelegramIndex(t *testing.T) {
 	defer cancel()
 	u := (&App{}).User(ctx, "", nil)
 	got, err := u.autopilotTelegramIndexRequest("продвижение в социальных сетях")
-	got = autopilotTelegramDirectoryWindow(got, nil)
+	got = autopilotDirectoryWindow(got, nil)
 	t.Logf("TELEGRAM INDEX: candidates=%d error=%v", len(got), err)
 	if err != nil || len(got) == 0 {
 		t.Skip("directory unavailable or no public channels for this query")
@@ -1045,7 +1045,7 @@ func TestAutopilotLiveVKDirectory(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	u := (&App{}).User(ctx, "", nil)
-	candidates, err := autopilotVKDirectoryCandidates("мемы", u.RSSGet)
+	candidates, err := autopilotVKDirectoryCandidates("мемы", u.RSSGet, nil)
 	t.Logf("VK DIRECTORY: candidates=%d error=%v", len(candidates), err)
 	if err != nil || len(candidates) == 0 {
 		t.Skip("public VK directory unavailable or no matched publishers")

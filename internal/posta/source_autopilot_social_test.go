@@ -294,8 +294,57 @@ func TestAutopilotVKDirectoryFallbackBoundedAndValidated(t *testing.T) {
 		}
 		return FetchResultURL{URL: raw, FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte(body)}}
 	}
-	got, err := autopilotVKDirectoryCandidates("мемы", fetch)
+	got, err := autopilotVKDirectoryCandidates("мемы", fetch, nil)
 	if err != nil || len(got) != 1 || got[0].ID != "actual_memes" || calls != 3 {
 		t.Fatalf("directory calls=%d candidates=%+v err=%v", calls, got, err)
+	}
+}
+
+func TestAutopilotVKDirectoryExploresBeyondKnownPublishers(t *testing.T) {
+	known := map[string]bool{}
+	var first strings.Builder
+	for i := 0; i < 8; i++ {
+		name := fmt.Sprintf("known_memes_%d", i)
+		known["vk:"+name] = true
+		fmt.Fprintf(&first, `<li class="row">vk.com/%s</li>`, name)
+	}
+	for _, sameCategory := range []bool{true, false} {
+		calls := 0
+		fetch := func(raw string, _ int64, _ time.Duration, _ string) FetchResultURL {
+			calls++
+			body := ""
+			switch raw {
+			case autopilotVKDirectoryBase + "/vk/":
+				body = `<a href="/vk/memy/">Мемы</a><a href="/vk/yumor/">Мемы и юмор</a>`
+			case autopilotVKDirectoryBase + "/vk/memy/":
+				body = first.String()
+				if sameCategory {
+					for i := 0; i < 8; i++ {
+						body += fmt.Sprintf(`<li class="row">vk.com/new_memes_%d</li>`, i)
+					}
+				}
+			case autopilotVKDirectoryBase + "/vk/yumor/":
+				for i := 0; i < 8; i++ {
+					body += fmt.Sprintf(`<li class="row">vk.com/new_memes_%d</li>`, i)
+				}
+			default:
+				t.Fatalf("unexpected fetch: %s", raw)
+			}
+			return FetchResultURL{URL: raw, FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte(body)}}
+		}
+		got, err := autopilotVKDirectoryCandidates("мемы", fetch, known)
+		wantCalls := 3
+		if sameCategory {
+			wantCalls = 2
+		}
+		if err != nil || len(got) != 8 || calls != wantCalls {
+			t.Fatalf("same category=%t found=%d calls=%d err=%v", sameCategory, len(got), calls, err)
+		}
+		for _, candidate := range got {
+			id, ok := autopilotCandidateID(candidate)
+			if !ok || known[id] {
+				t.Fatalf("known source displaced novel result: %+v", candidate)
+			}
+		}
 	}
 }

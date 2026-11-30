@@ -16,7 +16,7 @@ func (u *U) autopilotFindPublicSocial(query, platform string, known map[string]b
 	// search-engine requests before using it, when it has usable candidates.
 	if platform == PlatformTelegram && u.Ctx.Err() == nil && autopilotBudgetError(u.Ctx) == nil {
 		if found, err := u.autopilotTelegramIndex(query); err == nil && len(found) > 0 {
-			found = autopilotTelegramDirectoryWindow(found, known)
+			found = autopilotDirectoryWindow(found, known)
 			for i := range found {
 				found[i].Origin = "публичный каталог Telegram «" + query + "»"
 			}
@@ -31,7 +31,7 @@ func (u *U) autopilotFindPublicSocial(query, platform string, known map[string]b
 	// An empty or unavailable directory still permits web discovery.
 	if platform == PlatformVK && u.Ctx.Err() == nil &&
 		autopilotBudgetError(u.Ctx) == nil && !autopilotSearchFetchCapReached(u.Ctx) {
-		if found, err := autopilotVKDirectoryCandidates(query, u.RSSGet); err == nil && len(found) > 0 {
+		if found, err := autopilotVKDirectoryCandidates(query, u.RSSGet, known); err == nil && len(found) > 0 {
 			if u.discoverySearchObservation != nil {
 				u.discoverySearchObservation(platform, query, "ok")
 			}
@@ -90,7 +90,7 @@ const autopilotVKDirectoryBase = "https://ugcplatform.ru"
 // Reuse the public catalog parser without account-derived evidence. A
 // search only reads the catalog index and at most two matched categories;
 // every returned publisher must still pass the normal review pipeline.
-func autopilotVKDirectoryCandidates(query string, fetch func(string, int64, time.Duration, string) FetchResultURL) ([]DiscoveryCandidate, error) {
+func autopilotVKDirectoryCandidates(query string, fetch func(string, int64, time.Duration, string) FetchResultURL, known map[string]bool) ([]DiscoveryCandidate, error) {
 	if strings.TrimSpace(query) == "" {
 		return nil, nil
 	}
@@ -111,6 +111,7 @@ func autopilotVKDirectoryCandidates(query string, fetch func(string, int64, time
 	paths := vkDirectoryCategories(index, []string{query})
 	seen := map[string]bool{}
 	var out []DiscoveryCandidate
+	novel := 0
 	failed := false
 	for _, path := range paths[:min(2, len(paths))] {
 		page, ok := read(path)
@@ -127,15 +128,18 @@ func autopilotVKDirectoryCandidates(query string, fetch func(string, int64, time
 			candidate.Origin = "публичный каталог VK «" + query + "»"
 			candidate.OriginKind = "other"
 			out = append(out, candidate)
-			if len(out) >= 8 {
-				return out, nil
+			if !known[id] {
+				novel++
+				if novel >= autopilotDirectoryPassLimit {
+					return autopilotDirectoryWindow(out, known), nil
+				}
 			}
 		}
 	}
 	if len(out) == 0 && failed {
 		return nil, errors.New("VK public catalog category unavailable")
 	}
-	return out, nil
+	return autopilotDirectoryWindow(out, known), nil
 }
 
 func autopilotPublicSocialPosts(platform, id string, res FetchResultURL) ([]jx.M, error) {

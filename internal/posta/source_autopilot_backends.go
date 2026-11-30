@@ -12,8 +12,8 @@ var autopilotSearchRegistry = []autopilotSearchBackend{
 	{"Telegram", "search_telegram", func(u *U, query, topic string, turn int64, known map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindPublicSocial(query, PlatformTelegram, known)
 	}},
-	{"ВКонтакте", "search_vk", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
-		return u.autopilotFindPublicSocial(query, PlatformVK, nil)
+	{"ВКонтакте", "search_vk", func(u *U, query, topic string, turn int64, known map[string]bool) []DiscoveryCandidate {
+		return u.autopilotFindPublicSocial(query, PlatformVK, known)
 	}},
 	{"YouTube", "search_youtube", func(u *U, query, topic string, turn int64, _ map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindYouTube(query)
@@ -67,6 +67,27 @@ func autopilotBackendStatus(enabled func(string) bool) []jx.M {
 	out := make([]jx.M, 0, len(autopilotSearchRegistry))
 	for _, backend := range autopilotSearchRegistry {
 		out = append(out, jx.M{"name": backend.name, "enabled": enabled(backend.setting), "access": "public"})
+	}
+	return out
+}
+
+const autopilotDirectoryPassLimit = 8
+
+// Preserve the provider's ranking within each group. Known identities can
+// still supply query attribution, but cannot crowd out novel publishers.
+func autopilotDirectoryWindow(ranked []DiscoveryCandidate, known map[string]bool) []DiscoveryCandidate {
+	out := make([]DiscoveryCandidate, 0, min(autopilotDirectoryPassLimit, len(ranked)))
+	for _, alreadyKnown := range []bool{false, true} {
+		for _, candidate := range ranked {
+			id, ok := autopilotCandidateID(candidate)
+			if !ok || known[id] != alreadyKnown {
+				continue
+			}
+			out = append(out, candidate)
+			if len(out) == autopilotDirectoryPassLimit {
+				return out
+			}
+		}
 	}
 	return out
 }

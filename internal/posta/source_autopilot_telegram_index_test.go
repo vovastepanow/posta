@@ -66,7 +66,7 @@ func TestTelegramDirectoryWindowPreservesUnseenRankedChannels(t *testing.T) {
 	if err!=nil || len(ranked)!=30 {t.Fatalf("bounded cache lost candidates: %d %v",len(ranked),err)}
 	known:=map[string]bool{}
 	for pass:=0;pass<4;pass++ {
-		got:=autopilotTelegramDirectoryWindow(ranked,known)
+		got:=autopilotDirectoryWindow(ranked,known)
 		if len(got)!=8 {t.Fatalf("pass %d: %d",pass,len(got))}
 		for i,c:=range got {
 			id,ok:=autopilotCandidateID(c)
