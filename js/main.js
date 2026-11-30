@@ -1,7 +1,7 @@
 // main.js — точка входа (ES-модуль, без сборки): вкладки, панель модели, демо-режим.
 import { $, DEBUG_MODE, api, el, initializeCore, log, show, startTabSession, switchTab, watchParser } from './core.js';
 import { initializeImageViewer } from './viewer.js';
-import { initializeContentTab, loadCurrentItem } from './content.js';
+import { initializeContentTab, loadCurrentItem, openGuestEditor } from './content.js';
 import { initializeSourceTab } from './sources.js?v=source-tools-13';
 import { consumeReferralLink, consumeVkRedirectResult, initializeAccountTab, openAccountSection, openNewItemEditor, renderAuth } from './account.js';
 import { initializeTabs } from './tabs.js';
@@ -113,7 +113,7 @@ async function requireAccount() {
 if (await requireAccount()) {
 initializeCore();
 initializeImageViewer();
-initializeContentTab({ onAddItem: openNewItemEditor });
+initializeContentTab({ onAddItem: document.body.classList.contains("is-guest") ? openGuestEditor : openNewItemEditor });
 initializeSourceTab();
 initializeAccountTab({ onDatabasesReset: loadCurrentItem });
 initializeTabs();

@@ -651,6 +651,12 @@ const networkTargets = () => state.networkChannels.map(c => ({
     capabilities: networkCapabilities(c.platform, state.networks[c.platform], c)
 }));
 const allTargets = () => [...telegramTargets(), ...networkTargets()];
+const guestPreview = () => document.body.classList.contains("is-guest");
+const guestTarget = () => ({ value: "tg:preview", label: "Telegram · предпросмотр", hashtags: "off" });
+export function openGuestEditor() {
+    const target = guestTarget();
+    openPostEditor({ key: "guest-new", targets: [target], picked: [target.value], media: [], original: "", previewOnly: true, onSubmit: async () => { throw new Error("Для публикации войдите и подключите свой ресурс."); } });
+}
 
 /** Канал по цели поста: tg:main — первый, tg:<id> — конкретный. */
 function channelOfTarget(value) {
@@ -862,7 +868,7 @@ export async function composePostFromItem(item, { scheduledTs = 0, channel = '',
     logPostCheck(item.post_check);
     if (recordMediaIncomplete(item)) throw new Error('Сначала восстановите все вложения и текст записи.');
     await refreshPublishTargets();
-    if (!allTargets().length) {
+    if (!allTargets().length && !guestPreview()) {
         log('Подключите ресурс в «Личном кабинете» → «Соцсети».');
         return openAccountSection('social');
     }
@@ -875,14 +881,16 @@ export async function composePostFromItem(item, { scheduledTs = 0, channel = '',
     const sourceUrl = newsSourceUrl(item);
     const sourceText = original && !NO_TEXT.includes(original) ? original : '';
     // Цель канала: первый канал — tg:main (как в telegramTargets), остальные — tg:<id>
-    const targets=allTargets();
-    const picked=editorDestinationSelection(targets,channels.length?channels:(channel?[channel]:[]),state.channels[0]?.id);
+    const preview = guestPreview() && !allTargets().length;
+    const targets=preview ? [guestTarget()] : allTargets();
+    const picked=preview ? [targets[0].value] : editorDestinationSelection(targets,channels.length?channels:(channel?[channel]:[]),state.channels[0]?.id);
     openPostEditor({
-        key: editorRecordKey(item), picked, targets, schedule: scheduleOptions(),
+        key: editorRecordKey(item), picked, targets, schedule: scheduleOptions(), previewOnly: preview,
         scheduledTs, scheduledAt: scheduledTs ? formatWhen(new Date(scheduledTs * 1000)) : '', description: item.description || '', original: sourceText, extras:{styled_text:imported.styled},
         media: imported.media, hashtags: item.hashtags || [],
-        ai: captionTools(), newsUrl: sourceUrl || '',
+        ai: preview ? undefined : captionTools(), newsUrl: sourceUrl || '',
         onSubmit: async (post, onProgress) => {
+            if (preview) throw new Error("Для публикации войдите и подключите свой ресурс.");
             // Ссылку на источник новости не стираем молча: без неё — вопрос, по умолчанию «Да»
             const payloads=post.payloads?Object.values(post.payloads):[post];
             const missing=payloads.filter(p=>payloadAllowsSourceLink(p)&&!String(p.text||'').includes(sourceUrl));

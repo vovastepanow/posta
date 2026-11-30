@@ -428,11 +428,11 @@ var guestActions = map[string]bool{
 	"save_filters": true, "content_personal_blogs": true, "tab_open": true, "tab_heartbeat": true,
 	"tab_close": true, "refresh_content": true, "get_current_item": true, "content_pool": true,
 	"parser_status": true, "studio_live": true, "studio_rejected": true, "proposals": true,
-	"proposals_progress": true, "proposal_hide": true, "get_item_video": true,
+	"proposals_progress": true, "proposal_hide": true, "get_item_video": true, "vote": true,
 	"topic_sources": true, "registry_list": true, "source_autopilot_status": true,
 	"source_autopilot_sources": true, "source_autopilot_history": true,
 	"calendar": true, "telegram_queue": true, "networks_list": true, "billing_info": true,
-	"vk_oauth_status": true, "mirror_list": true, "api_token_status": true,
+	"mirror_list": true, "api_token_status": true,
 	"hashtag_suggest": true, "hint_seen": true, "article_read": true,
 }
 var guestLimitedActions = map[string]bool{

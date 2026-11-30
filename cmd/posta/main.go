@@ -246,9 +246,13 @@ func command(ctx context.Context, cfg config.Server, args []string) error {
 		fmt.Printf("Логин: %s\nПароль: %s\n", login, password)
 		return nil
 	case "owner-create":
-		if err := need(args, 2, "owner-create <логин>"); err != nil { return err }
+		if err := need(args, 2, "owner-create <логин>"); err != nil {
+			return err
+		}
 		login, password, err := a.OwnerCreate(ctx, args[1])
-		if err != nil { return err }
+		if err != nil {
+			return err
+		}
 		fmt.Printf("Администратор: %s\nПароль: %s\n", login, password)
 		return nil
 	case "owner":

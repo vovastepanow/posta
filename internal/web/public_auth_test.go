@@ -134,3 +134,31 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 		t.Fatal("guest upgrade did not preserve the profile and rotate the session")
 	}
 }
+
+func TestPublicSEOFiles(t *testing.T) {
+	h := staticSite(filepath.Join("..", ".."))
+	for path, marker := range map[string]string{
+		"/": "https://posta.rocks/",
+		"/robots.txt": "Sitemap: https://posta.rocks/sitemap.xml",
+		"/sitemap.xml": "https://posta.rocks/features/calendar.html",
+		"/features/search.html": "<h1>",
+		"/features/publishing.html": "<h1>",
+		"/features/calendar.html": "<h1>",
+	} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "https://posta.rocks"+path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), marker) {
+			t.Fatalf("%s: status=%d, missing %q", path, w.Code, marker)
+		}
+		if w.Header().Get("Set-Cookie") != "" {
+			t.Fatalf("public static page allocated a session: %s", path)
+		}
+	}
+	for _, path := range []string{"/missing.html", "/features/missing.html", "/docs/public-auth.md", "/internal/db/migrations/0046_public_guest.sql"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "https://posta.rocks"+path, nil))
+		if w.Code != 404 {
+			t.Fatalf("unexpected public path %s: %d", path, w.Code)
+		}
+	}
+}

@@ -791,7 +791,7 @@ function renderWhen() {
         el('div', { className: 'pe-section-head' }, el('h3', { textContent: 'Публикация' })),
         o.editing ? chip('Когда', whenLabel(o)) : whenChip(o)));
     ui.title.textContent = o.editing ? 'Редактирование поста' : o.scheduledTs ? 'Отложенный пост' : 'Новый пост';
-    ui.submit.textContent = o.editing ? 'Сохранить' : o.scheduledTs ? 'Запланировать' : 'Запостить';
+    ui.submit.textContent = o.previewOnly ? 'Для публикации войдите' : o.editing ? 'Сохранить' : o.scheduledTs ? 'Запланировать' : 'Запостить';
 }
 
 async function submit(e) {
