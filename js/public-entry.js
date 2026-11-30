@@ -83,6 +83,6 @@ async function start() {
         };
         signIn.onclick=()=>openAuth(auth);
         if (location.search.includes('vk=')) signIn.click();
-    } catch(error) { guest.disabled=false; signIn.disabled=false; signIn.onclick=()=>openAuth({registration:true}); guest.onclick=()=>location.reload(); failure(error); }
+    } catch(error) { failure(error); }
 }
 start();

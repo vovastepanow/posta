@@ -870,4 +870,38 @@ try{
     assert.equal(await modal.isVisible(),false);
     assert.deepEqual(publicErrors,[]);
     await publicPage.close();
+    // Simulate a proxy/browser serving a cached content.js without the new
+    // named export. A guest must still be able to boot the application.
+    const bootPage=await browser.newPage({viewport:{width:1280,height:800}});
+    let staleModuleServed=false;
+    await bootPage.route('**/*',async route=>{
+        const url=new URL(route.request().url());
+        if(url.hostname!=='127.0.0.1')return route.abort();
+        if(url.pathname==='/js/content.js'){
+            const src=await readFile(path.join(root,'js/content.js'),'utf8');
+            staleModuleServed=true;
+            return route.fulfill({contentType:'text/javascript',body:src.replace('export function openGuestEditor()', 'function openGuestEditor()')});
+        }
+        if(url.pathname==='/index.php'){
+            const fixtures={
+                auth_status:{required:true,logged_in:false,guest:true,owner:false,registration:true},
+                account_info:{user_id:'guest-test',auth:{guest:true},channels:[]},
+                networks_list:{channels:[],networks:{}},
+                topics:{topics:[]},settings:{},proposals:{items:[]},
+                studio_live:{pool:0,running:false},parser_status:{running:false},
+                tab_open:{parser:'idle'},tab_heartbeat:{owner:true},
+                get_current_item:{status:'empty'},content_pool:{items:[]},
+                topic_sources:{counts:{}},billing_info:{plan:{title:'Тест'}}
+            };
+            return route.fulfill({json:fixtures[url.searchParams.get('action')]||{}});
+        }
+        return route.continue();
+    });
+    await bootPage.goto(baseURL+'/public-test');
+    await bootPage.waitForFunction(()=>document.querySelector('.studio.is-app')?.hidden===false && document.querySelector('#public-auth')?.hidden===true && (!document.getElementById('app-loading') || document.getElementById('app-loading').classList.contains('is-done')),null,{timeout:10000});
+    assert.ok(staleModuleServed);
+    assert.equal(await bootPage.locator('#console-mini').isVisible(),false);
+    assert.equal(await bootPage.locator('#live-panel').isVisible(),false);
+    assert.equal(await bootPage.locator('[data-tab="rejected-tab"]').isVisible(),false);
+    await bootPage.close();
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

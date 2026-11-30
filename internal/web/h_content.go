@@ -440,6 +440,9 @@ func studioLive(c *Ctx) (any, error) {
 	}
 	// The badge and recent feed describe the same visible pool snapshot.
 	poolCount := len(pool)
+	if !c.A.IsOwner(c.R.Context(), u.ID) {
+		return jx.M{"pool": poolCount, "topic": u.SearchTopicKey(), "running": c.A.ParserRunning(u.ID)}, nil
+	}
 	sort.SliceStable(pool, func(i, j int) bool { return jx.Int(pool[i], "timestamp") > jx.Int(pool[j], "timestamp") })
 	items := make([]jx.M, 0, min(5, poolCount))
 	for _, it := range pool[:min(5, poolCount)] {
@@ -450,9 +453,6 @@ func studioLive(c *Ctx) (any, error) {
 		key := posta.ContentItemKey(it)
 		items = append(items, jx.M{"key": key, "item_key": key, "display_image": img, "text": jx.Str(it, "text"),
 			"source": jx.Str(it, "source"), "relevance": jx.Int(it, "relevance")})
-	}
-	if !c.A.IsOwner(c.R.Context(), u.ID) {
-		return jx.M{"pool": poolCount, "topic": u.SearchTopicKey(), "running": c.A.ParserRunning(u.ID)}, nil
 	}
 	// The separate parser_status endpoint owns the console activity log.
 	// This panel needs only the progress and source/pool counters.
