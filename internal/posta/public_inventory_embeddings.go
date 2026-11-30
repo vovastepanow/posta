@@ -313,24 +313,7 @@ func (u *U) searchDirectPublicEmbeddingVector(model string, vector []float32, so
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
-	var out []publicInventoryCandidate
-	for rows.Next() {
-		var source, platform string
-		var raw []byte
-		if err := rows.Scan(&source, &platform, &raw); err != nil {
-			return nil
-		}
-		if allowed(source) && u.UASourceBlocked(source, nil) == "" {
-			if post := jx.Unmarshal(raw); post != nil {
-				out = append(out, publicInventoryCandidate{platform, post})
-			}
-		}
-	}
-	if rows.Err() != nil {
-		return nil
-	}
-	return out
+	return u.readDirectInventoryCandidates(ctx, rows, allowed)
 }
 
 func (u *U) searchPublicEmbeddings(query string, allowed []string) []publicInventoryCandidate {

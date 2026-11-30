@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"posta/internal/config"
 	"posta/internal/jx"
 )
@@ -84,7 +86,11 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	terms := publicInventoryTerms(query, variants)
 	ctx, cancel := context.WithTimeout(u.Ctx, 3*time.Second)
 	defer cancel()
-	directSources := u.directInventorySearchSources(ctx, blocked, sourceAllowed)
+	// Keep most of the existing SQL budget for actual retrieval, even
+	// when the independently assessed source snapshot is expensive.
+	snapshotCtx, stopSnapshot := context.WithTimeout(ctx, time.Second)
+	directSources := u.directInventorySearchSources(snapshotCtx, blocked, sourceAllowed)
+	stopSnapshot()
 	if len(allowed) == 0 && len(directSources) == 0 {
 		return nil
 	}
@@ -331,14 +337,28 @@ ORDER BY source_id`, TopicProfileVersion, cutoff, blocked)
 		if err := rows.Scan(&source); err != nil {
 			return nil
 		}
-		if allowed(source) && u.UASourceBlocked(source, nil) == "" {
-			sources = append(sources, source)
-		}
+		sources = append(sources, source)
 	}
-	if rows.Err() != nil {
+	err = rows.Err()
+	rows.Close()
+	if err != nil || ctx.Err() != nil {
 		return nil
 	}
-	return sources
+	// Source policy may itself consult PostgreSQL. Return the connection
+	// before invoking it, and reject incomplete snapshots on timeout.
+	out := sources[:0]
+	for _, source := range sources {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if allowed(source) && u.UASourceBlocked(source, nil) == "" {
+			out = append(out, source)
+		}
+	}
+	if ctx.Err() != nil {
+		return nil
+	}
+	return out
 }
 
 func (u *U) searchDirectPublicLexical(ctx context.Context, query string, sources []string, allowed func(string) bool) []publicInventoryCandidate {
@@ -359,21 +379,44 @@ func (u *U) searchDirectPublicIndexWith(ctx context.Context, sql, query string, 
 	if err != nil {
 		return nil
 	}
+	return u.readDirectInventoryCandidates(ctx, rows, allowed)
+}
+
+// Both direct lexical/media and vector retrieval use the same policy.
+// Read the bounded SQL result first so a cold policy lookup cannot
+// recursively acquire a second connection while holding the first.
+func (u *U) readDirectInventoryCandidates(ctx context.Context, rows pgx.Rows, allowed func(string) bool) []publicInventoryCandidate {
 	defer rows.Close()
-	var out []publicInventoryCandidate
+	type result struct {
+		source    string
+		candidate publicInventoryCandidate
+	}
+	var pending []result
 	for rows.Next() {
 		var source, platform string
 		var raw []byte
 		if err := rows.Scan(&source, &platform, &raw); err != nil {
 			return nil
 		}
-		if allowed(source) && u.UASourceBlocked(source, nil) == "" {
-			if post := jx.Unmarshal(raw); post != nil {
-				out = append(out, publicInventoryCandidate{platform, post})
-			}
+		if post := jx.Unmarshal(raw); post != nil {
+			pending = append(pending, result{source, publicInventoryCandidate{platform, post}})
 		}
 	}
-	if rows.Err() != nil {
+	err := rows.Err()
+	rows.Close()
+	if err != nil || ctx.Err() != nil {
+		return nil
+	}
+	var out []publicInventoryCandidate
+	for _, r := range pending {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if allowed(r.source) && u.UASourceBlocked(r.source, nil) == "" {
+			out = append(out, r.candidate)
+		}
+	}
+	if ctx.Err() != nil {
 		return nil
 	}
 	return out

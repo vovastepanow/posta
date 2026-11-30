@@ -229,7 +229,15 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	}
 	since := time.Now().Add(-autopilotDirectMaxAge).Unix()
 	inventoryUser := a.User(ctx, owners[0], nil)
-	onlyFixture := func(id string) bool { return id == source }
+	// Policy callbacks must not run with a search cursor holding a
+	// pooled connection, including when a policy cache is cold.
+	acquiredBefore := d.Pool.Stat().AcquiredConns()
+	onlyFixture := func(id string) bool {
+		if d.Pool.Stat().AcquiredConns() > acquiredBefore {
+			t.Error("policy called while search connection is held")
+		}
+		return id == source
+	}
 	if sources := inventoryUser.directInventorySearchSources(ctx, []string{}, onlyFixture); len(sources) != 1 || sources[0] != source {
 		t.Fatalf("direct source snapshot lost eligible source: %v", sources)
 	}
@@ -239,6 +247,17 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	if sources := inventoryUser.directInventorySearchSources(ctx, []string{}, func(string) bool { return false }); len(sources) != 0 {
 		t.Fatalf("personal exclusion in direct source snapshot: %v", sources)
 	}
+	if got := inventoryUser.searchDirectPublicLexical(ctx, "результаты эксперимента", []string{source}, onlyFixture); len(got) != 1 {
+		t.Fatalf("direct lexical reader returned %d candidates", len(got))
+	}
+	cancelled, cancelRead := context.WithCancel(ctx)
+	if got := inventoryUser.directInventorySearchSources(cancelled, []string{}, func(id string) bool {
+		cancelRead()
+		return id == source
+	}); len(got) != 0 {
+		t.Fatal("partial policy snapshot survived cancellation")
+	}
+	cancelRead()
 	for _, sql := range []string{publicDirectInventorySearchSQL, publicDirectInventoryLooseSearchSQL} {
 		if got := findDirect(sql, []string{source}, TopicProfileVersion, since, since); got != 1 {
 			t.Fatalf("direct inventory found %d, want 1", got)
