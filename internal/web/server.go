@@ -8,8 +8,8 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
-	"encoding/pem"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log"
@@ -88,7 +88,7 @@ func (s *Server) Handler() http.Handler {
 	revision := runningBuildRevision()
 	mux.HandleFunc("/server-version", publicServerVersion(revision))
 	// Temporary read-only bootstrap for encrypted proxy import on production.
-	if cfg.PublicURL == "https://posta.rocks" && !cfg.Dev && filepath.IsAbs(cfg.DataDir) {
+	if cfg.PublicURL == "https://posta.rocks" && !cfg.Dev && proxyImportExternalDataDir(cfg.Root, cfg.DataDir) {
 		if key, err := proxyImportPublicKey(cfg.DataDir); err == nil {
 			mux.HandleFunc("/proxy-import-key", key)
 		} else {
@@ -150,6 +150,23 @@ func canonicalHost(h http.Handler, publicURL string) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// Keep temporary provisioning keys outside the Git working tree.
+func proxyImportExternalDataDir(root, dataDir string) bool {
+	if !filepath.IsAbs(root) || !filepath.IsAbs(dataDir) {
+		return false
+	}
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return false
+	}
+	dataDir, err = filepath.EvalSymlinks(dataDir)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, dataDir)
+	return err == nil && (rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
 }
 
 // proxyImportPublicKey creates a server-local private key once. Only its
