@@ -3,6 +3,12 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
 	"encoding/json"
 	"errors"
 	"io"
@@ -81,6 +87,14 @@ func (s *Server) Handler() http.Handler {
 	cfg := s.A.Cfg
 	revision := runningBuildRevision()
 	mux.HandleFunc("/server-version", publicServerVersion(revision))
+	// Temporary read-only bootstrap for encrypted proxy import on production.
+	if cfg.PublicURL == "https://posta.rocks" && !cfg.Dev && filepath.IsAbs(cfg.DataDir) {
+		if key, err := proxyImportPublicKey(cfg.DataDir); err == nil {
+			mux.HandleFunc("/proxy-import-key", key)
+		} else {
+			log.Print("Proxy import key unavailable; existing service remains active")
+		}
+	}
 	mux.HandleFunc("/index.php", s.api)
 	mux.HandleFunc("/api", s.api)
 	mux.HandleFunc("/api/admin/proxies",s.proxyREST)
@@ -136,6 +150,80 @@ func canonicalHost(h http.Handler, publicURL string) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// proxyImportPublicKey creates a server-local private key once. Only its
+// public component is exposed; there is no remote write or import endpoint.
+func proxyImportPublicKey(dataDir string) (http.HandlerFunc, error) {
+	dir := filepath.Join(dataDir, ".proxy-import-v1")
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return nil, err
+	}
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return nil, errors.New("unsafe proxy import key directory")
+	}
+	path := filepath.Join(dir, "private.pem")
+	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		key, err := rsa.GenerateKey(rand.Reader, 3072)
+		if err != nil {
+			return nil, err
+		}
+		// Write privately and publish atomically without replacing an existing key.
+		f, err := os.CreateTemp(dir, ".key-")
+		if err != nil {
+			return nil, err
+		}
+		defer os.Remove(f.Name())
+		err = pem.Encode(f, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+		if err == nil {
+			err = f.Sync()
+		}
+		if closeErr := f.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, err
+		}
+		if err := os.Link(f.Name(), path); err != nil && !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	info, err = os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > 8192 {
+		return nil, errors.New("unsafe proxy import private key")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "RSA PRIVATE KEY" || len(rest) != 0 {
+		return nil, errors.New("invalid proxy import private key")
+	}
+	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	if err != nil || key.N.BitLen() != 3072 {
+		return nil, errors.New("invalid proxy import RSA key")
+	}
+	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(pub)
+	publicPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub}))
+	fingerprint := hex.EncodeToString(digest[:])
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		writeJSON(w, http.StatusOK, jx.M{"version": 1, "public_key": publicPEM, "sha256": fingerprint})
+	}, nil
 }
 
 // Read the executing binary's build metadata, never the mutable checkout.
