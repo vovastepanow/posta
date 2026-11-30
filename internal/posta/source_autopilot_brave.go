@@ -35,7 +35,12 @@ func (u *U) autopilotSearchFetch(pause *searchProviderPause, raw string, maxByte
 		return FetchResultURL{FetchResult: FetchResult{Status: 429, Error: "search cooldown"}}
 	}
 	r := fetch(raw, maxBytes, timeout, ua)
-	if r.Status == 429 {
+	// Respect access restrictions as well as rate limits. DuckDuckGo's
+	// HTML search can return 202 for a challenge instead of results.
+	// An unrelated 202 is not generalized to other providers.
+	if r.Status == http.StatusTooManyRequests || r.Status == http.StatusUnauthorized ||
+		r.Status == http.StatusForbidden ||
+		(r.Status == http.StatusAccepted && strings.HasPrefix(raw, "https://html.duckduckgo.com/html/")) {
 		pause.extend(u, autopilotBraveRetryAt(time.Now(), r.RetryAfter))
 	}
 	return r
@@ -156,7 +161,7 @@ func autopilotPublisherSearchStatus(r FetchResultURL, platform string) string {
 
 func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSearchDocument {
 	final, err := url.Parse(r.URL)
-	if !r.OK || r.Status == 206 || err != nil || final.Scheme != "https" || final.User != nil || final.Port() != "" {
+	if !r.OK || r.Status == http.StatusPartialContent || r.Status == http.StatusAccepted || err != nil || final.Scheme != "https" || final.User != nil || final.Port() != "" {
 		return autopilotSearchDocument{}
 	}
 	if final.Host == "html.duckduckgo.com" && (final.Path == "/html/" || final.Path == "/html") {

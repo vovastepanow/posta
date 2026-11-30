@@ -303,3 +303,45 @@ func TestAutopilotDuckDuckGoOrganicFallback(t *testing.T) {
 		t.Fatal("challenge treated as search results")
 	}
 }
+
+func TestAutopilotSearchPausesOnAccessRestrictionAndDDGChallenge(t *testing.T) {
+	u := (&App{}).User(context.Background(), "", nil)
+	for _, tc := range []struct {
+		name, endpoint string
+		status int
+		paused bool
+	}{
+		{"brave forbidden", "https://search.brave.com/search?q=cats", 403, true},
+		{"bing unauthorized", "https://www.bing.com/search?q=cats", 401, true},
+		{"ddg challenge", "https://html.duckduckgo.com/html/?q=cats", 202, true},
+		{"bing accepted", "https://www.bing.com/search?q=cats", 202, false},
+		{"transient outage", "https://search.brave.com/search?q=cats", 503, false},
+		{"success", "https://html.duckduckgo.com/html/?q=cats", 200, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pause := &searchProviderPause{}
+			calls := 0
+			fetch := func(raw string, _ int64, _ time.Duration, _ string) FetchResultURL {
+				calls++
+				return FetchResultURL{URL: raw, FetchResult: FetchResult{Status: tc.status, OK: tc.status < 300, RetryAfter: "7200"}}
+			}
+			start := time.Now()
+			u.autopilotSearchFetch(pause, tc.endpoint, 1024, time.Second, BrowserUA, fetch)
+			r := u.autopilotSearchFetch(pause, tc.endpoint, 1024, time.Second, BrowserUA, fetch)
+			if tc.paused {
+				if calls != 1 || r.Error != "search cooldown" || pause.deadline(u).Before(start.Add(2*time.Hour)) {
+					t.Fatalf("restriction ignored: calls=%d result=%+v", calls, r)
+				}
+			} else if calls != 2 {
+				t.Fatalf("unrelated response paused provider: calls=%d", calls)
+			}
+		})
+	}
+	// A 202 body containing a link still cannot prove a search result.
+	r := FetchResultURL{URL: "https://html.duckduckgo.com/html/", FetchResult: FetchResult{
+		OK: true, Status: 202, Bytes: []byte(`<a class="result__a" href="https://t.me/real_channel">Result</a>`),
+	}}
+	if autopilotPublisherSearchStatus(r, PlatformTelegram) != "unavailable" {
+		t.Fatal("incomplete search response was treated as evidence")
+	}
+}

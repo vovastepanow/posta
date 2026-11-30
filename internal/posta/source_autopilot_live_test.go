@@ -501,8 +501,8 @@ func TestAutopilotLiveSearchLinkComparison(t *testing.T) {
 		res := u.autopilotPublisherSearchObserved(tc.query, tc.platform, func(provider string, response FetchResultURL) {
 			doc := autopilotReadSearchDocument(response, tc.platform)
 			candidates, status := doc.assess(tc.platform)
-			t.Logf("LIVE PROVIDER: query=%q provider=%s HTTP=%d recognized=%t links=%d target_candidates=%d status=%s",
-				tc.query, provider, response.Status, doc.valid, len(doc.links), len(candidates), status)
+			t.Logf("LIVE PROVIDER: query=%q provider=%s HTTP=%d cooldown=%t recognized=%t links=%d target_candidates=%d status=%s",
+				tc.query, provider, response.Status, response.Error == "search cooldown", doc.valid, len(doc.links), len(candidates), status)
 		})
 		if !autopilotPublisherSearchResponseValid(res) {
 			t.Logf("LIVE SEARCH: query=%q unavailable HTTP=%d", tc.query, res.Status)
