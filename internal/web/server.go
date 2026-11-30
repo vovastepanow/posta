@@ -35,6 +35,7 @@ type Ctx struct {
 	U      *posta.U
 	In     jx.M
 	SID    string
+	Guest  bool
 	Action string
 	done   bool
 }
@@ -159,10 +160,14 @@ func staticSite(root string) http.Handler {
 			}
 		}
 		top := strings.SplitN(strings.TrimPrefix(clean, "/"), "/", 2)[0]
-		if (clean != "/index.html" && !contains([]string{"js", "css", "img", "fonts", "landing"}, top)) || !staticExt[strings.ToLower(filepath.Ext(clean))] {
+		seoFile := clean == "/robots.txt" || clean == "/sitemap.xml"
+		featurePage := contains([]string{"/features/search.html", "/features/publishing.html", "/features/calendar.html"}, clean)
+		if !seoFile && !featurePage && ((clean != "/index.html" && !contains([]string{"js", "css", "img", "fonts", "landing"}, top)) || !staticExt[strings.ToLower(filepath.Ext(clean))]) {
 			http.NotFound(w, r)
 			return
 		}
+		if top == "landing" { w.Header().Set("X-Robots-Tag", "noindex") }
+		if clean == "/sitemap.xml" { w.Header().Set("Content-Type", "application/xml; charset=utf-8") }
 		// no-cache: браузер переспрашивает каждый раз (ответ 304, если файл не менялся) — правки интерфейса видны сразу
 		w.Header().Set("Cache-Control", "no-cache")
 		if strings.HasSuffix(clean, "/index.html") {
@@ -196,7 +201,7 @@ func (s *Server) cachedMedia() http.Handler {
 		}
 		ctx := r.Context()
 		uid := s.A.SessionUser(ctx, cookie(r, config.SessionCookie))
-		if uid != "" && publicAuthRequired(s.A.Cfg, r) && !s.A.UserHasIdentity(ctx, uid) {
+		if uid != "" && publicAuthRequired(s.A.Cfg, r) && !s.A.UserHasIdentity(ctx, uid) && !(s.A.GuestActive(ctx, uid) && !s.A.IsOwner(ctx, uid)) {
 			uid = ""
 		}
 		if uid == "" && !publicAuthRequired(s.A.Cfg, r) && s.A.IsOwner(ctx, s.A.Cfg.LocalNoAuthOwner) {
@@ -267,10 +272,11 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 // authActions — работают без профиля: вход и проверка, что за браузер.
-var authActions = map[string]bool{"auth_status": true, "password_login": true, "password_register": true, "login_start": true, "login_status": true, "radar_access": true,
+var authActions = map[string]bool{"auth_status": true, "guest_start": true, "password_login": true, "password_register": true, "login_start": true, "login_status": true, "radar_access": true,
 	"network_oauth_callback": true, "vk_oauth_callback": true, "vk_login_prepare": true}
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	action := r.URL.Query().Get("action")
 	h, known := routes[action]
 	if !known {
@@ -316,6 +322,16 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		writeError(w, posta.StatusOf(err), err.Error())
 		return
 	}
+	if c.Guest && !guestActions[c.Action] && !authActions[c.Action] {
+		writeError(w, 403, "Войдите или зарегистрируйтесь, чтобы использовать эту функцию.")
+		return
+	}
+	if c.Guest && guestLimitedActions[c.Action] {
+		if err := s.A.GuestBudget(r.Context(), "action", c.U.ID, 12, 120); err != nil {
+			writeError(w, posta.StatusOf(err), "Лимит гостевого режима. Войдите или попробуйте позже.")
+			return
+		}
+	}
 	s.finish(c, func() (any, error) { return h.fn(c) })
 }
 
@@ -355,8 +371,12 @@ func (s *Server) bindUser(c *Ctx) error {
 	if public {
 		// Never trust the legacy user-ID cookie on an internet-facing request.
 		res = posta.Resolved{UID: s.A.SessionUser(ctx, sid), DropLegacy: legacy != ""}
-		if res.UID != "" && !s.A.UserHasIdentity(ctx, res.UID) && !contains([]string{"login_start", "login_status", "vk_login_prepare", "vk_oauth_callback"}, c.Action) {
-			res.UID = ""
+		if res.UID != "" && !s.A.UserHasIdentity(ctx, res.UID) {
+			if s.A.GuestActive(ctx, res.UID) && !s.A.IsOwner(ctx, res.UID) {
+				c.Guest = true
+			} else if !contains([]string{"login_start", "login_status", "vk_login_prepare", "vk_oauth_callback"}, c.Action) || s.A.IsOwner(ctx, res.UID) {
+				res.UID = ""
+			}
 		}
 	} else if s.A.Cfg.LocalNoAuthOwner != "" && s.A.IsOwner(ctx, s.A.Cfg.LocalNoAuthOwner) && s.A.SessionUser(ctx, sid) == "" {
 		res.UID = s.A.Cfg.LocalNoAuthOwner
@@ -398,6 +418,26 @@ func (s *Server) bindUser(c *Ctx) error {
 		c.U = s.A.User(ctx, res.UID, nil)
 	}
 	return nil
+}
+
+// Explicit guest allowlist. Publishing, payment, account connections, global
+// mutations and administrator operations require a registered identity.
+var guestActions = map[string]bool{
+	"account_info": true, "settings": true, "topics": true, "topic_record": true,
+	"topic_info": true, "save_topic": true, "save_second_topic": true, "save_query": true,
+	"save_filters": true, "content_personal_blogs": true, "tab_open": true, "tab_heartbeat": true,
+	"tab_close": true, "refresh_content": true, "get_current_item": true, "content_pool": true,
+	"parser_status": true, "studio_live": true, "studio_rejected": true, "proposals": true,
+	"proposals_progress": true, "proposal_hide": true, "get_item_video": true,
+	"topic_sources": true, "registry_list": true, "source_autopilot_status": true,
+	"source_autopilot_sources": true, "source_autopilot_history": true,
+	"calendar": true, "telegram_queue": true, "networks_list": true, "billing_info": true,
+	"vk_oauth_status": true, "mirror_list": true, "api_token_status": true,
+	"hashtag_suggest": true, "hint_seen": true, "article_read": true,
+}
+var guestLimitedActions = map[string]bool{
+	"save_topic": true, "save_second_topic": true, "save_query": true,
+	"refresh_content": true, "save_filters": true, "get_item_video": true, "article_read": true,
 }
 
 // A configured public HTTPS deployment disables local bypasses even behind a proxy.

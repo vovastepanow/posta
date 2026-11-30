@@ -2,7 +2,7 @@
 
 Set `POSTA_PUBLIC_URL=https://posta.rocks` in the server configuration and terminate TLS at the reverse proxy. Forward the original Host and append the actual client IP to X-Forwarded-For; do not serve the checkout or private data directly. The Go service should listen only on loopback. Existing `admin:owners` user IDs retain administrator rights; a new account is never promoted automatically.
 
-The registration switch is in Administration → Users. New registrations are enabled by default, but an explicitly stored disabled setting remains respected. The public application requires a registered identity, not merely an anonymous session. Password registration uses the existing users and sessions tables; passwords are bcrypt hashes and cookies contain random tokens only. Sessions expire after 30 days or 14 days of inactivity. Telegram/VK remain optional, dependent on server configuration.
+The registration switch is in Administration → Users. New registrations are enabled by default, but an explicitly stored disabled setting remains respected. The public application offers an explicit time-limited guest session with a server-side allowlist. Crawling a page or checking auth status never creates a guest. Connecting accounts, publishing and sensitive changes require a registered identity. Guest registration upgrades the existing profile and rotates its session. Password registration uses the existing users and sessions tables; passwords are bcrypt hashes and cookies contain random tokens only. Sessions expire after 30 days or 14 days of inactivity. Telegram/VK remain optional, dependent on server configuration.
 
 ## Owner setup (server operator only)
 
@@ -13,3 +13,5 @@ From the application directory, using the same environment and database as the r
 - If no owner exists, register your own account, then run `bin/posta owner <login>` locally on the server to grant rights. No public admin bootstrap or shared default password exists.
 
 Email/phone verification, email password recovery and MFA are not implemented. Until a verified recovery channel exists, password recovery requires the trusted server operator or a previously linked supported identity. The reverse proxy should also rate-limit public authentication endpoints and prevent direct access to private files.
+
+For a new administrator, `bin/posta owner-create <login>` creates the account and assigns the owner role in one transaction. It refuses to overwrite an existing login and prints a fresh random password only in the local terminal. If you already have a profile, use the existing owner command instead. Never grant ownership by a public signup name or expose a bootstrap URL.

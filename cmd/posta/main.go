@@ -36,6 +36,7 @@ const usage = `posta — сервер и служебные команды Posta
   import-sqlite <файл> <id владельца> перенести данные из прежней базы SQLite в пустой Postgres
   seed-rss                           добавить проверенные тематические RSS-ленты
   user-password <id|логин> [логин]   новый пароль профиля (печатается); с логином — заодно задать логин
+  owner-create <логин>              создать администратора (только консоль)
   owner <id|логин> [--remove]              владелец: админка, радар, бета-соцсети (без id — список)
   login-bot <токен> <имя бота>       бот входа через Telegram
   login-bot-from-channel <id>        бот входа — токен бота первого канала профиля
@@ -243,6 +244,12 @@ func command(ctx context.Context, cfg config.Server, args []string) error {
 			return err
 		}
 		fmt.Printf("Логин: %s\nПароль: %s\n", login, password)
+		return nil
+	case "owner-create":
+		if err := need(args, 2, "owner-create <логин>"); err != nil { return err }
+		login, password, err := a.OwnerCreate(ctx, args[1])
+		if err != nil { return err }
+		fmt.Printf("Администратор: %s\nПароль: %s\n", login, password)
 		return nil
 	case "owner":
 		if len(args) < 2 {

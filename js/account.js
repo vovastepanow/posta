@@ -137,8 +137,8 @@ function renderProfile(info) {
                 el('p', { className: 'account-muted', textContent: `Тема поиска: «${info.topic}» · последний заход: ${formatDate(info.last_seen)}` })), copy),
         el('div', { className: 'account-stats' }, stat(info.pool, `${pluralRu(info.pool, 'запись', 'записи', 'записей')} ждёт оценки`), stat(votes, pluralRu(votes, 'оценка', 'оценки', 'оценок')),
             ...Object.entries(COLLECTIONS).map(([k, label]) => stat(counts[k] ?? 0, label))),
-        renderAuth(info.auth || {}),
-        ...(info.auth?.logged_in ? [] : [el('p', { className: 'account-muted', textContent: `Пока профиль держится на куке в этом браузере: в другом браузере сайт заведёт новый. Профили без заходов дольше ${info.retention_days} дней удаляются.` })]));
+        renderAuth(info.auth?.guest ? { ...info.auth, no_profile: true } : (info.auth || {})),
+        ...(info.auth?.logged_in ? [] : [el('p', { className: 'account-muted', textContent: info.auth?.guest ? "Гостевой профиль доступен до суток. Зарегистрируйтесь, чтобы сохранить его." : "Профиль привязан к этому браузеру." })]));
 }
 
 // ---- Вход: свои логин и пароль, Telegram ----

@@ -102,4 +102,35 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("POST", "password_login", body, ""); w.Code != 200 {
 		t.Fatalf("password login: %d %s", w.Code, w.Body.String())
 	}
+	guest := call("POST", "guest_start", "", "")
+	if guest.Code != 200 || len(guest.Result().Cookies()) != 1 {
+		t.Fatalf("guest start: %d %s", guest.Code, guest.Body.String())
+	}
+	guestSID := guest.Result().Cookies()[0].Value
+	guestID := a.SessionUser(ctx, guestSID)
+	defer a.DB.Pool.Exec(ctx, "DELETE FROM users WHERE id=$1", guestID)
+	defer a.DB.Pool.Exec(ctx, "DELETE FROM login_failures WHERE key IN ($1,$2)", "guest:start:global", "guest:start:192.0.2.77")
+	if guestID == "" || !a.GuestActive(ctx, guestID) || a.IsOwner(ctx, guestID) {
+		t.Fatal("invalid guest role")
+	}
+	if w := call("GET", "auth_status", "", guestSID); w.Code != 200 || !strings.Contains(w.Body.String(), `"guest":true`) {
+		t.Fatalf("guest status: %d %s", w.Code, w.Body.String())
+	}
+	if w := call("GET", "account_info", "", guestSID); w.Code != 200 {
+		t.Fatalf("guest cannot view app: %d %s", w.Code, w.Body.String())
+	}
+	for _, action := range []string{"admin_tunables_save", "model_control", "telegram_publish", "credentials_save", "api_token_create"} {
+		if w := call("POST", action, "{}", guestSID); w.Code != 403 {
+			t.Fatalf("guest action %s: %d", action, w.Code)
+		}
+	}
+	guestLogin := login + "-g"
+	guestBody := `{"login":"` + guestLogin + `","password":"guest-test-long-password"}`
+	upgrade := call("POST", "password_register", guestBody, guestSID)
+	if upgrade.Code != 200 || len(upgrade.Result().Cookies()) != 1 {
+		t.Fatalf("guest upgrade: %d %s", upgrade.Code, upgrade.Body.String())
+	}
+	if a.SessionUser(ctx, guestSID) != "" || a.SessionUser(ctx, upgrade.Result().Cookies()[0].Value) != guestID || a.GuestActive(ctx, guestID) || a.IsOwner(ctx, guestID) {
+		t.Fatal("guest upgrade did not preserve the profile and rotate the session")
+	}
 }

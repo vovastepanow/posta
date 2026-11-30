@@ -4,7 +4,19 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="referrer" content="no-referrer">
-<title>Postä</title>
+<title>Posta — поиск контента и автопостинг в соцсети</title>
+<meta name="description" content="Posta помогает искать идеи и публикации по вашим темам, отбирать контент, готовить посты и планировать автопостинг в соцсети. Попробуйте без регистрации.">
+<link rel="canonical" href="https://posta.rocks/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Posta">
+<meta property="og:locale" content="ru_RU">
+<meta property="og:title" content="Posta — поиск контента и автопостинг">
+<meta property="og:description" content="Находите публикации по теме, готовьте контент и планируйте посты в одном приложении.">
+<meta property="og:url" content="https://posta.rocks/">
+<meta property="og:image" content="https://posta.rocks/landing/img/logo-square-512.png">
+<meta name="twitter:card" content="summary">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"WebSite","@id":"https://posta.rocks/#website","url":"https://posta.rocks/","name":"Posta","inLanguage":"ru"},{"@type":"SoftwareApplication","@id":"https://posta.rocks/#app","name":"Posta","url":"https://posta.rocks/","applicationCategory":"BusinessApplication","operatingSystem":"Web","description":"Веб-приложение для поиска контента, подготовки публикаций и планирования автопостинга в соцсети.","image":"https://posta.rocks/landing/img/logo-square-512.png","inLanguage":"ru"}]}</script>
 <link rel="icon" href="img/posta-favicon-16.png?v=3" sizes="16x16" type="image/png">
 <link rel="icon" href="img/posta-favicon-32.png?v=3" sizes="32x32" type="image/png">
 <link rel="icon" href="img/posta-favicon-48.png?v=3" sizes="48x48" type="image/png">
@@ -15,22 +27,33 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jost:wght@700;800;900&display=swap">
-<link rel="stylesheet" href="css/shell.css?v=warm-paper-1">
+<link rel="stylesheet" href="css/shell.css?v=public-guest-2">
 <link rel="stylesheet" href="css/app.css?v=style-split-1">
 <link rel="stylesheet" href="css/app-dialogs.css?v=style-split-1">
 <link rel="stylesheet" href="css/app-calendar.css?v=style-split-1">
 <link rel="stylesheet" href="css/app-components.css?v=style-split-1">
 <link rel="stylesheet" href="css/home.css?v=home-cleanup-2">
-<script type="module" src="js/main.js?v=public-auth-1"></script>
+<script type="module" src="js/main.js?v=public-guest-2"></script>
 <script>setTimeout(() => document.getElementById('app-loading')?.classList.add('is-done'), 20000);</script>
 </head>
 <body>
 <div id="app-loading" class="app-loading" role="status" aria-label="Загрузка приложения"><span class="spinner spinner-lg"></span><span class="app-loading-text">Загрузка…</span></div>
-<main id="public-auth" class="public-auth" hidden>
-  <div class="public-auth-card">
-    <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>
-    <p class="public-auth-tagline">Контент для ваших соцсетей</p>
-    <div id="public-auth-body"></div>
+<main id="public-auth" class="public-auth public-welcome">
+  <div class="public-welcome-layout">
+    <section class="public-welcome-copy">
+      <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>
+      <h1>Поиск контента и автопостинг в соцсети</h1>
+      <p>Находите публикации по своим темам, отбирайте интересные материалы, готовьте посты и планируйте их выход в одном приложении.</p>
+      <button id="guest-enter" class="primary-button" type="button" hidden>Открыть Posta без регистрации</button>
+      <p id="guest-note" role="status">Гостевой режим: знакомство с интерфейсом и ограниченный подбор контента. Для публикации в свои соцсети потребуется аккаунт.</p>
+      <nav class="public-feature-links" aria-label="Возможности Posta">
+        <a href="features/search.html"><strong>Поиск контента</strong><span>Свои темы, источники и подборки публикаций</span></a>
+        <a href="features/publishing.html"><strong>Автопостинг</strong><span>Редактор и подключение ресурсов</span></a>
+        <a href="features/calendar.html"><strong>Контент-план</strong><span>Календарь запланированных постов</span></a>
+      </nav>
+      <noscript><p>Для интерактивного приложения включите JavaScript. Описание возможностей доступно по ссылкам выше.</p><style>#app-loading{display:none!important}</style></noscript>
+    </section>
+    <div class="public-auth-card"><div id="public-auth-body"></div></div>
   </div>
 </main>
 <div class="studio is-app" hidden>
@@ -38,6 +61,7 @@
     <a class="brand" href="#home">
       <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>
     </a>
+    <p class="guest-mode-note" role="status">Гостевой режим · <a href="#account">Войти или зарегистрироваться</a></p>
     <nav class="side-nav" role="tablist" aria-label="Вкладки">
       <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="home-tab"><i>⌂</i>Главная</button>
       <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="rejected-tab"><i>◫</i>Отсеянные</button>

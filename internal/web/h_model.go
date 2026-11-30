@@ -37,6 +37,7 @@ func modelStatus(c *Ctx) (any, error) {
 }
 
 func modelControl(c *Ctx) (any, error) {
+	if err := ownerOnly(c); err != nil { return nil, err }
 	started := time.Now()
 	ctx := c.R.Context()
 	ol := c.A.LLM.Ollama

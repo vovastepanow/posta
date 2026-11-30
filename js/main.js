@@ -80,11 +80,25 @@ async function requireAccount() {
     const app = document.querySelector('.studio.is-app');
     try {
         const auth = await api('auth_status');
-        if (!auth.required || auth.logged_in) {
+        if (!auth.required || auth.logged_in || auth.guest) {
             app.hidden = false;
+            if (auth.guest) document.body.classList.add("is-guest");
             gate.hidden = true;
             return true;
         }
+        const button = $('guest-enter');
+        button.hidden = false;
+        button.onclick = async () => {
+            button.disabled = true;
+            $('guest-note').textContent = 'Открываем приложение…';
+            try {
+                await api('guest_start', { body: null });
+                location.reload();
+            } catch (error) {
+                $('guest-note').textContent = error.message;
+                button.disabled = false;
+            }
+        };
         $('public-auth-body').replaceChildren(renderAuth({ ...auth, no_profile: true }));
     } catch (error) {
         $('public-auth-body').replaceChildren(el('p', { role: 'alert', textContent: 'Не удалось проверить вход. ' + error.message }),
@@ -141,7 +155,7 @@ initializeRadarTab();
 try { initializeCalendarTab(); } catch (error) { log(`Календарь не запущен: ${error.message}`); }   // вкладка не должна ронять запуск всего приложения
 $('model-panel').addEventListener('toggle', refreshModel);
 document.querySelectorAll('#model-panel [data-model-op]').forEach(b => b.addEventListener('click', () => controlModel({ op: b.dataset.modelOp, role: b.dataset.role })));
-refreshModel();
+if (!document.body.classList.contains('is-guest')) refreshModel();
 initializeDebugMode();
 
 log('Приложение запущено. Загружаю пул контента.');

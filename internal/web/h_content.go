@@ -487,7 +487,7 @@ func vote(c *Ctx) (any, error) {
 	if item == nil {
 		return nil, fail(404, "Запись больше не доступна в предложке.")
 	}
-	if record != nil {
+	if record != nil && !c.Guest {
 		c.A.CH.Vote(posta.VoteEvent(u.ID, jx.Str(record, "topic"), v, reason, record))
 	}
 	if coll == "liked" {
@@ -497,7 +497,7 @@ func vote(c *Ctx) (any, error) {
 			u.Log("Не удалось очистить старые сохранённые посты: %v", err)
 		}
 	}
-	if v != "postpone" {
+	if v != "postpone" && !c.Guest {
 		topic := jx.Str(item, "topic")
 		if topic == "" {
 			topic = u.SearchTopicKey()

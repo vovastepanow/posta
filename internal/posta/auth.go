@@ -302,7 +302,8 @@ func (a *App) LoginSwitch(ctx context.Context, uid, sid, owner string) (string, 
 	a.StopParser(uid)
 	if owner != uid && uid != "" {
 		switch {
-		case a.UserHasIdentity(ctx, uid):
+		case a.UserHasIdentity(ctx, uid), a.IsOwner(ctx, uid), a.GuestProfile(ctx, uid):
+			// Never merge a public guest into an existing account.
 		case !a.UserIsEmpty(ctx, uid):
 			if err := a.UserMerge(ctx, uid, owner); err != nil {
 				return "", err
@@ -393,7 +394,7 @@ func (a *App) loginFailureRecord(ctx context.Context, key, ip string) {
 
 // CredentialsRegister creates a real account and its first session atomically.
 // A browser cannot nominate its user ID or obtain administrator rights.
-func (a *App) CredentialsRegister(ctx context.Context, login, password, ip string) (string, error) {
+func (a *App) CredentialsRegister(ctx context.Context, login, password, ip string, guestUID ...string) (string, error) {
 	if !a.TBool("registration") {
 		return "", Bad("Регистрация новых пользователей закрыта.")
 	}
@@ -434,15 +435,25 @@ func (a *App) CredentialsRegister(ctx context.Context, login, password, ip strin
 		return "", err
 	}
 	uid, token := randHex(16), randHex(32)
+	upgrade := len(guestUID) > 0 && guestUID[0] != ""
+	if upgrade {
+		uid = guestUID[0]
+		if !a.GuestActive(ctx, uid) || a.IsOwner(ctx, uid) { return "", Bad("Гостевая сессия завершена.") }
+	}
 	err = a.DB.Tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO users (id,created_at,last_seen,login,password_hash) VALUES ($1,$2,$2,$3,$4) ON CONFLICT (login) DO NOTHING`, uid, now(), login, string(hash))
-		if err != nil {
-			return err
+		if upgrade {
+			tag, err := tx.Exec(ctx, `UPDATE users SET login=$1,password_hash=$2,guest_expires_at=0,last_seen=$3
+				WHERE id=$4 AND guest_expires_at>$3 AND login IS NULL AND telegram_id IS NULL AND vk_id IS NULL
+				AND NOT EXISTS (SELECT 1 FROM users WHERE login=$1)`, login, string(hash), now(), uid)
+			if err != nil { return err }
+			if tag.RowsAffected() != 1 { return Conflict("Логин занят или гостевая сессия завершена.") }
+			if _, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, uid); err != nil { return err }
+		} else {
+			tag, err := tx.Exec(ctx, `INSERT INTO users (id,created_at,last_seen,login,password_hash) VALUES ($1,$2,$2,$3,$4) ON CONFLICT (login) DO NOTHING`, uid, now(), login, string(hash))
+			if err != nil { return err }
+			if tag.RowsAffected() != 1 { return Conflict("Этот логин уже занят. Войдите или выберите другой.") }
 		}
-		if tag.RowsAffected() != 1 {
-			return Conflict("Этот логин уже занят. Войдите или выберите другой.")
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO sessions (token_hash,user_id,created_at,last_seen) VALUES ($1,$2,$3,$3)`, sha256Hex(token), uid, now())
+		_, err := tx.Exec(ctx, `INSERT INTO sessions (token_hash,user_id,created_at,last_seen) VALUES ($1,$2,$3,$3)`, sha256Hex(token), uid, now())
 		return err
 	})
 	if err != nil {
@@ -568,7 +579,7 @@ func (a *App) AuthPublic(ctx context.Context, uid string) jx.M {
 	if login != nil {
 		l = *login
 	}
-	return jx.M{"logged_in": tgID != nil || l != "" || vkID != nil, "vk": vkID != nil, "vk_configured": a.VKOAuthConfigured(), "telegram": tgID != nil, "tg_username": tgUser, "tg_name": tgName, "login": l, "has_password": hash != "",
+	return jx.M{"guest": a.GuestActive(ctx, uid) && !a.IsOwner(ctx, uid), "registration": a.TBool("registration"), "logged_in": tgID != nil || l != "" || vkID != nil, "vk": vkID != nil, "vk_configured": a.VKOAuthConfigured(), "telegram": tgID != nil, "tg_username": tgUser, "tg_name": tgName, "login": l, "has_password": hash != "",
 		"sessions": sessions, "tg_configured": a.TelegramLoginBot(ctx) != nil}
 }
 
@@ -656,6 +667,7 @@ func (a *App) UserMerge(ctx context.Context, from, into string) error {
 
 // UsersGC — анонимные пустые профили без сессий старше суток (мусор от открытых вкладок и ботов).
 func (a *App) UsersGC(ctx context.Context) int {
+	a.guestGC(ctx)
 	rows, err := a.DB.Pool.Query(ctx, `SELECT u.id FROM users u WHERE u.telegram_id IS NULL AND u.login IS NULL AND u.vk_id IS NULL AND u.created_at < $1
 		AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.last_seen > $1)`, now()-86400)
 	if err != nil {

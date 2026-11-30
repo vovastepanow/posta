@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /api
+Disallow: /index.php
+Disallow: /delivery-media/
+Disallow: /media/
+Disallow: /media_cache/
+Disallow: /dev-login
+Disallow: /max-bot/
+Disallow: /data/
+Disallow: /internal/
+Disallow: /tools/
+Disallow: /research/
+Sitemap: https://posta.rocks/sitemap.xml

@@ -4,7 +4,7 @@ import { $, api } from './core.js';
 /** Имя владельца: имя из Telegram, логин, название канала или «Владелец». */
 function profileName(info) {
     const channel = info.channels?.[0];
-    return info.auth?.tg_name || info.auth?.login || channel?.title || 'Владелец';
+    return info.auth?.tg_name || info.auth?.login || channel?.title || (info.auth?.guest ? 'Гость' : 'Пользователь');
 }
 
 /** Заполняет имя и аватар (первая буква имени) по ответу account_info. */

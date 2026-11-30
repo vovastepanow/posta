@@ -266,7 +266,7 @@ func (u *U) VotePool(key, vote string, reason any) (before, after []jx.M, item, 
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	if record != nil {
+	if record != nil && !u.App.GuestProfile(u.Ctx, u.ID) {
 		u.historyVoteCommitted(collection, record)
 	}
 	return before, after, item, record, nil

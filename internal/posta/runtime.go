@@ -354,8 +354,19 @@ func (u *U) StartParser(force bool) string {
 	if p.tab == "" || time.Since(p.tabSeen) > TabSessionTTL {
 		return "no_session"
 	}
-	u.RequestSharedCollection(u.Ctx, u.CurrentTopic(), 10)
-	ctx, cancel := context.WithCancel(u.App.ctx)
+	guest := u.App.GuestProfile(u.Ctx, u.ID)
+	if guest {
+		if !u.App.GuestActive(u.Ctx, u.ID) || u.App.GuestBudget(u.Ctx, "parser", u.ID, 3, 24) != nil { return "cooldown" }
+	} else {
+		u.RequestSharedCollection(u.Ctx, u.CurrentTopic(), 10)
+	}
+	var ctx context.Context
+	var cancel context.CancelFunc
+	passes := 3
+	if guest {
+		ctx, cancel = context.WithTimeout(u.App.ctx, 2*time.Minute)
+		passes = 1
+	} else { ctx, cancel = context.WithCancel(u.App.ctx) }
 	p.running, p.cancel, p.startedAt = true, cancel, time.Now()
 	p.progress = jx.M{"queued_at": now()}
 	if p.file != nil {
@@ -380,7 +391,7 @@ func (u *U) StartParser(force bool) string {
 			return
 		}
 		defer func() { <-u.parsers.slots }()
-		for pass := 0; pass < 3 && ctx.Err() == nil; pass++ {
+		for pass := 0; pass < passes && ctx.Err() == nil; pass++ {
 			if !w.RunCollector() {
 				break
 			}
@@ -554,9 +565,11 @@ func IsValidTabID(t string) bool { return tabIDRe.MatchString(t) }
 
 // TabOpen — вкладка заняла сессию; сборщик запускается (уже работающий не трогаем).
 func (u *U) TabOpen(tab string) string {
-	u.parsers.mu.Lock()
-	u.parsers.sharedPaused = false
-	u.parsers.mu.Unlock()
+	if !u.App.GuestProfile(u.Ctx, u.ID) {
+		u.parsers.mu.Lock()
+		u.parsers.sharedPaused = false
+		u.parsers.mu.Unlock()
+	}
 	p := u.parsers.user(u.ID)
 	p.mu.Lock()
 	p.tab, p.tabSeen, p.tabOpened = tab, time.Now(), time.Now()

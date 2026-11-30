@@ -27,7 +27,15 @@ func init() {
 		}
 		r["configured"], r["bot"], r["registration"] = bot != nil, jx.Str(bot, "username"), c.A.TBool("registration")
 		r["required"] = publicAuthRequired(c.A.Cfg, c.R)
+		r["guest"] = c.Guest
 		return r, nil
+	})
+	post("guest_start", func(c *Ctx) (any, error) {
+		if c.U != nil && (c.Guest || c.A.UserHasIdentity(c.R.Context(), c.U.ID)) { return ok(nil), nil }
+		token, err := c.A.GuestStart(c.R.Context(), clientIP(c.R))
+		if err != nil { return nil, err }
+		c.setSessionCookie(token)
+		return ok(nil), nil
 	})
 	post("password_login", func(c *Ctx) (any, error) {
 		uid := ""
@@ -45,7 +53,9 @@ func init() {
 		if c.U != nil && c.A.UserHasIdentity(c.R.Context(), c.U.ID) {
 			return nil, fail(409, "Вы уже вошли. Сначала выйдите из профиля.")
 		}
-		sid, err := c.A.CredentialsRegister(c.R.Context(), c.Str("login"), c.Str("password"), clientIP(c.R))
+		guestID := ""
+		if c.Guest { guestID = c.U.ID }
+		sid, err := c.A.CredentialsRegister(c.R.Context(), c.Str("login"), c.Str("password"), clientIP(c.R), guestID)
 		if err != nil {
 			return nil, err
 		}
