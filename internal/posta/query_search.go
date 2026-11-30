@@ -18,13 +18,13 @@ import (
 // Каталог темы остаётся одной из площадок. Отбор — по словам запроса, один пост с источника.
 
 const (
-	querySearchPlanTTL     = 7 * 24 * time.Hour
+	querySearchPlanTTL      = 7 * 24 * time.Hour
 	querySearchPlanRetryTTL = 2 * time.Minute
-	querySearchOffsetTTL   = 30 * 24 * time.Hour
-	querySearchQueueMax    = 200
-	querySearchPlatformCap = 0.25 // не больше этой доли очереди с одной площадки
-	querySearchChannels    = 20   // каналов Telegram, которые читаем по запросу за проход
-	querySearchNewsCount   = 30   // записей из одной новостной ленты
+	querySearchOffsetTTL    = 30 * 24 * time.Hour
+	querySearchQueueMax     = 200
+	querySearchPlatformCap  = 0.25 // не больше этой доли очереди с одной площадки
+	querySearchChannels     = 20   // каналов Telegram, которые читаем по запросу за проход
+	querySearchNewsCount    = 30   // записей из одной новостной ленты
 )
 
 // QueryPlan — формулировки запроса: ru и en — слова поиска, hashtags — с «#», must — слова, без которых пост не про запрос.

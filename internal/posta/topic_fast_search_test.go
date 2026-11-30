@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"posta/internal/db"
 	"posta/internal/jx"
 )
 
@@ -134,6 +135,7 @@ func TestTopicFastQueryPlanRoutesStoredTranslations(t *testing.T) {
 
 func TestCollectorTopicSearchPlanWithoutNativeSearch(t *testing.T) {
 	u := taxonomyTestUser()
+	u.DB = &db.DB{} // enable production open-profile mode without a model or DB call
 	query := "Робототехника + C++ ? без рекламы"
 	got, plan := u.collectorTopicSearchPlan(query, false)
 	if got != query || len(plan.RU) == 0 || plan.RU[0] != query {
