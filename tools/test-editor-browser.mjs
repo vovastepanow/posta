@@ -186,11 +186,13 @@ try{
     const homePage=await browser.newPage({viewport:{width:1440,height:900}});
     homePage.on('pageerror',e=>errors.push(e.message));
     const profileRequests=[];
+    const sidebarSourceRequests=[];
     await homePage.route('**/*',route=>{
         const url=new URL(route.request().url());
         if(url.hostname!=='127.0.0.1')return route.abort();
         if(url.pathname!=='/index.php')return route.continue();
         if(url.searchParams.get('action')==='account_info')profileRequests.push(url.searchParams.get('summary'));
+        if(url.searchParams.get('action')==='topic_sources')sidebarSourceRequests.push(url.href);
         const fixtures={
             proposals:{items:[
                 {item_key:'text',text:'Текстовый пост',text_post:true,timestamp:3,source:'Telegram | Example',why_relevant:'Соответствует теме'},
@@ -198,7 +200,6 @@ try{
                 {item_key:'video',text:'Видео поста',video_via:'ytdlp',video_pending:true,timestamp:1}
             ]},
             account_info:{user_id:'test-home',auth:{login:'Test'}},
-            topic_sources:{counts:{Telegram:3,RSS:2}},
             studio_live:{items:[{item_key:'recent',key:'recent',text:'Краткая карточка',source:'Telegram | Example'}],pool:3,running:false},
             get_current_item:{item_key:'recent',text:'Полная публикация из пула',text_post:true},
             billing_info:{plan:{title:'Тест'}},
@@ -229,8 +230,8 @@ try{
     });
     assert.equal(profileRequests.length,profileReadsBefore+1);
     assert.ok(profileRequests.every(value=>value==='1'));
-    await homePage.locator('#side-sources li').filter({hasText:'Telegram'}).waitFor({state:'attached'});
-    assert.equal(await homePage.locator('#side-sources li').filter({hasText:'Telegram'}).locator('em').textContent(),'3');
+    assert.equal(await homePage.locator('#side-sources, #side-filters, .side-extra').count(),0);
+    assert.equal(sidebarSourceRequests.length,0);
     assert.equal(await homePage.locator('#grid .rejected-reason').count(),0);
     assert.equal(await homePage.getByRole('button',{name:'Убрать из отобранных',exact:true}).count(),3);
     await homePage.locator('#grid .tile').filter({hasText:'Видео поста'}).evaluate(node => { window.savedVideoCard = node; });
@@ -860,7 +861,7 @@ try{
     await publicPage.route('https://oauth.telegram.org/js/telegram-login.js*',route=>route.fulfill({contentType:'text/javascript',body:'window.Telegram={Login:{auth:(opts,cb)=>{window.tgOptions=opts;cb({id_token:"test-token"});}}};'}));
     await publicPage.route('https://unpkg.com/@vkid/sdk@2.6.1/dist-sdk/umd/index.js',route=>route.fulfill({contentType:'text/javascript',body:'window.VKIDSDK={Config:{init:o=>window.vkOptions=o},ConfigAuthMode:{Redirect:1},WidgetEvents:{ERROR:"error"},OneTap:class{render({container}){const b=document.createElement("button");b.textContent="Войти через VK ID";container.append(b);return this}on(){return this}destroy(){}}};'}));
     await publicPage.route('**/index.php?action=telegram_widget_prepare',route=>route.fulfill({json:{client_id:'12345',nonce:'test-nonce'}}));
-    await publicPage.route('**/index.php?action=vk_login_prepare',route=>route.fulfill({json:{app:'12345',redirect_url:'https://posta.rocks/index.php?action=vk_oauth_callback',state:'test-state',code_challenge:'test-challenge'}}));
+    await publicPage.route('**/index.php?action=vk_login_prepare',route=>route.fulfill({json:{app:'12345',redirect_url:'https://posta.rocks/auth/vk/callback',state:'test-state',code_challenge:'test-challenge'}}));
     await publicPage.goto(baseURL+'/public-test');
     await publicPage.getByRole('button',{name:'Открыть Posta без регистрации'}).waitFor({state:'visible'});
     await publicPage.waitForFunction(()=>!document.getElementById('guest-enter').disabled);
