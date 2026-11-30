@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/open-editorial-audit.yml'
       - 'internal/posta/open_editorial_live_corpus_test.go'
+      - 'internal/posta/source_autopilot_feed_reader.go'
+      - 'internal/posta/rss_parse.go'
       - 'internal/posta/open_editorial_media_intake_test.go'
       - 'internal/posta/open_editorial_audit.go'
       - 'internal/posta/open_editorial_retrieval.go'
