@@ -486,6 +486,7 @@
 <div id="admin-tab" class="view-panel account-panel">
   <nav class="account-nav" aria-label="Разделы админки">
     <button type="button" data-admin-nav="control" class="is-active">Управление</button>
+    <button type="button" data-admin-nav="users">Пользователи</button>
     <button type="button" data-admin-nav="models">Модели</button>
     <button type="button" data-admin-nav="behavior">Поведение</button>
     <button type="button" data-admin-nav="prompts">Промпты</button>
@@ -518,6 +519,17 @@
       <h3>Заблокированные источники</h3>
       <div id="admin-ua-blocked" class="account-muted"></div>
       <p id="admin-ua-note" class="account-muted" role="status"></p>
+    </div>
+  </section>
+
+  <section class="admin-section" data-admin-section="users" hidden>
+    <div class="account-card">
+      <h3>Пользователи</h3>
+      <label class="check-chip"><input id="admin-users-registration" type="checkbox"> Разрешить регистрацию</label>
+      <p class="account-muted">Просмотр зарегистрированных аккаунтов и завершение их сессий. Назначение администраторов доступно только оператору сервера.</p>
+      <form id="admin-users-search" class="admin-action"><input id="admin-users-query" type="search" placeholder="Поиск по логину или ID" aria-label="Поиск пользователей"><button type="submit" class="secondary-button">Найти</button></form>
+      <p id="admin-users-note" class="account-muted" role="status"></p>
+      <div id="admin-users-list"></div>
     </div>
   </section>
 

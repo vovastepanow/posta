@@ -73,7 +73,49 @@ export function initializeAdminTab() {
     $('admin-tab').hidden = false;
     document.querySelector('.tab-btn[data-tab="admin-tab"]').hidden = false;
     document.querySelectorAll('[data-admin-nav]').forEach(b => b.addEventListener('click', () => openAdminSection(b.dataset.adminNav)));
+    adminSections.users = loadAdminUsers;
+    $('admin-users-search').onsubmit = e => { e.preventDefault(); loadAdminUsers(); };
+    $('admin-users-registration').onchange = async e => {
+        const checkbox = e.currentTarget;
+        checkbox.disabled = true;
+        try {
+            await api('admin_tunables_save', { body: { values: { registration: checkbox.checked } } });
+        } catch (error) {
+            checkbox.checked = !checkbox.checked;
+            status('admin-users-note', error.message);
+        } finally { checkbox.disabled = false; }
+    };
     onTabOpen('admin-tab', () => openAdminSection(adminCurrent));
+}
+
+let adminUsersVersion = 0;
+async function loadAdminUsers() {
+    const version = ++adminUsersVersion;
+    const target = $('admin-users-list');
+    status('admin-users-note', 'Загрузка…');
+    try {
+        const data = await api('admin_users', { params: { q: $('admin-users-query').value } });
+        if (version !== adminUsersVersion) return;
+        $('admin-users-registration').checked = data.registration;
+        target.replaceChildren(...data.users.map(u => {
+            const methods = [u.telegram && 'Telegram', u.vk && 'VK'].filter(Boolean).join(' · ');
+            const action = !u.owner && u.sessions > 0 ? el('button', { type: 'button', className: 'account-secondary', textContent: 'Завершить сессии' }) : null;
+            if (action) action.onclick = async () => {
+                if (!await ask('Завершить все активные сессии этого пользователя?')) return;
+                await busy(action, 'admin-users-note', async () => {
+                    await api('admin_user_logout', { body: { id: u.id } });
+                    await loadAdminUsers();
+                });
+            };
+            return el('div', { className: 'admin-action' }, el('div', {},
+                el('strong', { textContent: u.login || methods || 'Пользователь' }),
+                el('p', { className: 'account-muted', textContent: [u.owner ? 'Администратор' : 'Пользователь', methods, 'ID: ' + u.id].filter(Boolean).join(' · ') }),
+                el('p', { className: 'account-muted', textContent: 'Создан: ' + formatDate(u.created_at) + ' · Последний вход: ' + formatDate(u.last_seen) + ' · Сессии: ' + u.sessions })), action);
+        }));
+        status('admin-users-note', data.users.length ? 'Показано: ' + data.users.length + ' (до 100). Для уточнения используйте поиск.' : 'Пользователи не найдены.');
+    } catch (error) {
+        if (version === adminUsersVersion) status('admin-users-note', error.message);
+    }
 }
 
 // ---- Профиль ----

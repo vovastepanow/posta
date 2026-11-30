@@ -238,8 +238,7 @@ func command(ctx context.Context, cfg config.Server, args []string) error {
 			return errors.New("у профиля нет логина: укажите его вторым аргументом")
 		}
 		password := posta.PKCEVerifier()[:16]
-		a.DB.Pool.Exec(ctx, `UPDATE users SET password_hash = '' WHERE id = $1`, uid)
-		login, err := a.CredentialsSet(ctx, uid, "", login, password, "", "cli")
+		login, err := a.CredentialsReset(ctx, uid, login, password)
 		if err != nil {
 			return err
 		}

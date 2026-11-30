@@ -420,6 +420,9 @@ func (a *App) CredentialsRegister(ctx context.Context, login, password, ip strin
 		if count >= 10 {
 			return &Error{Status: 429, Msg: "Слишком много попыток регистрации. Повторите через час."}
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM login_failures WHERE at < $1`, now()-86400); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `INSERT INTO login_failures (key, at) VALUES ($1,$2)`, key, now())
 		return err
 	})
@@ -493,6 +496,34 @@ func (a *App) CredentialsSet(ctx context.Context, uid, sid, login, password, cur
 		_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, uid, keep)
 		return err
 	})
+}
+
+// CredentialsReset is an operator-only operation; callers must have local server access.
+// The previous password is never cleared before the new one is validated and saved.
+func (a *App) CredentialsReset(ctx context.Context, uid, login, password string) (string, error) {
+	login, err := CredentialsLoginNormalize(login)
+	if err != nil {
+		return "", err
+	}
+	if err := credentialsPasswordCheck(password, login); err != nil {
+		return "", err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	err = a.DB.Tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE users SET login=$1,password_hash=$2 WHERE id=$3`, login, string(hash), uid)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return Bad("Профиль не найден.")
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, uid)
+		return err
+	})
+	return login, err
 }
 
 var dummyHash, _ = bcrypt.GenerateFromPassword([]byte("posta-dummy-password"), bcrypt.DefaultCost)

@@ -87,6 +87,9 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	if w := call("GET", "admin_tunables", "", sid); w.Code != 404 {
 		t.Fatalf("new user got admin access: %d", w.Code)
 	}
+	if w := call("GET", "admin_users", "", sid); w.Code != 404 {
+		t.Fatalf("new user can list accounts: %d", w.Code)
+	}
 	if w := call("POST", "password_register", body, ""); w.Code != 409 {
 		t.Fatalf("duplicate login: %d", w.Code)
 	}
