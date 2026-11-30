@@ -2,12 +2,15 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"posta/internal/config"
 	"posta/internal/db"
@@ -138,6 +141,45 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 	}
 	if a.SessionUser(ctx, guestSID) != "" || a.SessionUser(ctx, upgrade.Result().Cookies()[0].Value) != guestID || a.GuestActive(ctx, guestID) || a.IsOwner(ctx, guestID) {
 		t.Fatal("guest upgrade did not preserve the profile and rotate the session")
+	}
+	// Synthetic, already verified Telegram callback rows: no live bot or external
+	// Telegram account is required for testing the identity/session boundary.
+	tgID := time.Now().UnixNano()
+	first := call("POST", "guest_start", "", "")
+	if first.Code != 200 || len(first.Result().Cookies()) != 1 {
+		t.Fatalf("telegram guest: %d %s", first.Code, first.Body.String())
+	}
+	firstSID := first.Result().Cookies()[0].Value
+	firstID := a.SessionUser(ctx, firstSID)
+	defer a.DB.Pool.Exec(ctx, "DELETE FROM users WHERE id=$1", firstID)
+	confirm := func(uid string) string {
+		token := randUID()
+		if _, err := a.DB.Pool.Exec(ctx, `INSERT INTO login_requests(token_hash,user_id,created_at,status,telegram_id,tg_username,tg_name) VALUES($1,$2,$3,'confirmed',$4,'test_user','Test User')`, fmt.Sprintf("%x", sha256.Sum256([]byte(token))), uid, time.Now().Unix(), tgID); err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	token := confirm(firstID)
+	verified := call("GET", "login_status&token="+token, "", firstSID)
+	if verified.Code != 200 || !strings.Contains(verified.Body.String(), `"status":"done"`) || len(verified.Result().Cookies()) != 1 {
+		t.Fatalf("telegram signup: %d %s", verified.Code, verified.Body.String())
+	}
+	verifiedSID := verified.Result().Cookies()[0].Value
+	if a.SessionUser(ctx, firstSID) != "" || a.SessionUser(ctx, verifiedSID) != firstID || a.GuestActive(ctx, firstID) || !a.UserHasIdentity(ctx, firstID) || a.IsOwner(ctx, firstID) {
+		t.Fatal("telegram signup failed to rotate session and preserve guest identity")
+	}
+	if replay := call("GET", "login_status&token="+token, "", verifiedSID); !strings.Contains(replay.Body.String(), `"status":"expired"`) {
+		t.Fatalf("telegram token replay: %s", replay.Body.String())
+	}
+	secondSID, err := a.SessionCreate(ctx, randUID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondID := a.SessionUser(ctx, secondSID)
+	defer a.DB.Pool.Exec(ctx, "DELETE FROM users WHERE id=$1", secondID)
+	repeat := call("GET", "login_status&token="+confirm(secondID), "", secondSID)
+	if repeat.Code != 200 || !strings.Contains(repeat.Body.String(), `"status":"done"`) || len(repeat.Result().Cookies()) != 1 || a.SessionUser(ctx, repeat.Result().Cookies()[0].Value) != firstID {
+		t.Fatalf("telegram repeat login: %d %s", repeat.Code, repeat.Body.String())
 	}
 }
 

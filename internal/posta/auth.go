@@ -271,27 +271,69 @@ func (a *App) LoginStatus(ctx context.Context, uid, sid, token string) (string, 
 	case "pending", "asked":
 		return "pending", "", nil
 	case "confirmed":
-		n, _ := db.Exec(ctx, a.DB.Pool, `UPDATE login_requests SET status = 'used' WHERE token_hash = $1 AND status = 'confirmed'`, h)
-		if n == 0 || tgID == nil || *tgID <= 0 {
+		if tgID == nil || *tgID <= 0 {
 			return "expired", "", nil
 		}
 		var owner string
 		err := a.DB.Pool.QueryRow(ctx, `SELECT id FROM users WHERE telegram_id = $1`, *tgID).Scan(&owner)
-		if errors.Is(err, pgx.ErrNoRows) {
-			if !a.TBool("registration") && !a.UserHasIdentity(ctx, uid) {
-				return "expired", "", nil
-			}
-			tag, updateErr := a.DB.Pool.Exec(ctx, `UPDATE users SET telegram_id = $1, guest_expires_at = 0 WHERE id = $2 AND (telegram_id IS NULL OR telegram_id = $1)`, *tgID, uid)
-			if updateErr != nil || tag.RowsAffected() != 1 {
-				return "expired", "", updateErr
-			}
-			owner = uid
-		} else if err != nil {
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return "expired", "", err
 		}
-		a.DB.Pool.Exec(ctx, `UPDATE users SET tg_username = $1, tg_name = $2 WHERE id = $3`, tgUser, tgName, owner)
-		newSID, err := a.LoginSwitch(ctx, uid, sid, owner)
-		return "done", newSID, err
+		if owner != "" && owner != uid {
+			// A signed-in profile must not silently switch to another account
+			// while the user is trying to link an additional login method.
+			if a.UserHasIdentity(ctx, uid) {
+				return "expired", "", nil
+			}
+			n, err := db.Exec(ctx, a.DB.Pool, `UPDATE login_requests SET status='used' WHERE token_hash=$1 AND user_id=$2 AND status='confirmed'`, h, uid)
+			if err != nil || n != 1 {
+				return "expired", "", err
+			}
+			newSID, err := a.LoginSwitch(ctx, uid, sid, owner)
+			return "done", newSID, err
+		}
+		// First registration (or linking to this profile): consume the request,
+		// bind the identity and rotate sessions in a single transaction.
+		// An old anonymous cookie must never become an authenticated cookie.
+		if owner == "" && !a.TBool("registration") && !a.UserHasIdentity(ctx, uid) {
+			return "expired", "", nil
+		}
+		newSID := randHex(32)
+		err = a.DB.Tx(ctx, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE login_requests SET status='used' WHERE token_hash=$1 AND user_id=$2 AND status='confirmed' AND created_at>$3`, h, uid, now()-config.LoginRequestTTL)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return errNoUser
+			}
+			var identified bool
+			if err := tx.QueryRow(ctx, `SELECT telegram_id IS NOT NULL OR login IS NOT NULL OR vk_id IS NOT NULL FROM users WHERE id=$1 FOR UPDATE`, uid).Scan(&identified); err != nil {
+				return err
+			}
+			tag, err = tx.Exec(ctx, `UPDATE users SET telegram_id=$1,tg_username=$2,tg_name=$3,guest_expires_at=0 WHERE id=$4 AND (telegram_id IS NULL OR telegram_id=$1) AND (guest_expires_at=0 OR guest_expires_at>$5)`, *tgID, tgUser, tgName, uid, now())
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return errNoUser
+			}
+			if !identified {
+				_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1`, uid)
+			} else {
+				_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id=$1 AND token_hash=$2`, uid, sha256Hex(sid))
+			}
+			if err != nil {
+				return err
+			}
+			_, err = tx.Exec(ctx, `INSERT INTO sessions(token_hash,user_id,created_at,last_seen) VALUES($1,$2,$3,$3)`, sha256Hex(newSID), uid, now())
+			return err
+		})
+		if err != nil {
+			return "expired", "", err
+		}
+		a.StopParser(uid)
+		return "done", newSID, nil
 	}
 	return "expired", "", nil
 }

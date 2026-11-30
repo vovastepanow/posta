@@ -20,6 +20,7 @@ export const table = (headers, rows, empty) => rows.length ? el('table', { class
 
 /** Кнопка с занятостью на время действия; ошибка — в статус $statusId. */
 export async function busy(button, statusId, action) {
+    const target = $(statusId);
     if (button) button.disabled = true;
-    try { return await action(); } catch (error) { status(statusId, error.message); } finally { if (button) button.disabled = false; }
+    try { return await action(); } catch (error) { if (target?.isConnected) target.textContent = error.message; } finally { if (button) button.disabled = false; }
 }
