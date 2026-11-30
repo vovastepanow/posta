@@ -1,0 +1,167 @@
+name: Full integration tests
+on:
+  schedule:
+    - cron: '15 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Full runs are independent of fast push checks and never block the updater.
+concurrency:
+  group: full-integration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  autopilot-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: posta_test
+          POSTGRES_USER: posta
+          POSTGRES_PASSWORD: posta_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U posta -d posta_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTA_AUTOPILOT_TEST_DSN: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Refresh the build cache when Go sources change, not only when go.sum changes.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-
+      - name: Verify PostgreSQL backup and migration guard
+        run: |
+          pg_dump --version
+          pg_restore --version
+          go test ./internal/db -run '^TestMigrationBackupPostgres$' -count=1 -timeout=12m
+      - name: Install FFmpeg for queued video tests
+        run: |
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+      - name: Build PostgreSQL test binaries once
+        run: |
+          go test -c -o "$RUNNER_TEMP/posta.test" ./internal/posta
+          go test -c -o "$RUNNER_TEMP/web.test" ./internal/web
+      - name: Verify public source hint staging and owner-safe delivery
+        working-directory: internal/posta
+        run: |
+          "$RUNNER_TEMP/posta.test" -test.run '^(TestAutopilotConsumesAcceptedSourceHintsPostgres|TestAutopilotDeliversContentPerOwnerPostgres|TestAutopilotDirectDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectComplexPostgres|TestAutopilotCachedDiscoveryPostgres|TestAutopilotEvidenceDedupPostgres|TestAutopilotAuditFunnelPostgres|TestAutopilotYieldEvidencePostgres|TestAutopilotAvailableSupplyPostgres)$' -test.count=1 -test.timeout=12m
+      - name: Verify candidate queue, probation and activation with PostgreSQL
+        working-directory: internal/posta
+        run: |
+          "$RUNNER_TEMP/posta.test" -test.run '^(TestAutopilotShadowQueuePostgres|TestMalformedCandidateDoesNotStarveAutopilotReviewPostgres|TestAutopilotModeClaimsDoNotStarvePostgres|TestAutopilotRecoversStaleFailuresWithoutBypassingQuotaPostgres|TestLegacyPendingTransferPreservesHistoryPostgres|TestAutopilotProbationNotStarvedByCandidateBacklogPostgres|TestAutopilotShadowEvidencePromotionPostgres|TestAutopilotCandidateToActiveLifecyclePostgres|TestAutopilotFullRecheckPostgres|TestAutopilotYieldRecheckBoundedPostgres|TestAutopilotRepairYieldAdmissionPostgres|TestPersonalBlogPreferencePersistsByTopicPostgres|TestAutopilotYieldMixedSourceLifecyclePostgres|TestAutopilotYieldPilotLifecyclePostgres|TestAutopilotClassifierFailureDoesNotBlockNextCandidatePostgres|TestAutopilotIndependentRestartAndLeaseRecoveryPostgres|TestAutopilotProjectionRespectsStateAndOverridePostgres|TestAutopilotPrepareSkipsInvalidRejectedProjectionsPostgres|TestAutopilotAutoDemandReconciliationPostgres|TestPublicWarmupDemandPostgres|TestPublicWarmupFairSharePostgres|TestPublicWarmSupplyPostgres|TestAutopilotDemandProfilesPostgres|TestAutopilotAPIIsUserScopedPostgres|TestAutopilotPersonalPinSurvivesPublicRemovalPostgres|TestAutopilotRegistryIdentityPreservesVerdictsPostgres)$' -test.count=1 -test.timeout=12m
+      - name: Verify atomic pool votes and repeat memory with PostgreSQL
+        env:
+          POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
+        working-directory: internal/posta
+        run: |
+          "$RUNNER_TEMP/posta.test" -test.run '^(TestVotePoolAtomicPostgres|TestRepeatMemoryPostgres|TestOutboxEditAndClaimPostgres|TestLostCoverlessVideoKeepsTextPostPostgres|TestOutboxFinalizeAtomicPostgres|TestOutboxConfirmedReceiptRecoveryPostgres|TestOutboxRepairDoesNotOverwriteClaimPostgres|TestOutboxDuplicateEditedPayloadPostgres|TestOutboxLegacySharedCoverSurvivesRemovalPostgres|TestMediaRemoveKeepsFilesOnDatabaseFailurePostgres|TestPoolUpdatePreservesUnchangedRowsPostgres|TestTextProposalAndMarkPostedPostgres|TestNativeSettleAndSlotConflictPostgres|TestVideoJobFollowsLikedRecordPostgres|TestVotesKeepDifferentVideosWithSameCoverPostgres|TestHistoryDeltaAndCancelGuardPostgres|TestCollectorTextCacheReusesPublicVerdictsPostgres|TestOpenExactQueryTextPipelinePostgres|TestQueryPlanProviderRetryPostgres|TestAuthenticatedSearchCacheIsolationPostgres|TestUncachedTextAnalysisRetriesUngroundedQuotationPostgres|TestServerEditorialAuditLifecyclePostgres|TestVisiblePoolQuotaPostgres|TestSettingsConcurrentIndependentChangesPostgres|TestNetworkOAuthStateSingleUsePostgres|TestPublicPostPartialRefreshPostgres|TestPublicPostRevisionInvalidatesMediaClaimPostgres|TestInventoryBenchmarkPostgres|TestPublicInventorySearchPostgres|TestPublicEmbeddingRetrievalPostgres|TestPublicMediaObservationSearchPostgres|TestPublicClassificationQueuePostgres|TestPublicMediaSafetyRevisionPostgres|TestOpenMediaQueueDoesNotClassifyTextPostgres|TestPrivateMediaAccessPostgres|TestLLMFreeQuotaConcurrentPostgres|TestMaxServiceBotProfileLinkPostgres)$' -test.count=1 -test.timeout=5m
+      - name: Verify queued editor edits and video cover persistence
+        env:
+          POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          cd internal/web
+          "$RUNNER_TEMP/web.test" -test.run '^(TestOutboxEditPostgres|TestOutboxVideoCoverEditPostgres|TestQuerySwitchKeepsPoolPostgres|TestPublicRegistrationPostgres|TestTelegramWidgetCompletesVerifiedSessionPostgres)$' -test.count=1 -test.timeout=5m
+      - name: Verify historic OK rejections with PostgreSQL
+        working-directory: internal/posta
+        run: |
+          "$RUNNER_TEMP/posta.test" -test.run '^TestAutopilotReconsiderHistoricOKRejectsOnlyOncePostgres$' -test.count=1 -test.timeout=3m
+      - name: Verify model failure recovery and text-only feeds
+        working-directory: internal/posta
+        run: |
+          "$RUNNER_TEMP/posta.test" -test.run '^(TestAutopilotQueryUsesObservedYieldAndExploresPostgres|TestAutopilotQueryGenerationRetriesAfterProviderFailure|TestAutopilotGeneratesQueriesThroughModelGate|TestSourcePostsHaveImages|TestEvaluateTextOnlySourceWithoutImage|TestAutopilotPreliminaryPass|TestAutopilotSourceReviewInterval)$' -test.count=1 -test.timeout=5m
+      - name: Verify isolated catalog, budget, identity and source controls
+        env:
+          PGPASSWORD: posta_test
+        run: |
+          cd internal/posta
+          cases=(
+            TestCatalogRejectsStaleProcessPostgres
+            TestOpenProfilesConcurrentEnsurePostgres
+            TestAutopilotBudgetPostgres
+            TestAutopilotWarmBudgetDoesNotCountOwnerCallsTwicePostgres
+            TestAutopilotModelBudgetPostgres
+            TestAutopilotNetworkBudgetAtomicPostgres
+            TestAutopilotCandidateOverridesPostgres
+            TestAutopilotQueuePostgres
+            TestAutopilotPublicFetchPostgres
+            TestAutopilotAdmissionPostgres
+            TestPersonalSourceOverridePersistsAndIsIsolatedPostgres
+            TestAutopilotMastodonReviewAndProjectionPostgres
+            TestAutopilotScheduleFullContextRechecksPostgres
+            TestYouTubeLegacySettingsAndRegistryPostgres
+            TestAutopilotYouTubeUnavailableReleasesTrialPostgres
+            TestAutopilotSocialProjectionAndPersonalControlPostgres
+            TestSharedCollectionQueuePostgres
+            TestSharedSourceLockAcrossAppsPostgres
+            TestPromptSaveResetReachesModel
+          )
+          for i in "${!cases[@]}"; do
+            database="posta_isolated_$i"
+            createdb -h localhost -U posta "$database"
+            dsn="postgres://posta:posta_test@localhost:5432/$database?sslmode=disable"
+            POSTA_AUTOPILOT_TEST_DSN="$dsn" POSTA_TEST_PG="$dsn" \
+              "$RUNNER_TEMP/posta.test" -test.run "^${cases[$i]}$" -test.v -test.timeout=2m
+            dropdb -h localhost -U posta "$database"
+          done
+
+
+  public-inventory-pgvector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: posta_test
+          POSTGRES_USER: posta
+          POSTGRES_PASSWORD: posta_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U posta -d posta_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
+      POSTA_TEST_REQUIRE_PGVECTOR: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Refresh the build cache when Go sources change, not only when go.sum changes.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-
+      - name: Verify vector index, media revisions and lexical fallback
+        run: go test ./internal/posta -run '^(TestInventoryBenchmarkPostgres|TestPublicInventorySearchPostgres|TestPublicEmbeddingRetrievalPostgres|TestPublicMediaObservationSearchPostgres|TestPublicClassificationQueuePostgres|TestPublicMediaSafetyRevisionPostgres|TestOpenMediaQueueDoesNotClassifyTextPostgres)$' -count=1 -timeout=5m
