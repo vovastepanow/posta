@@ -35,6 +35,9 @@ func (m *ProxyManager) ExternalProxy(parent context.Context, raw string, restric
 	listener,err:=net.Listen("tcp4","127.0.0.1:0")
 	if err!=nil{return "",noop,errors.New("не удалось создать локальный шлюз прокси")}
 	ctx,cancel:=context.WithCancel(parent)
+	if role == proxycore.Scraper {
+		ctx = context.WithValue(ctx, scraperTrafficBudgetKey{}, proxycore.NewByteBudget(proxycore.ScraperExternalLimit))
+	}
 	// Browser fallback previously restricted DNS to the platform and CDN.
 	// Retain the same boundary when a proxy handles name resolution.
 	allowed:=func(target *url.URL)bool{
@@ -90,6 +93,11 @@ func (m *ProxyManager) relayConnect(parent context.Context,w http.ResponseWriter
 	if m.scope(target)==""{http.Error(w,"target not allowed",http.StatusForbidden);return}
 	pool,err:=m.pool(r.Context(),scope,role)
 	if err!=nil{http.Error(w,"proxy unavailable",http.StatusBadGateway);return}
+	budget, _ := parent.Value(scraperTrafficBudgetKey{}).(*proxycore.ByteBudget)
+	if role == proxycore.Scraper && budget != nil && budget.Remaining() == 0 && len(pool) > 0 {
+		http.Error(w, "scraper traffic limit reached", http.StatusBadGateway)
+		return
+	}
 	var upstream net.Conn
 	if len(pool)==0 {
 		upstream,err=dialPublicAddresses(r.Context(),addresses,(&net.Dialer{}).DialContext)
@@ -99,7 +107,14 @@ func (m *ProxyManager) relayConnect(parent context.Context,w http.ResponseWriter
 			m.metric(p,proxycore.Delta{Requests:1})
 			if p.address==nil{m.failure(r.Context(),p,scope,"не удалось расшифровать адрес",role);continue}
 			upstream,err=dialPublicAddresses(r.Context(),addresses,func(c context.Context,_,addr string)(net.Conn,error){return proxyConnect(c,p.address,addr)})
-			if err==nil{upstream=proxycore.CountConn(upstream,m.count(p));m.recovered(r.Context(),p,scope,role);break}
+			if err==nil{
+				upstream=proxycore.CountConn(upstream,m.count(p))
+				if role == proxycore.Scraper && budget != nil {
+					upstream = budget.Wrap(upstream)
+				}
+				m.recovered(r.Context(),p,scope,role)
+				break
+			}
 			m.failure(r.Context(),p,scope,"сетевая ошибка прокси",role)
 		}
 	}
