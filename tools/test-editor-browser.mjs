@@ -25,7 +25,7 @@ const server=createServer(async(req,res)=>{
             const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"').replace('<body>','<body class="is-owner">').replace('data-tab="rejected-tab" hidden','data-tab="rejected-tab"').replace('class="studio is-app" hidden','class="studio is-app"').replace('class="public-auth public-welcome"','class="public-auth public-welcome" hidden').replace(/data-app-style="([^"]+)" media="not all"/g,'href="$1"');
             res.setHeader('Content-Type','text/html; charset=utf-8');return res.end(html);
         }
-        const toolFile={'/generator-kontent-plana':'free-tools/content-plan.html','/schetchik-simvolov':'free-tools/post-counter.html'}[p];
+        const toolFile={'/planner':'free-tools/content-plan.html','/counter':'free-tools/post-counter.html'}[p];
         if (toolFile) {
             res.setHeader('Content-Type','text/html; charset=utf-8');
             return res.end(await readFile(path.join(root,toolFile),'utf8'));
@@ -825,7 +825,7 @@ try{
     const toolErrors = [];
     toolsPage.on('pageerror', e => toolErrors.push(e.message));
     const baseURL='http://127.0.0.1:'+server.address().port;
-    await toolsPage.goto(baseURL+'/generator-kontent-plana');
+    await toolsPage.goto(baseURL+'/planner');
     await toolsPage.getByLabel('Тема канала').fill('Маркетинг');
     await toolsPage.getByLabel('Дата начала').fill('2026-12-01');
     await toolsPage.getByLabel('Период').selectOption('7');
@@ -841,7 +841,7 @@ try{
     const data=await readFile(await csv.path(),'utf8');
     assert.equal(data.split('\r\n').length,15);
     assert.ok(data.includes('Маркетинг'));
-    await toolsPage.goto(baseURL+'/schetchik-simvolov');
+    await toolsPage.goto(baseURL+'/counter');
     await toolsPage.getByLabel('Текст публикации').fill('Привет мир');
     assert.equal(await toolsPage.locator('#counter-all').textContent(),'10');
     assert.equal(await toolsPage.locator('#counter-nospace').textContent(),'9');

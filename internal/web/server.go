@@ -189,15 +189,28 @@ var staticExt = map[string]bool{".html": true, ".js": true, ".mjs": true, ".css"
 
 // Public SEO URLs are stable, short and independent of file layout.
 var publicPages = map[string]string{
-	"/poisk-kontenta": "/features/search.html",
-	"/avtoposting": "/features/publishing.html",
-	"/kalendar": "/features/calendar.html",
-	"/rukovodstva": "/guides/index.html",
-	"/idei-dlya-postov": "/guides/content-ideas.html",
-	"/kontent-plan-telegram": "/guides/telegram-content-plan.html",
-	"/chek-list-avtopostinga": "/guides/social-posting-checklist.html",
-	"/generator-kontent-plana": "/free-tools/content-plan.html",
-	"/schetchik-simvolov": "/free-tools/post-counter.html",
+	"/search": "/features/search.html",
+	"/publishing": "/features/publishing.html",
+	"/calendar": "/features/calendar.html",
+	"/guides": "/guides/index.html",
+	"/ideas": "/guides/content-ideas.html",
+	"/telegram-plan": "/guides/telegram-content-plan.html",
+	"/checklist": "/guides/social-posting-checklist.html",
+	"/planner": "/free-tools/content-plan.html",
+	"/counter": "/free-tools/post-counter.html",
+}
+
+// Former transliterated public URLs still redirect directly to the canonical page.
+var legacyPublicSlugs = map[string]string{
+	"/poisk-kontenta": "/search",
+	"/avtoposting": "/publishing",
+	"/kalendar": "/calendar",
+	"/rukovodstva": "/guides",
+	"/idei-dlya-postov": "/ideas",
+	"/kontent-plan-telegram": "/telegram-plan",
+	"/chek-list-avtopostinga": "/checklist",
+	"/generator-kontent-plana": "/planner",
+	"/schetchik-simvolov": "/counter",
 }
 
 func staticSite(root string) http.Handler {
@@ -208,6 +221,13 @@ func staticSite(root string) http.Handler {
 			p = "/index.html" // единая страница приложения и студии
 		}
 		clean := filepath.Clean(p)
+		if canonical, ok := legacyPublicSlugs[clean]; ok {
+			if r.URL.RawQuery != "" {
+				canonical += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, canonical, http.StatusMovedPermanently)
+			return
+		}
 		for canonical, file := range publicPages {
 			if clean == file || (clean == canonical && p != canonical) {
 				dest := canonical

@@ -4,14 +4,14 @@ Research from public search results and competitor pages; **not measured keyword
 
 | Cluster | Example Russian queries | URL | Priority |
 | --- | --- | --- | --- |
-| Discover content | поиск контента для соцсетей, подбор постов по теме, найти публикации для канала | /features/search.html | 1 |
-| Ideas and sources | где брать контент для телеграм канала, где искать идеи для постов | /guides/content-ideas.html | 1 |
-| Plan template | контент план на неделю, генератор контент плана бесплатно, контент план csv | /free-tools/content-plan.html | 1 |
-| Telegram workflow | контент план для телеграм канала пример, рубрики телеграм канала | /guides/telegram-content-plan.html | 1 |
-| Publishing | автопостинг в соцсети, сервис отложенного постинга, редактор постов | /features/publishing.html | 2 |
-| Calendar | календарь публикаций, контент планировщик | /features/calendar.html | 2 |
-| Safety and QA | как настроить автопостинг, чек лист публикации | /guides/social-posting-checklist.html | 2 |
-| Text length | счетчик символов для постов, количество символов в тексте | /free-tools/post-counter.html | 2 |
+| Discover content | поиск контента для соцсетей, подбор постов по теме, найти публикации для канала | /search | 1 |
+| Ideas and sources | где брать контент для телеграм канала, где искать идеи для постов | /ideas | 1 |
+| Plan template | контент план на неделю, генератор контент плана бесплатно, контент план csv | /planner | 1 |
+| Telegram workflow | контент план для телеграм канала пример, рубрики телеграм канала | /telegram-plan | 1 |
+| Publishing | автопостинг в соцсети, сервис отложенного постинга, редактор постов | /publishing | 2 |
+| Calendar | календарь публикаций, контент планировщик | /calendar | 2 |
+| Safety and QA | как настроить автопостинг, чек лист публикации | /checklist | 2 |
+| Text length | счетчик символов для постов, количество символов в тексте | /counter | 2 |
 
 ## Competitor evidence
 

@@ -79,3 +79,17 @@ func TestSEOLegacyRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestSEOTransliteratedRoutes(t *testing.T) {
+	h := staticSite(filepath.Join("..", ".."))
+	for old, canonical := range legacyPublicSlugs {
+		if _, ok := publicPages[canonical]; !ok {
+			t.Fatalf("unknown canonical destination %s", canonical)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "https://posta.rocks"+old+"?from=test", nil))
+		if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != canonical+"?from=test" {
+			t.Fatalf("transliterated URL %s: %d %q", old, w.Code, w.Header().Get("Location"))
+		}
+	}
+}

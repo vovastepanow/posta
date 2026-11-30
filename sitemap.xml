@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://posta.rocks/</loc></url>
-  <url><loc>https://posta.rocks/poisk-kontenta</loc></url>
-  <url><loc>https://posta.rocks/avtoposting</loc></url>
-  <url><loc>https://posta.rocks/kalendar</loc></url>
-  <url><loc>https://posta.rocks/idei-dlya-postov</loc></url>
-  <url><loc>https://posta.rocks/kontent-plan-telegram</loc></url>
-  <url><loc>https://posta.rocks/chek-list-avtopostinga</loc></url>
-  <url><loc>https://posta.rocks/generator-kontent-plana</loc></url>
-  <url><loc>https://posta.rocks/schetchik-simvolov</loc></url>
-  <url><loc>https://posta.rocks/rukovodstva</loc></url>
+  <url><loc>https://posta.rocks/search</loc></url>
+  <url><loc>https://posta.rocks/publishing</loc></url>
+  <url><loc>https://posta.rocks/calendar</loc></url>
+  <url><loc>https://posta.rocks/ideas</loc></url>
+  <url><loc>https://posta.rocks/telegram-plan</loc></url>
+  <url><loc>https://posta.rocks/checklist</loc></url>
+  <url><loc>https://posta.rocks/planner</loc></url>
+  <url><loc>https://posta.rocks/counter</loc></url>
+  <url><loc>https://posta.rocks/guides</loc></url>
 </urlset>
