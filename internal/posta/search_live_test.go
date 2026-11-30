@@ -4,12 +4,11 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"testing"
 	"time"
 
 	"posta/internal/config"
 	"posta/internal/db"
-	"testing"
-
 	"posta/internal/jx"
 )
 
@@ -74,17 +73,17 @@ func TestAutopilotLiveSearchDiagnostic(t *testing.T) {
 				t.Fatalf("diagnostic failed: status=%q", jx.Str(report, "status"))
 			}
 			var sources, rawPosts, ranked int64
-			for _, row := range jx.List(report, "source_routes") {
+			for _, row := range jx.Maps(report, "source_routes") {
 				n := jx.Int(row, "unique_sources")
 				sources += n
 				t.Logf("SOURCE PROBE: query=%q backend=%s status=%s unique=%d", query, jx.Str(row, "backend"), jx.Str(row, "status"), n)
 			}
-			for _, row := range jx.List(report, "content_routes") {
+			for _, row := range jx.Maps(report, "content_routes") {
 				n := jx.Int(row, "raw_posts")
 				rawPosts += n
 				t.Logf("CONTENT PROBE: query=%q backend=%s status=%s raw=%d", query, jx.Str(row, "backend"), jx.Str(row, "status"), n)
 			}
-			for _, row := range jx.List(report, "content_candidates") {
+			for _, row := range jx.Maps(report, "content_candidates") {
 				ranked += jx.Int(row, "ranked_candidates")
 			}
 			t.Logf("SEARCH DIAGNOSTIC TOTAL: query=%q sources=%d raw_posts=%d ranked=%d index_status=%s", query, sources, rawPosts, ranked, jx.Str(jx.Map(report, "index"), "status"))
