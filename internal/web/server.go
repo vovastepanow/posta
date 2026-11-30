@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/server-version", publicServerVersion(revision))
 	mux.HandleFunc("/index.php", s.api)
 	mux.HandleFunc("/api", s.api)
+	mux.HandleFunc("/auth/vk/callback", s.vkCallbackRoute)
 	mux.HandleFunc("/delivery-media/", s.A.ServeDeliveryMedia)
 	mux.HandleFunc("/max-bot/webhook", s.maxBotWebhook)
 	if cfg.Dev && !strings.HasPrefix(strings.ToLower(cfg.PublicURL), "https://") {
@@ -379,10 +380,18 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 var authActions = map[string]bool{"auth_status": true, "guest_start": true, "password_login": true, "password_register": true, "login_start": true, "login_status": true, "radar_access": true,
 	"network_oauth_callback": true, "vk_oauth_callback": true, "vk_login_prepare": true, "telegram_oidc_start": true, "telegram_oidc_callback": true, "telegram_widget_prepare":true, "telegram_widget_finish":true}
 
+// The provider registers a clean path; use the existing protected API dispatcher.
+func (s *Server) vkCallbackRoute(w http.ResponseWriter, r *http.Request) {
+	s.dispatchAPI(w, r, "vk_oauth_callback")
+}
+
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
+	s.dispatchAPI(w, r, r.URL.Query().Get("action"))
+}
+
+func (s *Server) dispatchAPI(w http.ResponseWriter, r *http.Request, action string) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 	w.Header().Set("Cache-Control", "private, no-store")
-	action := r.URL.Query().Get("action")
 	h, known := routes[action]
 	if !known {
 		writeError(w, 404, "Неизвестное действие API.")

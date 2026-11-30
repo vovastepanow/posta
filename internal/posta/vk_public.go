@@ -21,10 +21,15 @@ const vkIDTokenURL = "https://id.vk.ru/oauth2/auth"
 // its deployment prefix; an explicit registered callback remains supported.
 func (a *App) VKOAuthRedirectURI() string {
 	if s := strings.TrimSpace(a.Cfg.VKRedirectURI); s != "" {
+		// VK ID rejects query parameters in registered redirect URIs.
+		// Upgrade the former built-in route even when copied into posta.env.
+		if strings.HasSuffix(s, "/index.php?action=vk_oauth_callback") {
+			return strings.TrimSuffix(s, "/index.php?action=vk_oauth_callback") + "/auth/vk/callback"
+		}
 		return s
 	}
 	if base := strings.TrimRight(strings.TrimSpace(a.Cfg.PublicURL), "/"); base != "" {
-		return base + "/index.php?action=vk_oauth_callback"
+		return base + "/auth/vk/callback"
 	}
 	return ""
 }

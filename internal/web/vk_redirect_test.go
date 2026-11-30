@@ -24,3 +24,15 @@ func TestVKRedirectPreservesApplicationPrefix(t *testing.T) {
 		}
 	}
 }
+
+// The callback path fixes the action server-side: query parameters from the
+// provider must not override dispatch, and unsupported methods are rejected.
+func TestVKCallbackPathRejectsPost(t *testing.T) {
+	s := New(&posta.App{Cfg: config.Server{Root: t.TempDir(), MediaURL: "media", PublicURL: "https://posta.rocks"}})
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "https://posta.rocks/auth/vk/callback?action=auth_status", nil)
+	s.Handler().ServeHTTP(w, r)
+	if w.Code != 405 || w.Header().Get("Allow") != "GET" {
+		t.Fatalf("callback dispatch: %d %s", w.Code, w.Body.String())
+	}
+}

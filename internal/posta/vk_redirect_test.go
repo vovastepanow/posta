@@ -8,9 +8,10 @@ import (
 
 func TestVKOAuthRedirectURIUsesPublicPrefix(t *testing.T) {
 	cases := []struct{ base, explicit, want string }{
-		{"http://localhost/posta", "", "http://localhost/posta/index.php?action=vk_oauth_callback"},
-		{"https://example.com/posta/", "", "https://example.com/posta/index.php?action=vk_oauth_callback"},
+		{"http://localhost/posta", "", "http://localhost/posta/auth/vk/callback"},
+		{"https://example.com/posta/", "", "https://example.com/posta/auth/vk/callback"},
 		{"https://example.com/posta", "https://example.com/custom", "https://example.com/custom"},
+		{"https://example.com/posta", "https://example.com/posta/index.php?action=vk_oauth_callback", "https://example.com/posta/auth/vk/callback"},
 		{"", "", ""},
 	}
 	for _, tc := range cases {
