@@ -138,8 +138,7 @@ function renderProfile(info) {
                 el('p', { className: 'account-muted', textContent: `Тема поиска: «${info.topic}» · последний заход: ${formatDate(info.last_seen)}` })), copy),
         el('div', { className: 'account-stats' }, stat(info.pool, `${pluralRu(info.pool, 'запись', 'записи', 'записей')} ждёт оценки`), stat(votes, pluralRu(votes, 'оценка', 'оценки', 'оценок')),
             ...Object.entries(COLLECTIONS).map(([k, label]) => stat(counts[k] ?? 0, label))),
-        authDialogButton(info.auth?.logged_in ? 'Настройки входа и выход' : 'Войти или зарегистрироваться'),
-        ...(info.auth?.logged_in ? [] : [el('p', { className: 'account-muted', textContent: info.auth?.guest ? "Гостевой профиль доступен до суток. Зарегистрируйтесь, чтобы сохранить его." : "Профиль привязан к этому браузеру." })]));
+        authDialogButton(info.auth?.logged_in ? 'Настройки входа и выход' : 'Войти или зарегистрироваться'));
 }
 
 // ---- Вход: единственное окно, вызываемое кнопкой ----

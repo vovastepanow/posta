@@ -924,5 +924,10 @@ try{
     assert.equal(await bootPage.locator('#console-mini').isVisible(),false);
     assert.equal(await bootPage.locator('#live-panel').isVisible(),false);
     assert.equal(await bootPage.locator('[data-tab="rejected-tab"]').isVisible(),false);
+    const sideWidth=await bootPage.locator('.studio.is-app .side').evaluate(e=>e.getBoundingClientRect().width);
+    assert.ok(sideWidth>=180 && sideWidth<=188,'unexpected desktop sidebar width '+sideWidth);
+    await bootPage.locator('.guest-sign-in').click();
+    await bootPage.locator('#auth-dialog').getByRole('heading',{name:'Вход в Posta'}).waitFor({state:'visible'});
+    assert.equal(await bootPage.locator('#auth-dialog form').count(),1);
     await bootPage.close();
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

@@ -30,3 +30,10 @@
     .studio.is-app .shared-layout #live-panel { grid-column:1; grid-row:auto; }
     .studio.is-app .shared-layout.has-shared-panel .shared-content { grid-column:1; grid-row:1; }
 }
+
+.public-entry-buttons { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:16px 0; }
+.public-entry-buttons #guest-enter { margin:0; }
+.public-entry-buttons #public-sign-in { min-height:48px; color:#27251f; background:#fffdf6; border:1px solid #cfc6b4; box-shadow:none; }
+#guest-note:empty, #public-entry-status:empty { display:none; }
+.is-guest .guest-sign-in { font-size:12px; min-height:34px; margin:4px 0 8px; padding:7px; }
+@media (max-width:760px) { .is-guest .guest-sign-in { flex:none; white-space:nowrap; min-height:44px; margin:0; } }

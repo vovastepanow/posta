@@ -34,7 +34,7 @@
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
 <link rel="stylesheet" href="css/server-version.css?v=1">
-<link rel="stylesheet" href="css/compact.css?v=1">
+<link rel="stylesheet" href="css/compact.css?v=2">
 <script type="module" src="js/server-version.js?v=1"></script>
 </head>
 <body>
@@ -45,8 +45,8 @@
       <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>
       <h1>Поиск контента и автопостинг в соцсети</h1>
       <p>Находите публикации по своим темам, отбирайте интересные материалы, готовьте посты и планируйте их выход в одном приложении.</p>
-      <button id="guest-enter" class="primary-button" type="button" disabled>Открыть Posta без регистрации</button>
-      <p id="guest-note" role="status">Гостевой режим: знакомство с интерфейсом и ограниченный подбор контента. Для публикации в свои соцсети потребуется аккаунт.</p>
+      <div class="public-entry-buttons"><button id="guest-enter" class="primary-button" type="button" disabled>Открыть Posta без регистрации</button><button id="public-sign-in" class="secondary-button" type="button" disabled>Войти или зарегистрироваться</button></div>
+      <p id="guest-note" role="status"></p><p id="public-entry-status" role="status"></p>
       <nav class="public-feature-links" aria-label="Возможности Posta">
         <a href="/search"><strong>Поиск контента</strong><span>Свои темы, источники и подборки публикаций</span></a>
         <a href="/publishing"><strong>Автопостинг</strong><span>Редактор и подключение ресурсов</span></a>
@@ -57,7 +57,6 @@
       </nav>
       <noscript><p>Для интерактивного приложения включите JavaScript. Описание возможностей доступно по ссылкам выше.</p><style>#app-loading{display:none!important}</style></noscript>
     </section>
-    <div class="public-entry-actions"><button id="public-sign-in" class="primary-button" type="button" disabled>Войти или зарегистрироваться</button><p id="public-entry-status" role="status"></p></div>
   </div>
 </main>
 <dialog id="auth-dialog" class="posta-auth-dialog" aria-label="Вход и регистрация">
@@ -72,7 +71,7 @@
     <a class="brand" href="#home">
       <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>
     </a>
-    <p class="guest-mode-note" role="status">Гостевой режим</p><button class="primary-button guest-sign-in" type="button" data-open-auth>Войти или зарегистрироваться</button>
+    <button class="primary-button guest-sign-in" type="button" data-open-auth>Войти или зарегистрироваться</button>
     <nav class="side-nav" role="tablist" aria-label="Вкладки">
       <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-tab="home-tab"><i>⌂</i>Главная</button>
       <button class="tab-btn owner-only" type="button" role="tab" aria-selected="false" data-tab="rejected-tab" hidden><i>◫</i>Отсеянные</button>
