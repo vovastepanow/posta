@@ -359,3 +359,62 @@ func TestQueryPlanProviderRetryPostgres(t *testing.T) {
 		t.Fatal("successful plan was not reused")
 	}
 }
+
+func TestAuthenticatedSearchCacheIsolationPostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_TEST_PG")
+	if dsn == "" {
+		t.Skip("POSTA_TEST_PG not set")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	query := "cache-isolation-" + randHex(16)
+	ownerA, ownerB := randHex(16), randHex(16)
+	for _, name := range []string{"Telegram", "VK"} {
+		platform := strings.ToLower(name)
+		legacyInner := "post_search:" + sha1Short(platform+"|"+query, 20)
+		legacyOuter := "search_engine:" + sha1Short(name+"|"+query+"|1", 20)
+		app := &App{DB: d, Mem: NewMemCache(100)}
+		app.CacheSet(ctx, legacyInner, []jx.M{{"text": "old shared inner answer"}}, postSearchCacheTTL)
+		app.CacheSet(ctx, legacyOuter, []jx.M{{"text": "old shared outer answer"}}, postSearchCacheTTL)
+		defer d.Pool.Exec(ctx, "DELETE FROM cache WHERE key=$1 OR key=$2", legacyInner, legacyOuter)
+		calls := 0
+		backend := SearchBackend{Name: name, Platform: platform, Search: func(u *U, q string, _ int) ([]jx.M, bool, error) {
+			return u.postSearchCached(platform, q, func() ([]jx.M, bool, error) {
+				calls++
+				return []jx.M{{"text": u.ID}}, true, nil
+			}), true, nil
+		}}
+		for i, owner := range []string{ownerA, ownerB, ownerA, ownerB} {
+			u := &U{App: app, Ctx: ctx, ID: owner}
+			posts, status := u.searchBackendCall(backend, query, 1)
+			if status != "ok" || len(posts) != 1 || jx.Str(posts[0], "text") != owner {
+				t.Fatalf("%s read another owner's or legacy cache: status=%q posts=%v", name, status, posts)
+			}
+			if calls != min(i+1, 2) {
+				t.Fatalf("%s lost owner-local cache reuse: calls=%d", name, calls)
+			}
+		}
+		// Remove only the outer entries. The inner adapter cache must
+		// independently isolate users rather than relying on its caller.
+		for _, owner := range []string{ownerA, ownerB} {
+			outer := searchBackendCacheKey(name, query, 1, false, owner)
+			inner := postSearchCacheKey(platform, query, owner)
+			if _, err := d.Pool.Exec(ctx, "DELETE FROM cache WHERE key=$1", outer); err != nil {
+				t.Fatal(err)
+			}
+			defer d.Pool.Exec(ctx, "DELETE FROM cache WHERE key=$1 OR key=$2", outer, inner)
+			u := &U{App: app, Ctx: ctx, ID: owner}
+			posts, status := u.searchBackendCall(backend, query, 1)
+			if status != "ok" || len(posts) != 1 || jx.Str(posts[0], "text") != owner || calls != 2 {
+				t.Fatalf("%s inner cache failed owner isolation or reuse: %v calls=%d", name, posts, calls)
+			}
+		}
+	}
+}
