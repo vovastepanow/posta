@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -28,6 +29,7 @@ import (
 	"posta/internal/config"
 	"posta/internal/jx"
 	"posta/internal/posta"
+	proxycore "posta/internal/proxy"
 )
 
 type Server struct {
@@ -87,13 +89,24 @@ func (s *Server) Handler() http.Handler {
 	cfg := s.A.Cfg
 	revision := runningBuildRevision()
 	mux.HandleFunc("/server-version", publicServerVersion(revision))
-	// Temporary read-only bootstrap for encrypted proxy import on production.
+	// Temporary one-time provisioning. Never create a replacement private key
+	// when the encrypted bundle is already committed.
 	if cfg.PublicURL == "https://posta.rocks" && !cfg.Dev && proxyImportExternalDataDir(cfg.Root, cfg.DataDir) {
-		if key, err := proxyImportPublicKey(cfg.DataDir); err == nil {
-			mux.HandleFunc("/proxy-import-key", key)
-		} else {
-			log.Print("Proxy import key unavailable; existing service remains active")
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		imported, err := s.importEncryptedProxies(ctx)
+		cancel()
+		if err != nil {
+			log.Print("Encrypted proxy import incomplete; existing service remains active")
 		}
+		mux.HandleFunc("/proxy-import-key", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead {
+				w.Header().Set("Allow", "GET, HEAD")
+				http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+				return
+			}
+			writeJSON(w, http.StatusOK, jx.M{"version": 1, "imported": imported && err == nil})
+		})
 	}
 	mux.HandleFunc("/index.php", s.api)
 	mux.HandleFunc("/api", s.api)
@@ -241,6 +254,114 @@ func proxyImportPublicKey(dataDir string) (http.HandlerFunc, error) {
 		}
 		writeJSON(w, http.StatusOK, jx.M{"version": 1, "public_key": publicPEM, "sha256": fingerprint})
 	}, nil
+}
+
+// Encrypted specifically for the verified production key, not usable by CI.
+const proxyImportFingerprint = "3430b403feb96d50ab16d79fced42924fc154c345a4172a7331383af577080a6"
+
+var proxyImportCiphertexts = []string{
+	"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",
+}
+
+type proxyImportRow struct {
+	URL       string         `json:"url"`
+	Name      string         `json:"name"`
+	Role      proxycore.Role `json:"role"`
+	Platforms []string       `json:"platforms"`
+	Priority  int            `json:"priority"`
+}
+
+func (s *Server) importEncryptedProxies(ctx context.Context) (bool, error) {
+	dir := filepath.Join(s.A.Cfg.DataDir, ".proxy-import-v1")
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o700 {
+		return false, errors.New("unsafe provisioning directory")
+	}
+	keyPath := filepath.Join(dir, "private.pem")
+	marker := filepath.Join(dir, "completed")
+	if data, err := os.ReadFile(marker); err == nil {
+		if string(data) != proxyImportFingerprint {
+			return false, errors.New("invalid provisioning completion marker")
+		}
+		if err := os.Remove(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, errors.New("provisioning key cleanup incomplete")
+		}
+		return true, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, errors.New("provisioning marker unavailable")
+	}
+	info, err = os.Lstat(keyPath)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || info.Size() > 8192 {
+		return false, errors.New("unsafe provisioning key")
+	}
+	data, err := os.ReadFile(keyPath)
+	if err != nil {
+		return false, errors.New("provisioning key unavailable")
+	}
+	block, rest := pem.Decode(data)
+	if block == nil || block.Type != "RSA PRIVATE KEY" || len(rest) != 0 {
+		return false, errors.New("invalid provisioning key")
+	}
+	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	if err != nil || key.N.BitLen() != 3072 {
+		return false, errors.New("invalid provisioning RSA key")
+	}
+	pub, err := x509.MarshalPKIXPublicKey(&key.PublicKey)
+	if err != nil {
+		return false, errors.New("invalid provisioning public key")
+	}
+	digest := sha256.Sum256(pub)
+	if hex.EncodeToString(digest[:]) != proxyImportFingerprint {
+		return false, errors.New("provisioning fingerprint mismatch")
+	}
+	// Decrypt and validate the entire envelope before writing any rows.
+	rows := make([]proxyImportRow, 0, len(proxyImportCiphertexts))
+	for _, encoded := range proxyImportCiphertexts {
+		ciphertext, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			return false, errors.New("invalid provisioning envelope")
+		}
+		plain, err := rsa.DecryptOAEP(sha256.New(), rand.Reader, key, ciphertext, []byte("posta-proxy-import-v1"))
+		if err != nil {
+			return false, errors.New("provisioning decryption failed")
+		}
+		var row proxyImportRow
+		if err := json.Unmarshal(plain, &row); err != nil || !proxycore.ValidRole(row.Role) || row.Name == "" || row.URL == "" || len(row.Platforms) == 0 {
+			return false, errors.New("invalid provisioning row")
+		}
+		rows = append(rows, row)
+	}
+	for _, row := range rows {
+		// ImportRole encrypts URLs with the existing application secret.
+		// Its fingerprint conflict handling makes interrupted imports retryable.
+		if _, err := s.A.Proxies.ImportRole(ctx, row.URL, row.Name, row.Platforms, row.Role, row.Priority); err != nil {
+			return false, errors.New("provisioning database import failed")
+		}
+	}
+	// Publish a durable completion marker before discarding the private key.
+	f, err := os.CreateTemp(dir, ".completed-")
+	if err != nil {
+		return false, errors.New("provisioning marker creation failed")
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(proxyImportFingerprint)
+	if err == nil {
+		err = f.Sync()
+	}
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil || os.Rename(f.Name(), marker) != nil {
+		return false, errors.New("provisioning marker write failed")
+	}
+	if err := os.Remove(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false, errors.New("provisioning key cleanup incomplete")
+	}
+	log.Print("Encrypted proxy provisioning completed")
+	return true, nil
 }
 
 // Read the executing binary's build metadata, never the mutable checkout.
