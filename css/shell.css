@@ -43,17 +43,15 @@ button, input, select { font: inherit; color: inherit; }
 .brand { display: flex; gap: 12px; align-items: center; padding: 4px 8px 18px; }
 .brand-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--grad); transform: rotate(45deg) scale(.82); box-shadow: 0 0 24px rgba(124, 92, 255, .6); }
 .brand b { display: block; font-size: 18px; }
-.brand small, .side h4 { color: var(--muted); }
-.side h4 { margin: 18px 10px 6px; font-size: 13px; font-weight: 500; }
-.side-nav a, .side-nav .tab-btn, .side-list li { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; cursor: pointer; }
-.side-nav a i, .side-nav .tab-btn i, .side-list li i { width: 22px; text-align: center; font-style: normal; color: var(--muted); font-size: 13px; }
+.brand small { color: var(--muted); }
+.side-nav a, .side-nav .tab-btn { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: 10px; cursor: pointer; }
+.side-nav a i, .side-nav .tab-btn i { width: 22px; text-align: center; font-style: normal; color: var(--muted); font-size: 13px; }
 .side-nav .tab-btn { width: 100%; border: 0; background: none; text-align: left; }
-.side-nav a:hover, .side-nav .tab-btn:hover, .side-list li:hover { background: rgba(255, 255, 255, .04); }
-.side-nav a.is-active, .side-nav .tab-btn.active, .side-list li.is-active { background: linear-gradient(90deg, rgba(124, 92, 255, .35), rgba(124, 92, 255, .08)); }
-.side-nav em, .side-list em { margin-left: auto; font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 8px; background: rgba(255, 255, 255, .07); color: var(--muted); }
+.side-nav a:hover, .side-nav .tab-btn:hover { background: rgba(255, 255, 255, .04); }
+.side-nav a.is-active, .side-nav .tab-btn.active { background: linear-gradient(90deg, rgba(124, 92, 255, .35), rgba(124, 92, 255, .08)); }
+.side-nav em { margin-left: auto; font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 8px; background: rgba(255, 255, 255, .07); color: var(--muted); }
 .side-nav a.is-active em { background: var(--accent); color: #fff; }
 .side-nav em:empty { display: none; }
-.side-list { list-style: none; margin: 0; padding: 0; }
 .profile { margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 .profile b { display: block; }
 .profile small { color: var(--muted); }
@@ -127,7 +125,7 @@ button, input, select { font: inherit; color: inherit; }
   .studio { grid-template-columns: 1fr; }
   .side { position: sticky; z-index: 5; height: auto; flex-direction: row; align-items: center; gap: 4px; padding: 8px 10px; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); scrollbar-width: none; }
   .side .brand { padding: 0 6px 0 2px; }
-  .side .brand > span:last-child, .side h4, .side-list, .profile { display: none; }
+  .side .brand > span:last-child, .profile { display: none; }
   .side-nav { display: flex; gap: 2px; }
   .side-nav a, .side-nav .tab-btn { padding: 8px 10px; gap: 6px; white-space: nowrap; }
   .side-nav a i, .side-nav .tab-btn i { width: auto; }

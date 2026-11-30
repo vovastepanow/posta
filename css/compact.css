@@ -2,9 +2,8 @@
 @media (min-width: 761px) {
     body .studio.is-app { font-size: 13px; grid-template-columns: 184px minmax(0,1fr); }
     .studio.is-app .side { padding: 14px 10px; gap: 4px; }
-    .studio.is-app .side-nav .tab-btn, .studio.is-app .side-list li { padding: 7px 8px; gap: 8px; }
+    .studio.is-app .side-nav .tab-btn { padding: 7px 8px; gap: 8px; }
     .studio.is-app .side-nav .tab-btn i { width: 18px; }
-    .studio.is-app .side h4 { margin: 13px 8px 4px; font-size: 12px; }
     .studio.is-app .brand-logo { font-size: 25px; }
     .studio.is-app .app-main { padding: 15px 18px 34px; }
     .studio.is-app .app-top { gap: 12px; margin-bottom: 12px; }

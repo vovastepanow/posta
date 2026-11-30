@@ -74,8 +74,8 @@ body { font-family: var(--font-ui); }
 .brand { gap: 0; padding: 8px 8px 20px; }
 .brand-logo { display: inline-flex; align-items: flex-start; padding: .1em .22em .12em .2em; background: #ffda1a; color: #111; font: 900 29px/1 'Jost', 'Futura', 'Century Gothic', sans-serif; letter-spacing: -.045em; white-space: nowrap; }
 .brand-logo sup { position: relative; top: .12em; margin-left: .04em; font-size: .46em; letter-spacing: 0; }
-.side-nav a:hover, .side-nav .tab-btn:hover, .side-list li:hover { background: rgba(39, 37, 31, .07); }
-.side-nav a.is-active, .side-nav .tab-btn.active, .side-list li.is-active { background: #f3e8ae; color: #27251f; }
+.side-nav a:hover, .side-nav .tab-btn:hover { background: rgba(39, 37, 31, .07); }
+.side-nav a.is-active, .side-nav .tab-btn.active { background: #f3e8ae; color: #27251f; }
 .side-nav a.is-active em { background: #d9c66e; color: #27251f; }
 .secondary-button, .refresh-button, .account-secondary, .model-panel button { background: #fffdf7; border-color: #ded5c3; color: #27251f; }
 .secondary-button:hover, .refresh-button:hover, .account-secondary:hover { background: #f3e8ae; border-color: #bdb29e; }

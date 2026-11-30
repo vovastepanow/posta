@@ -161,4 +161,4 @@ sessionReady.then(() => {
     watchParser();
 }).catch(error => log(`Не удалось завершить запуск: ${error.message}`));
 
-import('./home.js?v=owner-panels-1').catch(error => log(`Не удалось загрузить главную: ${error.message}`));
+import('./home.js?v=side-clean-1').catch(error => log(`Не удалось загрузить главную: ${error.message}`));

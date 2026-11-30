@@ -4,7 +4,7 @@ import { loadProfileSummary, showPlan, showProfile } from './profile.js';
 import { $, api, cleanCaption, el, formatAgo, log, onTabOpen, onTopicChange, safeSourcePostUrl, switchTab } from './core.js';
 import { bindFutureDraftButton, applyRocketCheck, composePostFromItem, toggleFutureDraft } from './content.js';
 import { fromRecord } from './post-adapters.js';
-import { PLATFORMS, buildHomeFeed, describeFeedItem, reuseFeedItems } from './home-feed-model.js';
+import { buildHomeFeed, describeFeedItem, reuseFeedItems } from './home-feed-model.js';
 import { closePostView, openPostView } from './post-view.js';
 import { pickDateTime } from './date-picker.js';
 
@@ -367,17 +367,14 @@ function renderFilters() {
     const filters = state.index.filters;
     const signature = JSON.stringify(filters);
     if (signature !== renderFilters.signature) {
-        const node = (tag, id, label, count) => {
-            const button = el(tag, { onclick: () => { state.filter = id; render(); } }, tag === 'li' ? el('span', { textContent: label }) : label, el('em', { textContent: String(count) }));
-            if (tag === 'button') button.type = 'button';
+        $('chips').replaceChildren(...filters.map(({ id, label, count }) => {
+            const button = el('button', { type: 'button', onclick: () => { state.filter = id; render(); } }, label, el('em', { textContent: String(count) }));
             button.dataset.filter = id;
             return button;
-        };
-        $('chips').replaceChildren(...filters.map(({ id, label, count }) => node('button', id, label, count)));
-        $('side-filters').replaceChildren(...filters.slice(0, 4).map(({ id, label, count }) => node('li', id, label, count)));
+        }));
         renderFilters.signature = signature;
     }
-    for (const button of [...$('chips').children, ...$('side-filters').children]) {
+    for (const button of $('chips').children) {
         button.classList.toggle('is-active', button.dataset.filter === state.filter);
     }
 }
@@ -403,20 +400,6 @@ async function loadContent() {
 
 loadContent.request = 0;
 
-async function loadSources() {
-    const request = ++loadSources.request;
-    const r = await api('topic_sources', { params: { summary: '1' } });
-    if (request !== loadSources.request) return;
-    const counts = r.counts || Object.create(null);
-    // Compatibility during a rolling update of the server.
-    if (!r.counts) for (const s of r.sources || []) counts[s.platform] = (counts[s.platform] || 0) + 1;
-    $('side-sources').replaceChildren(...(Object.keys(counts).length ? Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([p, n]) =>
-        el('li', {}, el('i', { textContent: PLATFORMS[p] || '◌' }), el('span', { textContent: p }), el('em', { textContent: String(n) })))
-        : [el('li', { className: 'muted', textContent: 'Источников темы пока нет' })]));
-}
-
-loadSources.request = 0;
-
 function init() {
     $('sort').onchange = e => { state.sort = e.target.value; render(); };
     $('search').oninput = e => { state.q = e.target.value; render(); };
@@ -434,9 +417,8 @@ function init() {
     onTabOpen('home-tab', () => loadContent().catch(fail));
     onTabOpen('rejected-tab', () => loadRejected());
     if ($('rejected-tab').classList.contains('active')) loadRejected();
-    onTopicChange(() => { feedPreviewController?.abort(); loadContent().catch(fail); loadSources().catch(() => {}); loadLive(); if ($('rejected-tab').classList.contains('active')) loadRejected(); });
+    onTopicChange(() => { feedPreviewController?.abort(); loadContent().catch(fail); loadLive(); if ($('rejected-tab').classList.contains('active')) loadRejected(); });
     document.addEventListener('posta:pool-updated', loadLive);
-    loadSources().catch(() => {});
     if (document.body.classList.contains('is-owner')) renderPipe({});
     loadLive();
     window.addEventListener('parser-stopped', loadLive);
