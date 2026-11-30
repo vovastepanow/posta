@@ -94,6 +94,13 @@ func (s *Server) Handler() http.Handler {
 	if cfg.PublicURL == "https://posta.rocks" && !cfg.Dev && proxyImportExternalDataDir(cfg.Root, cfg.DataDir) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		imported, err := s.importEncryptedProxies(ctx)
+		quotaReady := false
+		if imported && err == nil {
+			quotaReady = s.ensureProvisionedProxyQuota(ctx) == nil
+			if !quotaReady {
+				log.Print("Provisioned proxy traffic quota not configured")
+			}
+		}
 		cancel()
 		if err != nil {
 			log.Print("Encrypted proxy import incomplete; existing service remains active")
@@ -105,7 +112,7 @@ func (s *Server) Handler() http.Handler {
 				http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 				return
 			}
-			writeJSON(w, http.StatusOK, jx.M{"version": 1, "imported": imported && err == nil})
+			writeJSON(w, http.StatusOK, jx.M{"version": 1, "imported": imported && err == nil, "quota_ready": quotaReady})
 		})
 	}
 	mux.HandleFunc("/index.php", s.api)
@@ -383,6 +390,36 @@ func (s *Server) importEncryptedProxies(ctx context.Context) (bool, error) {
 	})
 	log.Print("Encrypted proxy provisioning completed")
 	return true, nil
+}
+
+// Install the shared prepaid package exactly once, without resetting its
+// cumulative usage or an owner-adjusted limit on future restarts.
+func (s *Server) ensureProvisionedProxyQuota(ctx context.Context) error {
+	const key = "proxymarket-residential-2026-12"
+	var exists bool
+	if err := s.A.DB.Pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM proxy_traffic_quotas WHERE quota_key=$1)", key).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return nil
+	}
+	list, err := s.A.Proxies.List(ctx)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, p := range list {
+		if p.Role == proxycore.Scraper && strings.HasPrefix(p.Endpoint, "http://pool.proxy.market:") &&
+			(p.Name == "ProxyMarket RU Residential" || p.Name == "ProxyMarket NL Residential") {
+			ids = append(ids, p.ID)
+		}
+	}
+	if len(ids) != 2 {
+		return errors.New("expected two provisioned residential proxies")
+	}
+	// 9 decimal GB leaves one GB of the purchased ten for provider billing
+	// differences, handshake overhead and any traffic outside Posta.
+	return s.A.Proxies.EnsureQuota(ctx, key, 9_000_000_000, ids)
 }
 
 // Read the executing binary's build metadata, never the mutable checkout.

@@ -106,14 +106,16 @@ func (m *ProxyManager) relayConnect(parent context.Context,w http.ResponseWriter
 			p:=pool[i%len(pool)]
 			m.metric(p,proxycore.Delta{Requests:1})
 			if p.address==nil{m.failure(r.Context(),p,scope,"не удалось расшифровать адрес",role);continue}
-			upstream,err=dialPublicAddresses(r.Context(),addresses,func(c context.Context,_,addr string)(net.Conn,error){return proxyConnect(c,p.address,addr)})
+			upstream,err=dialPublicAddresses(r.Context(),addresses,func(c context.Context,_,addr string)(net.Conn,error){return m.dialManagedProxy(c,p,addr,proxyQuotaMax(role))})
 			if err==nil{
-				upstream=proxycore.CountConn(upstream,m.count(p))
 				if role == proxycore.Scraper && budget != nil {
 					upstream = budget.Wrap(upstream)
 				}
 				m.recovered(r.Context(),p,scope,role)
 				break
+			}
+			if errors.Is(err, errProxyQuotaExhausted) || errors.Is(err, errProxyQuotaUnavailable) {
+				continue
 			}
 			m.failure(r.Context(),p,scope,"сетевая ошибка прокси",role)
 		}

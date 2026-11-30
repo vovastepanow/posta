@@ -44,3 +44,22 @@ API: existing admin_proxies/admin_proxy_import/admin_proxy_update/admin_proxy_de
 admin_proxy_check actions remain. REST aliases GET/POST /api/admin/proxies,
 PUT/PATCH/DELETE /api/admin/proxies/{id}, POST /api/admin/proxies/{id}/check
 share the same owner check and X-Posta mutation header.
+
+## Traffic limits
+
+The metered scraper transport negotiates gzip, Brotli and Zstandard. It caps
+encoded bodies at 4 MiB and decoded bodies at 16 MiB, and limits tunnel
+traffic across retries to 5 MiB. A single external metadata downloader
+invocation shares a 12 MiB tunnel budget across its connections.
+
+An owner can associate proxies with a shared cumulative prepaid traffic
+quota in Administration → Proxies → Traffic limit. The group is persisted in
+PostgreSQL. Each metered connection reserves a bounded allowance atomically,
+then returns unused bytes on close. A crashed process or failed refund keeps
+the reservation charged, favoring a conservative stop rather than an overrun.
+All proxies with the same group share the same limit. Increase the cumulative
+limit after buying more traffic; there is no automatic monthly reset. Provider
+handshakes and usage from outside Posta are not included, so reserve headroom
+against the provider's actual invoice. A quota-exhausted proxy is not treated
+as a failed network endpoint. Media proxies without a configured quota are
+not subject to these scraper limits.

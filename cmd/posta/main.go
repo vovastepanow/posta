@@ -170,8 +170,9 @@ func serve(ctx context.Context, cfg config.Server) error {
 	} else if len(added) > 0 {
 		log.Printf("тематические RSS: добавлено %d источников", len(added))
 	}
+	handler := web.New(a).Handler()
 	a.StartBackground()
-	srv := &http.Server{Addr: cfg.Listen, Handler: web.New(a).Handler(), ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 15 * time.Second, IdleTimeout: 2 * time.Minute}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Printf("Posta слушает %s", cfg.Listen)

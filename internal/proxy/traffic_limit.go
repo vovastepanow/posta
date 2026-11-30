@@ -27,7 +27,11 @@ func NewByteBudget(limit int64) *ByteBudget {
 	return b
 }
 
-func (b *ByteBudget) Remaining() int64 { return b.remaining.Load() }
+func (b *ByteBudget) Remaining() int64 { return max(0, b.remaining.Load()) }
+
+// Seal prevents future reservations and returns the still-unspent allowance.
+// In-flight bytes are conservatively charged, even if an I/O later refunds.
+func (b *ByteBudget) Seal() int64 { return max(0, b.remaining.Swap(-1)) }
 
 func (b *ByteBudget) reserve(wanted int) int {
 	for {
@@ -43,8 +47,17 @@ func (b *ByteBudget) reserve(wanted int) int {
 }
 
 func (b *ByteBudget) refund(n int) {
-	if n > 0 {
-		b.remaining.Add(int64(n))
+	if n <= 0 {
+		return
+	}
+	for {
+		left := b.remaining.Load()
+		if left < 0 {
+			return
+		}
+		if b.remaining.CompareAndSwap(left, left+int64(n)) {
+			return
+		}
 	}
 }
 
