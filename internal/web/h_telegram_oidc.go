@@ -59,7 +59,7 @@ func telegramWidgetFinishWithVerifier(c *Ctx,verify telegramTokenVerifier)(any,e
  claims,err:=verify(ctx,token,id)
  if err!=nil{
   log.Printf("Telegram widget: token verification failed: %v",err)
-  return nil,fail(401,"Posta не смогла проверить токен Telegram: %s",err.Error())
+  return nil,fail(401,"Posta не смогла проверить токен Telegram: "+err.Error())
  }
  if claims.Nonce!=nonce{
   log.Print("Telegram widget: nonce mismatch")

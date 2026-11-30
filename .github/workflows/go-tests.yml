@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A newer push supersedes checks for the previous revision.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   browser:
     uses: ./.github/workflows/editor-browser.yml
@@ -20,7 +25,16 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      # Refresh the build cache when Go sources change, not only when go.sum changes.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: Check formatting
         run: |
           files=$(gofmt -l internal/posta/source_autopilot_auto.go internal/posta/source_autopilot_auto_interval_test.go internal/posta/source_autopilot_queries.go internal/posta/source_autopilot_queries_selection_test.go internal/posta/source_autopilot_shadow.go internal/posta/source_autopilot_search.go internal/posta/source_autopilot_assessment.go internal/posta/source_autopilot_review.go internal/posta/source_autopilot_worker_health.go internal/posta/source_autopilot_worker_health_test.go internal/posta/source_autopilot_prepare_projection_test.go internal/posta/source_autopilot_projection.go internal/posta/app.go internal/posta/app_init.go internal/posta/source_autopilot_backend_failures_test.go internal/posta/source_autopilot_fairness_test.go internal/posta/source_autopilot_lifecycle_test.go internal/posta/source_autopilot_resilience_test.go internal/posta/source_autopilot_restart_test.go internal/posta/source_autopilot_media_test.go internal/posta/source_autopilot_queries_test.go internal/posta/discovery.go internal/posta/source_autopilot_preliminary_test.go internal/posta/analysis.go internal/posta/parser.go internal/posta/collector_sources.go internal/posta/collector_pool.go internal/posta/collector_candidates.go internal/posta/collector_cache.go internal/posta/collector_analysis.go internal/posta/professional_value_test.go internal/posta/topic_fast_search_test.go internal/posta/source_autopilot_hints.go internal/posta/source_autopilot_hints_test.go internal/posta/post_search.go internal/posta/query_search.go internal/posta/source_autopilot_post_hints.go internal/posta/source_autopilot_post_hints_test.go internal/posta/source_autopilot_direct.go internal/posta/source_autopilot_direct_test.go internal/posta/source_autopilot_delivery.go internal/posta/source_autopilot_delivery_isolation_test.go internal/posta/source_autopilot_queue.go internal/posta/source_autopilot_api.go internal/posta/kv.go internal/posta/source_youtube_keys.go internal/posta/source_youtube_poll_keys_test.go internal/posta/sources.go)
@@ -100,7 +114,16 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      # Refresh the build cache when Go sources change, not only when go.sum changes.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: Verify PostgreSQL backup and migration guard
         run: |
           pg_dump --version
@@ -112,32 +135,39 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
+      - name: Build PostgreSQL test binaries once
+        run: |
+          go test -c -o "$RUNNER_TEMP/posta.test" ./internal/posta
+          go test -c -o "$RUNNER_TEMP/web.test" ./internal/web
       - name: Verify public source hint staging and owner-safe delivery
-        run: go test ./internal/posta -run '^(TestAutopilotConsumesAcceptedSourceHintsPostgres|TestAutopilotDeliversContentPerOwnerPostgres|TestAutopilotDirectDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectComplexPostgres|TestAutopilotCachedDiscoveryPostgres|TestAutopilotEvidenceDedupPostgres|TestAutopilotAuditFunnelPostgres|TestAutopilotYieldEvidencePostgres|TestAutopilotAvailableSupplyPostgres)$' -count=1 -timeout=12m
+        working-directory: internal/posta
+        run: "$RUNNER_TEMP/posta.test" -test.run '^(TestAutopilotConsumesAcceptedSourceHintsPostgres|TestAutopilotDeliversContentPerOwnerPostgres|TestAutopilotDirectDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectImageDeliversWithoutApprovedSourcePostgres|TestAutopilotDirectComplexPostgres|TestAutopilotCachedDiscoveryPostgres|TestAutopilotEvidenceDedupPostgres|TestAutopilotAuditFunnelPostgres|TestAutopilotYieldEvidencePostgres|TestAutopilotAvailableSupplyPostgres)$' -test.count=1 -test.timeout=12m
       - name: Verify candidate queue, probation and activation with PostgreSQL
-        run: go test ./internal/posta -run '^(TestAutopilotShadowQueuePostgres|TestMalformedCandidateDoesNotStarveAutopilotReviewPostgres|TestAutopilotModeClaimsDoNotStarvePostgres|TestAutopilotRecoversStaleFailuresWithoutBypassingQuotaPostgres|TestLegacyPendingTransferPreservesHistoryPostgres|TestAutopilotProbationNotStarvedByCandidateBacklogPostgres|TestAutopilotShadowEvidencePromotionPostgres|TestAutopilotCandidateToActiveLifecyclePostgres|TestAutopilotFullRecheckPostgres|TestAutopilotYieldRecheckBoundedPostgres|TestAutopilotRepairYieldAdmissionPostgres|TestPersonalBlogPreferencePersistsByTopicPostgres|TestAutopilotYieldMixedSourceLifecyclePostgres|TestAutopilotYieldPilotLifecyclePostgres|TestAutopilotClassifierFailureDoesNotBlockNextCandidatePostgres|TestAutopilotIndependentRestartAndLeaseRecoveryPostgres|TestAutopilotProjectionRespectsStateAndOverridePostgres|TestAutopilotPrepareSkipsInvalidRejectedProjectionsPostgres|TestAutopilotAutoDemandReconciliationPostgres|TestPublicWarmupDemandPostgres|TestPublicWarmupFairSharePostgres|TestPublicWarmSupplyPostgres|TestAutopilotDemandProfilesPostgres|TestAutopilotAPIIsUserScopedPostgres|TestAutopilotPersonalPinSurvivesPublicRemovalPostgres|TestAutopilotRegistryIdentityPreservesVerdictsPostgres)$' -count=1 -timeout=12m
+        working-directory: internal/posta
+        run: "$RUNNER_TEMP/posta.test" -test.run '^(TestAutopilotShadowQueuePostgres|TestMalformedCandidateDoesNotStarveAutopilotReviewPostgres|TestAutopilotModeClaimsDoNotStarvePostgres|TestAutopilotRecoversStaleFailuresWithoutBypassingQuotaPostgres|TestLegacyPendingTransferPreservesHistoryPostgres|TestAutopilotProbationNotStarvedByCandidateBacklogPostgres|TestAutopilotShadowEvidencePromotionPostgres|TestAutopilotCandidateToActiveLifecyclePostgres|TestAutopilotFullRecheckPostgres|TestAutopilotYieldRecheckBoundedPostgres|TestAutopilotRepairYieldAdmissionPostgres|TestPersonalBlogPreferencePersistsByTopicPostgres|TestAutopilotYieldMixedSourceLifecyclePostgres|TestAutopilotYieldPilotLifecyclePostgres|TestAutopilotClassifierFailureDoesNotBlockNextCandidatePostgres|TestAutopilotIndependentRestartAndLeaseRecoveryPostgres|TestAutopilotProjectionRespectsStateAndOverridePostgres|TestAutopilotPrepareSkipsInvalidRejectedProjectionsPostgres|TestAutopilotAutoDemandReconciliationPostgres|TestPublicWarmupDemandPostgres|TestPublicWarmupFairSharePostgres|TestPublicWarmSupplyPostgres|TestAutopilotDemandProfilesPostgres|TestAutopilotAPIIsUserScopedPostgres|TestAutopilotPersonalPinSurvivesPublicRemovalPostgres|TestAutopilotRegistryIdentityPreservesVerdictsPostgres)$' -test.count=1 -test.timeout=12m
       - name: Verify atomic pool votes and repeat memory with PostgreSQL
         env:
           POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
-        run: go test ./internal/posta -run '^(TestVotePoolAtomicPostgres|TestRepeatMemoryPostgres|TestOutboxEditAndClaimPostgres|TestLostCoverlessVideoKeepsTextPostPostgres|TestOutboxFinalizeAtomicPostgres|TestOutboxConfirmedReceiptRecoveryPostgres|TestOutboxRepairDoesNotOverwriteClaimPostgres|TestOutboxDuplicateEditedPayloadPostgres|TestOutboxLegacySharedCoverSurvivesRemovalPostgres|TestMediaRemoveKeepsFilesOnDatabaseFailurePostgres|TestPoolUpdatePreservesUnchangedRowsPostgres|TestTextProposalAndMarkPostedPostgres|TestNativeSettleAndSlotConflictPostgres|TestVideoJobFollowsLikedRecordPostgres|TestVotesKeepDifferentVideosWithSameCoverPostgres|TestHistoryDeltaAndCancelGuardPostgres|TestCollectorTextCacheReusesPublicVerdictsPostgres|TestOpenExactQueryTextPipelinePostgres|TestQueryPlanProviderRetryPostgres|TestAuthenticatedSearchCacheIsolationPostgres|TestUncachedTextAnalysisRetriesUngroundedQuotationPostgres|TestServerEditorialAuditLifecyclePostgres|TestVisiblePoolQuotaPostgres|TestSettingsConcurrentIndependentChangesPostgres|TestNetworkOAuthStateSingleUsePostgres|TestPublicPostPartialRefreshPostgres|TestPublicPostRevisionInvalidatesMediaClaimPostgres|TestInventoryBenchmarkPostgres|TestPublicInventorySearchPostgres|TestPublicEmbeddingRetrievalPostgres|TestPublicMediaObservationSearchPostgres|TestPublicClassificationQueuePostgres|TestPublicMediaSafetyRevisionPostgres|TestOpenMediaQueueDoesNotClassifyTextPostgres|TestPrivateMediaAccessPostgres|TestLLMFreeQuotaConcurrentPostgres|TestMaxServiceBotProfileLinkPostgres)$' -count=1 -timeout=5m
+        working-directory: internal/posta
+        run: "$RUNNER_TEMP/posta.test" -test.run '^(TestVotePoolAtomicPostgres|TestRepeatMemoryPostgres|TestOutboxEditAndClaimPostgres|TestLostCoverlessVideoKeepsTextPostPostgres|TestOutboxFinalizeAtomicPostgres|TestOutboxConfirmedReceiptRecoveryPostgres|TestOutboxRepairDoesNotOverwriteClaimPostgres|TestOutboxDuplicateEditedPayloadPostgres|TestOutboxLegacySharedCoverSurvivesRemovalPostgres|TestMediaRemoveKeepsFilesOnDatabaseFailurePostgres|TestPoolUpdatePreservesUnchangedRowsPostgres|TestTextProposalAndMarkPostedPostgres|TestNativeSettleAndSlotConflictPostgres|TestVideoJobFollowsLikedRecordPostgres|TestVotesKeepDifferentVideosWithSameCoverPostgres|TestHistoryDeltaAndCancelGuardPostgres|TestCollectorTextCacheReusesPublicVerdictsPostgres|TestOpenExactQueryTextPipelinePostgres|TestQueryPlanProviderRetryPostgres|TestAuthenticatedSearchCacheIsolationPostgres|TestUncachedTextAnalysisRetriesUngroundedQuotationPostgres|TestServerEditorialAuditLifecyclePostgres|TestVisiblePoolQuotaPostgres|TestSettingsConcurrentIndependentChangesPostgres|TestNetworkOAuthStateSingleUsePostgres|TestPublicPostPartialRefreshPostgres|TestPublicPostRevisionInvalidatesMediaClaimPostgres|TestInventoryBenchmarkPostgres|TestPublicInventorySearchPostgres|TestPublicEmbeddingRetrievalPostgres|TestPublicMediaObservationSearchPostgres|TestPublicClassificationQueuePostgres|TestPublicMediaSafetyRevisionPostgres|TestOpenMediaQueueDoesNotClassifyTextPostgres|TestPrivateMediaAccessPostgres|TestLLMFreeQuotaConcurrentPostgres|TestMaxServiceBotProfileLinkPostgres)$' -test.count=1 -test.timeout=5m
       - name: Verify queued editor edits and video cover persistence
         env:
           POSTA_TEST_PG: postgres://posta:posta_test@localhost:5432/posta_test?sslmode=disable
         run: |
           ffmpeg -version
           ffprobe -version
-          go test ./internal/web -run '^(TestOutboxEditPostgres|TestOutboxVideoCoverEditPostgres|TestQuerySwitchKeepsPoolPostgres|TestPublicRegistrationPostgres|TestTelegramWidgetCompletesVerifiedSessionPostgres)$' -count=1 -timeout=5m
+          cd internal/web
+          "$RUNNER_TEMP/web.test" -test.run '^(TestOutboxEditPostgres|TestOutboxVideoCoverEditPostgres|TestQuerySwitchKeepsPoolPostgres|TestPublicRegistrationPostgres|TestTelegramWidgetCompletesVerifiedSessionPostgres)$' -test.count=1 -test.timeout=5m
       - name: Verify historic OK rejections with PostgreSQL
-        run: go test ./internal/posta -run '^TestAutopilotReconsiderHistoricOKRejectsOnlyOncePostgres$' -count=1 -timeout=3m
+        working-directory: internal/posta
+        run: "$RUNNER_TEMP/posta.test" -test.run '^TestAutopilotReconsiderHistoricOKRejectsOnlyOncePostgres$' -test.count=1 -test.timeout=3m
       - name: Verify model failure recovery and text-only feeds
-        run: go test ./internal/posta -run '^(TestAutopilotQueryUsesObservedYieldAndExploresPostgres|TestAutopilotQueryGenerationRetriesAfterProviderFailure|TestAutopilotGeneratesQueriesThroughModelGate|TestSourcePostsHaveImages|TestEvaluateTextOnlySourceWithoutImage|TestAutopilotPreliminaryPass|TestAutopilotSourceReviewInterval)$' -count=1 -timeout=5m
+        working-directory: internal/posta
+        run: "$RUNNER_TEMP/posta.test" -test.run '^(TestAutopilotQueryUsesObservedYieldAndExploresPostgres|TestAutopilotQueryGenerationRetriesAfterProviderFailure|TestAutopilotGeneratesQueriesThroughModelGate|TestSourcePostsHaveImages|TestEvaluateTextOnlySourceWithoutImage|TestAutopilotPreliminaryPass|TestAutopilotSourceReviewInterval)$' -test.count=1 -test.timeout=5m
       - name: Verify isolated catalog, budget, identity and source controls
         env:
           PGPASSWORD: posta_test
         run: |
-          test_dir=$(mktemp -d)
-          trap 'rm -rf "$test_dir"' EXIT
-          go test -c -o "$test_dir/posta.test" ./internal/posta
           cd internal/posta
           cases=(
             TestCatalogRejectsStaleProcessPostgres
@@ -165,7 +195,7 @@ jobs:
             createdb -h localhost -U posta "$database"
             dsn="postgres://posta:posta_test@localhost:5432/$database?sslmode=disable"
             POSTA_AUTOPILOT_TEST_DSN="$dsn" POSTA_TEST_PG="$dsn" \
-              "$test_dir/posta.test" -test.run "^${cases[$i]}$" -test.v -test.timeout=2m
+              "$RUNNER_TEMP/posta.test" -test.run "^${cases[$i]}$" -test.v -test.timeout=2m
             dropdb -h localhost -U posta "$database"
           done
 
@@ -195,6 +225,15 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+      # Refresh the build cache when Go sources change, not only when go.sum changes.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ hashFiles('**/*.go') }}
+          restore-keys: |
+            posta-go-v2-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('go.mod', 'go.sum') }}-
       - name: Verify vector index, media revisions and lexical fallback
         run: go test ./internal/posta -run '^(TestInventoryBenchmarkPostgres|TestPublicInventorySearchPostgres|TestPublicEmbeddingRetrievalPostgres|TestPublicMediaObservationSearchPostgres|TestPublicClassificationQueuePostgres|TestPublicMediaSafetyRevisionPostgres|TestOpenMediaQueueDoesNotClassifyTextPostgres)$' -count=1 -timeout=5m
