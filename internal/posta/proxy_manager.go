@@ -351,6 +351,8 @@ func (m *ProxyManager) recovered(ctx context.Context,p proxyEntry,scope string,r
 	m.metric(p,proxycore.Delta{Status:"ok"})
 }
 
+type scraperTrafficBudgetKey struct{}
+
 type proxyRoundTripper struct{manager *ProxyManager;direct http.RoundTripper;addresses []string;role proxycore.Role;platform string;strict bool}
 func (t proxyRoundTripper) CloseIdleConnections() {
 	if c,ok:=t.direct.(interface{CloseIdleConnections()});ok{c.CloseIdleConnections()}
@@ -376,7 +378,17 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 	retry:=req.Method==http.MethodGet||req.Method==http.MethodHead
 	if req.Body!=nil && req.Body!=http.NoBody{retry=false}
 	limit:=1;if retry{limit=3}
+	var budget *proxycore.ByteBudget
+	if t.role == proxycore.Scraper {
+		budget, _ = req.Context().Value(scraperTrafficBudgetKey{}).(*proxycore.ByteBudget)
+		if budget == nil {
+			budget = proxycore.NewByteBudget(proxycore.ScraperTunnelLimit)
+		}
+	}
 	for i:=0;i<limit;i++{
+		if budget != nil && budget.Remaining() == 0 {
+			return nil, proxycore.ErrTrafficLimit
+		}
 		p:=pool[i%len(pool)]
 		if i>0 {
 			if _,leased:=req.Context().Value(autopilotLeaseContextKey{}).(*autopilotJob);leased {
@@ -389,6 +401,17 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		m.metric(p,proxycore.Delta{Requests:1})
 		if p.address==nil{m.failure(req.Context(),p,scope,"не удалось расшифровать адрес",t.role);continue}
 		transport:=proxyPinnedTransport(p.address,addresses,m.count(p))
+		if budget != nil {
+			dial := transport.DialContext
+			transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := dial(ctx, network, addr)
+				if err != nil {
+					return nil, err
+				}
+				return budget.Wrap(conn), nil
+			}
+			transport.MaxResponseHeaderBytes = 128 << 10
+		}
 		if !retry{transport.ResponseHeaderTimeout=0}
 		delegated=true
 		outgoing := req
@@ -397,6 +420,9 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		}
 		resp,e:=transport.RoundTrip(outgoing)
 		if e!=nil{
+			if budget != nil && (errors.Is(e, proxycore.ErrTrafficLimit) || budget.Remaining() == 0) {
+				return nil, proxycore.ErrTrafficLimit
+			}
 			m.failure(req.Context(),p,scope,"сетевая ошибка прокси",t.role)
 			if i+1==limit{return nil,errors.New("нет связи через прокси")}
 			continue
