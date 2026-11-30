@@ -27,6 +27,7 @@
   --heat0: #1c2040; --heat1: #33307a; --heat2: #4a3bb8; --heat3: #6c50f0; --heat4: #a58bff;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color-scheme: dark;
+  --bg:#101116; --bg2:#15161c; --panel:#1c1d24; --panel2:#242630; --panel3:#30323b; --surface:#1c1d24; --surface-2:#242630; --surface-3:#30323b; --line:#383a45; --line2:#565966; --line-strong:#565966; --text:#f3f3f5; --muted:#b1b2bc; --faint:#a5a7b2; --accent:#ffda1a; --accent-text:#171717; --link:#c9c2ef; --ok:#84d9aa; --danger:#ff8e8e; --bad:#ff8e8e; --grad:#ffda1a; --shadow-card:none; --modal-dim:rgba(0,0,0,.65);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -148,7 +149,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Public account entry: the application itself stays hidden until authentication. */
 .studio.is-app[hidden], .public-auth[hidden] { display: none !important; }
-.public-auth { min-height: 100dvh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; background: #f5f1e6; color: #24221d; }
+.public-auth { min-height: 100dvh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; background: var(--bg); color: var(--text); }
 .public-auth-card { width: min(100%, 440px); background: #fffdf6; border: 1px solid #e1d9c6; border-radius: 22px; padding: clamp(24px, 5vw, 40px); box-sizing: border-box; box-shadow: 0 16px 64px #493b2110; }
 .public-auth-card .brand-logo { font-size: 46px; }
 .public-auth-tagline { margin: 4px 0 26px; color: #777064; }
@@ -167,9 +168,9 @@ button, input, select { font: inherit; color: inherit; }
 #guest-enter { margin: 12px 0 0; min-height: 48px; }
 #guest-note { font-size: 13px; color: #777064; }
 .public-feature-links { display: grid; gap: 8px; margin-top: 24px; }
-.public-feature-links a { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid #dcd4c2; color: inherit; text-decoration: none; }
+.public-feature-links a { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); color: inherit; text-decoration: none; }
 .public-feature-links a:hover strong { text-decoration: underline; }
-.public-feature-links span { font-size: 14px; color: #777064; }
+.public-feature-links span { font-size: 14px; color: var(--muted); }
 .guest-mode-note { display: none; }
 .is-guest .guest-mode-note { display: block; font-size: 12px; line-height: 1.5; padding: 8px; }
 .is-guest #model-panel { display: none; }
@@ -233,3 +234,9 @@ body:not(.is-owner) .owner-only { display:none !important; }
 .posta-auth-dialog .auth-vk-alternative { font-size:12px; color:#777; }
 .posta-auth-dialog #auth-status { text-align:center; }
 @media(max-width:480px) { .posta-auth-dialog-inner { padding:26px 22px; } }
+
+/* Account authentication forms never belong to the profile panel. Also protects
+   the layout if a stale browser module tries to render the retired form. */
+#account-profile-body .auth-box, #account-profile-body > .account-muted,
+#account-profile-body > [data-open-auth] { display:none !important; }
+.profile-auth-actions { margin-top:12px; }

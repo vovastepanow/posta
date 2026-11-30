@@ -137,15 +137,9 @@ function renderProfile(info) {
             el('div', {}, el('h3', { textContent: 'Ваш профиль' }), el('p', { className: 'account-muted' }, 'ID ', revealable(info.user_id)),
                 el('p', { className: 'account-muted', textContent: `Тема поиска: «${info.topic}» · последний заход: ${formatDate(info.last_seen)}` })), copy),
         el('div', { className: 'account-stats' }, stat(info.pool, `${pluralRu(info.pool, 'запись', 'записи', 'записей')} ждёт оценки`), stat(votes, pluralRu(votes, 'оценка', 'оценки', 'оценок')),
-            ...Object.entries(COLLECTIONS).map(([k, label]) => stat(counts[k] ?? 0, label))),
-        authDialogButton(info.auth?.logged_in ? 'Настройки входа и выход' : 'Войти или зарегистрироваться'));
-}
-
-// ---- Вход: единственное окно, вызываемое кнопкой ----
-function authDialogButton(label) {
-    const button = el('button', { type:'button', className:'primary-button', textContent:label });
-    button.setAttribute('data-open-auth','');
-    return button;
+            ...Object.entries(COLLECTIONS).map(([k, label]) => stat(counts[k] ?? 0, label))));
+    const button=document.querySelector('[data-profile-auth]');
+    if(button) button.textContent=info.auth?.logged_in ? 'Настройки входа и выход' : 'Войти или зарегистрироваться';
 }
 
 function renderExposure(info) {
@@ -526,7 +520,9 @@ async function loadAccount() {
             try {
                 const auth = await api('auth_status');
                 if (request !== accountRequest) return;
-                $('account-profile-body').replaceChildren(authDialogButton('Войти или зарегистрироваться'));
+                $('account-profile-body').replaceChildren();
+                const button=document.querySelector('[data-profile-auth]');
+                if(button) button.textContent='Войти или зарегистрироваться';
                 return;
             } catch (_) { /* Show the original error. */ }
         }

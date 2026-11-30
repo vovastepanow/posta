@@ -73,6 +73,8 @@ function failure(error) {
 async function start() {
     try {
         const auth=await authRequest('auth_status');
+        const profileAuth=document.querySelector('[data-profile-auth]');
+        if(profileAuth && auth.logged_in) profileAuth.textContent='Настройки входа и выход';
         document.addEventListener('click', event=>{ if(event.target.closest('[data-open-auth]')) openAuth(); });
         if (!auth.required || auth.logged_in || auth.guest) {
             if (auth.guest) document.body.classList.add('is-guest');
@@ -81,7 +83,7 @@ async function start() {
             app.hidden=false;
             gate.hidden=true;
             document.documentElement.classList.remove('auth-pending');
-            try { await import('./main.js?v=public-boot-2'); }
+            try { await import('./main.js?v=dark-boot-1'); }
             catch (error) { app.hidden=true; gate.hidden=false; throw error; }
             return;
         }

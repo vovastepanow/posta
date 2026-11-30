@@ -6,8 +6,7 @@
 .vp-percent { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
 .vp-track { height: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
 .vp-fill { display: block; width: 3%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width 0.8s ease; }
-.vp-spinner { display: none; width: 14px; height: 14px; flex: none; box-sizing: border-box; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: vp-spin .8s linear infinite; }
-@keyframes vp-spin { to { transform: rotate(360deg); } }
+.vp-spinner { display: none; --spinner-size: 14px; }
 .vp.is-indeterminate .vp-spinner { display: block; }
 .vp.is-indeterminate .vp-track { display: none; }
 .vp.is-indeterminate .vp-head { justify-content: flex-start; align-items: center; }

@@ -916,7 +916,18 @@ try{
         }
         return route.continue();
     });
-    await bootPage.goto(baseURL+'/public-test');
+    let releaseAuth;
+    const authBarrier=new Promise(resolve=>{releaseAuth=resolve;});
+    let initialAuth=true;
+    await bootPage.route('**/index.php?action=auth_status',async route=>{
+        if(initialAuth){initialAuth=false;await authBarrier;}
+        return route.fulfill({json:{required:true,logged_in:false,guest:true,owner:false,registration:true}});
+    });
+    await bootPage.goto(baseURL+'/public-test',{waitUntil:'domcontentloaded'});
+    await bootPage.locator('#app-loading .spinner').waitFor({state:'visible'});
+    const initialTheme=await bootPage.evaluate(()=>({body:getComputedStyle(document.body).backgroundColor,loader:getComputedStyle(document.getElementById('app-loading')).backgroundColor,spinner:getComputedStyle(document.querySelector('#app-loading .spinner')).animationName}));
+    assert.deepEqual(initialTheme,{body:'rgb(16, 17, 22)',loader:'rgb(16, 17, 22)',spinner:'posta-spin'});
+    releaseAuth();
     await bootPage.waitForFunction(()=>document.querySelector('.studio.is-app')?.hidden===false && document.querySelector('#public-auth')?.hidden===true && (!document.getElementById('app-loading') || document.getElementById('app-loading').classList.contains('is-done')),null,{timeout:10000});
     assert.ok(staleModuleServed);
     assert.equal(await bootPage.locator('#public-auth').isVisible(),false);
@@ -926,7 +937,21 @@ try{
     assert.equal(await bootPage.locator('[data-tab="rejected-tab"]').isVisible(),false);
     const sideWidth=await bootPage.locator('.studio.is-app .side').evaluate(e=>e.getBoundingClientRect().width);
     assert.ok(sideWidth>=180 && sideWidth<=188,'unexpected desktop sidebar width '+sideWidth);
-    await bootPage.locator('.guest-sign-in').click();
+    assert.equal(await bootPage.evaluate(()=>getComputedStyle(document.body).backgroundColor),initialTheme.body);
+    const spinStyles=await bootPage.evaluate(()=>{
+        const host=document.createElement('div');
+        host.innerHTML='<span class="spinner"></span><span class="dot run"></span><div class="vp is-indeterminate"><span class="vp-spinner"></span></div><div class="is-loading"></div>';
+        document.body.append(host);
+        const styles=[getComputedStyle(host.children[0]),getComputedStyle(host.children[1]),getComputedStyle(host.querySelector('.vp-spinner')),getComputedStyle(host.children[3],'::before')].map(s=>({animation:s.animationName,accent:s.borderTopColor,track:s.borderRightColor}));
+        host.remove();
+        return styles;
+    });
+    assert.ok(spinStyles.every(s=>s.animation==='posta-spin' && s.accent==='rgb(255, 218, 26)' && s.track===spinStyles[0].track),JSON.stringify(spinStyles));
+    await bootPage.locator('[data-tab="account-tab"]').click();
+    await bootPage.locator('[data-profile-auth]').waitFor({state:'visible'});
+    assert.equal(await bootPage.locator('#account-profile-body form').count(),0);
+    assert.equal(await bootPage.locator('.profile-auth-actions button').count(),1);
+    await bootPage.locator('[data-profile-auth]').click();
     await bootPage.locator('#auth-dialog').getByRole('heading',{name:'Вход в Posta'}).waitFor({state:'visible'});
     assert.equal(await bootPage.locator('#auth-dialog form').count(),1);
     await bootPage.close();

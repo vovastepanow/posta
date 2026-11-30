@@ -3,7 +3,7 @@
 
 /* ---- Палитра и основа: одна тёмная тема студии (--bg и базовые токены — в shell.css) ---- */
 :root {
-    color-scheme: light;
+    color-scheme: dark;
     --surface: #fffdf7; --surface-2: #f1ecdf; --surface-3: #eae3d3;
     --line: #ded5c3; --line-strong: #bdb29e;
     --text: #27251f; --muted: #716c60;
@@ -15,11 +15,12 @@
     --plate-blue-ink: #27251f; --plate-danger-ink: #fffdf7; --plate-ok-ink: #fffdf7;
     --dup-text: #514276; --dup-bg: #eee8f5; --dup-line: #8d78a9;
     --modal-dim: rgba(39, 37, 31, .48); --spinner-ink: #716c60; --on-bright: #27251f;
-    --radius: 12px; --radius-card: 18px; --border: 1px; --ring: 1px; --ring-active: 2.5px; --spinner-size: 38px;
+    --radius: 12px; --radius-card: 18px; --border: 1px; --ring: 1px; --ring-active: 2.5px; --spinner-size: 30px;
     --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
     --font-ui: 'Rubik', system-ui, 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+    --bg:#101116; --bg2:#15161c; --panel:#1c1d24; --panel2:#242630; --panel3:#30323b; --surface:#1c1d24; --surface-2:#242630; --surface-3:#30323b; --line:#383a45; --line2:#565966; --line-strong:#565966; --text:#f3f3f5; --muted:#b1b2bc; --faint:#a5a7b2; --accent:#ffda1a; --accent-text:#171717; --link:#c9c2ef; --ok:#84d9aa; --danger:#ff8e8e; --bad:#ff8e8e; --grad:#ffda1a; --shadow-card:none; --modal-dim:rgba(0,0,0,.65);
 }
-body { transition: background-color 0.3s, color 0.3s; }
+body { transition: none; }
 [hidden] { display: none !important; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -33,40 +34,40 @@ input[type="file"]::file-selector-button:hover { background: var(--accent); colo
 input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); }
 
 /* ---- Ссылки, маркер и кольцо загрузки (дизайн K: без радужных переливов) ---- */
-@property --spinner-angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
-@keyframes spinner-turn { to { --spinner-angle: 360deg; } }
+@keyframes posta-spin { to { transform: rotate(360deg); } }
 :where(a[href]) { color: var(--link); }
 :where(a[href]:hover) { text-decoration: underline 2px; }
 .rainbow-text { background: var(--accent); color: var(--accent-text); padding: 0 .2em; }
 
-/* ---- Индикатор загрузки: «эфирное» кольцо — серый трек, жёлтая и красная дуги бегут по кругу; тёмный контур по краям, как у кнопок.
-   Всё рисуется градиентами одного элемента (маска обрезает всё лишнее), бежит только угол --spinner-angle. Поверх медиа — класс is-loading у контейнера ---- */
-.spinner, .is-loading::before {
-    --spinner-r: calc(var(--spinner-size) / 2);
-    --spinner-ring: calc(var(--spinner-size) * 0.1);    /* толщина цветного кольца */
-    --spinner-edge: 1.5px;                              /* толщина контура */
-    --spinner-hole: calc(var(--spinner-r) - var(--spinner-ring) - 2 * var(--spinner-edge));   /* внутренний радиус контура кольца */
-    content: ''; display: block; flex: none; box-sizing: border-box; width: var(--spinner-size); height: var(--spinner-size); border-radius: 50%; pointer-events: none;
-    background:
-        radial-gradient(circle, transparent 0 var(--spinner-hole), var(--spinner-ink) var(--spinner-hole) calc(var(--spinner-hole) + var(--spinner-edge)),
-            transparent calc(var(--spinner-hole) + var(--spinner-edge)) calc(var(--spinner-r) - var(--spinner-edge)), var(--spinner-ink) calc(var(--spinner-r) - var(--spinner-edge)) var(--spinner-r)),
-        conic-gradient(from var(--spinner-angle), var(--accent) 0 30%, var(--blue) 30% 44%, var(--surface-3) 44% 100%);
-    -webkit-mask: radial-gradient(circle, transparent calc(var(--spinner-hole) - 0.5px), #000 var(--spinner-hole));
-    mask: radial-gradient(circle, transparent calc(var(--spinner-hole) - 0.5px), #000 var(--spinner-hole));
-    animation: spinner-turn 1.1s linear infinite;
+/* One spinner design for full-page, cards, media and pipeline states. */
+.spinner, .is-loading::before, .vp-spinner, .dot.run {
+    content: '';
+    display: block;
+    flex: none;
+    box-sizing: border-box;
+    width: var(--spinner-size);
+    height: var(--spinner-size);
+    border-radius: 50%;
+    pointer-events: none;
+    border: max(2px, calc(var(--spinner-size) * .075)) solid #77798655;
+    border-top-color: #ffda1a;
+    background: none;
+    box-shadow: none;
+    animation: posta-spin .8s linear infinite;
 }
-.spinner-lg { --spinner-size: 64px; }
+.spinner-lg { --spinner-size: 44px; }
+.vp-spinner, .dot.run { --spinner-size: 14px; }
 .is-loading { position: relative; }
 .is-loading::before { position: absolute; left: 50%; top: 50%; margin: calc(var(--spinner-size) / -2) 0 0 calc(var(--spinner-size) / -2); z-index: 5; }
 .status-msg.is-loading { display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .status-msg.is-loading::before { position: static; margin: 0; }
-.app-loading { position: fixed; inset: 0; z-index: 5000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: var(--bg); transition: opacity 0.25s ease; }
-.app-loading-text { color: var(--text); font: 700 15px var(--font-ui); }
+.app-loading { position: fixed; inset: 0; z-index: 5000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #101116; transition: opacity 0.18s ease; }
+.app-loading-text { color: #b1b2bc; font: 400 14px var(--font-ui); }
 .app-loading.is-done { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* Тёплая бумага: оболочка, бренд и общий контраст интерфейса. */
-:root { --bg: #f5f1e6; --bg2: #eae3d3; --panel: #fffdf7; --panel2: #f1ecdf; --panel3: #eae3d3; --line2: #bdb29e; --faint: #716c60; --grad: #ffda1a; --font-ui: 'Rubik', system-ui, sans-serif; }
+
 html, body { background: var(--bg); color: var(--text); }
 body { font-family: var(--font-ui); }
 .side { background: #eae3d3; border-color: #ded5c3; }

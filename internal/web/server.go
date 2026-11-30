@@ -267,7 +267,9 @@ func staticSite(root string) http.Handler {
 		}
 		// HTML and scripts revalidate; local fonts can be reused across pages.
 		w.Header().Set("Cache-Control", "no-cache")
-		if top == "js" || top == "css" { w.Header().Set("Cache-Control", "no-store") }
+		if top == "js" || top == "css" || clean == "/index.html" {
+			w.Header().Set("Cache-Control", "no-store")
+		}
 		if top == "fonts" {
 			w.Header().Set("Cache-Control", "public, max-age=86400")
 		}

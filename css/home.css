@@ -22,10 +22,9 @@
 .dot { width: 14px; height: 14px; border-radius: 4px; flex: none; display: grid; place-items: center; font-size: 10px; line-height: 1; color: var(--bg); font-weight: 700; }
 .dot.ok { background: var(--accent); color: #fff; } .dot.wait { border: 1.5px solid var(--line2); }
 .dot.active { border: 1.5px solid var(--line2); border-radius: 50%; }
-.dot.run { border-radius: 50%; border: 2px solid var(--warm); border-top-color: transparent; animation: spin .8s linear infinite; }
+.dot.run { --spinner-size: 14px; }
 .pool-led { width: 12px; height: 12px; margin: 1px; border-radius: 50%; border: 1px solid #52645f; background: radial-gradient(circle at 35% 30%, #526b61, #23312d 70%); box-shadow: inset 0 1px 2px #0008; transition: background .15s, box-shadow .2s, border-color .15s; }
 .pool-led.is-lit { border-color: #a5ffcc; background: radial-gradient(circle at 35% 30%, #edfff3, #69f9a1 42%, #18a85c 78%); box-shadow: 0 0 6px #64fba5, 0 0 14px #36da7a99; }
-@keyframes spin { to { transform: rotate(360deg); } }
 
 /* Только что отобрано — в правой панели */
 .feed { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -63,16 +62,6 @@
 
 @media (prefers-reduced-motion: reduce) { .dot.run { animation: none; } }
 
-/* Тёплая бумага: та же палитра, что и в приложении. */
-:root {
-  color-scheme: light;
-  --bg: #f5f1e6; --bg2: #eae3d3; --panel: #fffdf7; --panel2: #f1ecdf; --panel3: #eae3d3;
-  --line: #ded5c3; --line2: #bdb29e; --text: #27251f; --muted: #716c60; --faint: #716c60;
-  --accent: #8a7100; --accent2: #8a7100; --cyan: #315e87; --ok: #286744; --bad: #a52d25;
-  --warm: #8a5a00; --grad: #ffda1a;
-  color-scheme: light;
-}
-html, body { background: #f5f1e6; color: #27251f; }
 .side { background: #eae3d3; border-color: #ded5c3; }
 .brand { gap: 0; padding: 8px 8px 20px; }
 .brand-logo { display: inline-flex; align-items: flex-start; padding: .1em .22em .12em .2em; background: #ffda1a; color: #111; font: 900 29px/1 'Jost', 'Futura', 'Century Gothic', sans-serif; letter-spacing: -.045em; white-space: nowrap; }
@@ -89,7 +78,6 @@ html, body { background: #f5f1e6; color: #27251f; }
 }
 
 /* Редакционный интерфейс: тёмная оболочка и спокойные блики. */
-:root { color-scheme: dark; --bg:#101116; --bg2:#15161c; --panel:#1c1d24; --panel2:#242630; --panel3:#30323b; --surface:#1c1d24; --surface-2:#242630; --surface-3:#30323b; --line:#383a45; --line2:#565966; --line-strong:#565966; --text:#f3f3f5; --muted:#b1b2bc; --faint:#a5a7b2; --accent:#ffda1a; --accent-text:#171717; --link:#c9c2ef; --ok:#84d9aa; --danger:#ff8e8e; --bad:#ff8e8e; --grad:#ffda1a; --shadow-card:none; --modal-dim:rgba(0,0,0,.65); }
 html, body { background:var(--bg); color:var(--text); }
 .side { background:#14151b; border-color:var(--line); }
 .side-nav .tab-btn.active { color:#fff; background:linear-gradient(110deg,#34322a,#292735); box-shadow:inset 0 0 0 1px #8b8294; }
