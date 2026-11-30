@@ -68,3 +68,14 @@ func TestSEOCanonicalHost(t *testing.T) {
 		}
 	}
 }
+
+func TestSEOLegacyRoutes(t *testing.T) {
+	h := staticSite(filepath.Join("..", ".."))
+	for canonical, old := range publicPages {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "https://posta.rocks"+old+"?from=test", nil))
+		if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != canonical+"?from=test" {
+			t.Fatalf("legacy URL %s: %d %q", old, w.Code, w.Header().Get("Location"))
+		}
+	}
+}

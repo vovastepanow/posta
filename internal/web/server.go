@@ -187,6 +187,19 @@ func securityHeaders(h http.Handler) http.Handler {
 var staticExt = map[string]bool{".html": true, ".js": true, ".mjs": true, ".css": true, ".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true,
 	".svg": true, ".ico": true, ".woff": true, ".woff2": true, ".ttf": true, ".json": true, ".webmanifest": true, ".txt": true, ".mp4": true}
 
+// Public SEO URLs are stable, short and independent of file layout.
+var publicPages = map[string]string{
+	"/poisk-kontenta": "/features/search.html",
+	"/avtoposting": "/features/publishing.html",
+	"/kalendar": "/features/calendar.html",
+	"/rukovodstva": "/guides/index.html",
+	"/idei-dlya-postov": "/guides/content-ideas.html",
+	"/kontent-plan-telegram": "/guides/telegram-content-plan.html",
+	"/chek-list-avtopostinga": "/guides/social-posting-checklist.html",
+	"/generator-kontent-plana": "/free-tools/content-plan.html",
+	"/schetchik-simvolov": "/free-tools/post-counter.html",
+}
+
 func staticSite(root string) http.Handler {
 	files := http.FileServer(http.Dir(root))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -195,6 +208,25 @@ func staticSite(root string) http.Handler {
 			p = "/index.html" // единая страница приложения и студии
 		}
 		clean := filepath.Clean(p)
+		for canonical, file := range publicPages {
+			if clean == file || (clean == canonical && p != canonical) {
+				dest := canonical
+				if r.URL.RawQuery != "" { dest += "?" + r.URL.RawQuery }
+				http.Redirect(w, r, dest, http.StatusMovedPermanently)
+				return
+			}
+		}
+		if file, ok := publicPages[clean]; ok {
+			f, err := os.Open(filepath.Join(root, file))
+			if err != nil { http.NotFound(w, r); return }
+			defer f.Close()
+			st, err := f.Stat()
+			if err != nil || st.IsDir() { http.NotFound(w, r); return }
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeContent(w, r, "page.html", st.ModTime(), f)
+			return
+		}
 		for _, part := range strings.Split(clean, "/") {
 			if strings.HasPrefix(part, ".") {
 				http.NotFound(w, r)
@@ -203,8 +235,7 @@ func staticSite(root string) http.Handler {
 		}
 		top := strings.SplitN(strings.TrimPrefix(clean, "/"), "/", 2)[0]
 		seoFile := clean == "/robots.txt" || clean == "/sitemap.xml"
-		featurePage := contains([]string{"/features/search.html", "/features/publishing.html", "/features/calendar.html", "/guides/content-ideas.html", "/guides/telegram-content-plan.html", "/guides/social-posting-checklist.html", "/free-tools/content-plan.html", "/free-tools/post-counter.html", "/guides/index.html"}, clean)
-		if !seoFile && !featurePage && ((clean != "/index.html" && !contains([]string{"js", "css", "img", "fonts", "landing"}, top)) || !staticExt[strings.ToLower(filepath.Ext(clean))]) {
+		if !seoFile && ((clean != "/index.html" && !contains([]string{"js", "css", "img", "fonts", "landing"}, top)) || !staticExt[strings.ToLower(filepath.Ext(clean))]) {
 			http.NotFound(w, r)
 			return
 		}

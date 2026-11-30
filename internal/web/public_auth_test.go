@@ -216,10 +216,10 @@ func TestPublicSEOFiles(t *testing.T) {
 	for path, marker := range map[string]string{
 		"/": "https://posta.rocks/",
 		"/robots.txt": "Sitemap: https://posta.rocks/sitemap.xml",
-		"/sitemap.xml": "https://posta.rocks/features/calendar.html",
-		"/features/search.html": "<h1>",
-		"/features/publishing.html": "<h1>",
-		"/features/calendar.html": "<h1>",
+		"/sitemap.xml": "https://posta.rocks/kalendar",
+		"/poisk-kontenta": "<h1>",
+		"/avtoposting": "<h1>",
+		"/kalendar": "<h1>",
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "https://posta.rocks"+path, nil))
