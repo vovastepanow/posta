@@ -218,7 +218,7 @@ func (a *App) VKTokensPublic(ctx context.Context) jx.M {
 
 // VKOAuthExchange — код VK ID → токены (OAuth 2 + PKCE).
 func (a *App) VKOAuthToken(code, verifier, device, state string) (jx.M, error) {
-	p := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "client_id": {a.Cfg.VKClientID},
+	p := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "client_id": {a.VKOAuthClientID()},
 		"device_id": {device}, "redirect_uri": {a.VKOAuthRedirectURI()}, "state": {state}}
 	if a.Cfg.VKServiceToken != "" {
 		p.Set("service_token", a.Cfg.VKServiceToken)

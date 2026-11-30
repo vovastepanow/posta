@@ -29,7 +29,20 @@ func (a *App) VKOAuthRedirectURI() string {
 	return ""
 }
 
-func (a *App) VKOAuthConfigured() bool { return a.Cfg.VKClientID != "" && a.VKOAuthRedirectURI() != "" }
+// Existing deployments keep their configured application. A new deployment
+// may supply the public app ID from owner settings without a service restart.
+func (a *App) VKOAuthClientID() string {
+ if a.Cfg.VKClientID!="" {return a.Cfg.VKClientID}
+ if a.DB==nil{return ""}
+ return KV(a,context.Background(),"vk_login_client_id","")
+}
+func (a *App) VKOAuthConfigured() bool { return a.VKOAuthClientID() != "" && a.VKOAuthRedirectURI() != "" }
+func (a *App) VKOAuthClientIDSave(ctx context.Context,id string)error{
+ id=strings.TrimSpace(id)
+ if a.Cfg.VKClientID!="" && id!=a.Cfg.VKClientID{return Conflict("ID приложения уже задан в конфигурации сервера.")}
+ if n,err:=strconv.ParseUint(id,10,64);err!=nil||n==0||strconv.FormatUint(n,10)!=id{return Bad("Укажите числовой ID приложения VK ID.")}
+ return a.KVSet(ctx,"vk_login_client_id",id,0)
+}
 
 func vkTokenKey(ctx context.Context) string {
 	uid, _ := ctx.Value(vkUserContextKey{}).(string)
@@ -96,11 +109,11 @@ func (a *App) VKAccessToken(ctx context.Context) string {
 	if jx.Int(t, "expires_at") > now()+60 {
 		return jx.Str(t, "access_token")
 	}
-	if jx.Str(t, "refresh_token") == "" || a.Cfg.VKClientID == "" || jx.Str(t, "device_id") == "" {
+	if jx.Str(t, "refresh_token") == "" || a.VKOAuthClientID() == "" || jx.Str(t, "device_id") == "" {
 		return ""
 	}
 	state := randHex(16)
-	p := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {jx.Str(t, "refresh_token")}, "client_id": {a.Cfg.VKClientID},
+	p := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {jx.Str(t, "refresh_token")}, "client_id": {a.VKOAuthClientID()},
 		"device_id": {jx.Str(t, "device_id")}, "state": {state}}
 	if a.Cfg.VKServiceToken != "" {
 		p.Set("service_token", a.Cfg.VKServiceToken)

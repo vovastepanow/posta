@@ -72,11 +72,7 @@ func init() {
 		return ok(jx.M{"login": login, "auth": c.A.AuthPublic(c.R.Context(), c.U.ID)}), nil
 	})
 	post("login_start", func(c *Ctx) (any, error) {
-		r, err := c.A.LoginStart(c.R.Context(), c.U.ID)
-		if err != nil {
-			return nil, err
-		}
-		return ok(r), nil
+		return nil, fail(410, "Используйте официальный вход через Telegram.")
 	})
 	get("login_status", func(c *Ctx) (any, error) {
 		token := c.Q("token")
@@ -241,13 +237,15 @@ func init() {
 		return ok(jx.M{"style": c.U.ChannelStylePublic(c.U.Channel(ch.ID))}), nil
 	})
 	post("ai_caption", func(c *Ctx) (any, error) {
-		ch, err := styleChannel(c, c.Str("channel"))
-		if err != nil {
-			return nil, err
+		id := c.Str("channel")
+		if id != "preview" {
+			ch, err := styleChannel(c,id)
+			if err != nil {return nil,err}
+			id=ch.ID
 		}
 		u, cancel := c.userDetached(5 * time.Minute)
 		defer cancel()
-		text, err := u.ChannelCaptionGenerate(ch.ID, jx.M{"description": c.In["description"], "original": c.In["original"], "current": c.In["current"]})
+		text, err := u.ChannelCaptionGenerate(id, jx.M{"description": c.In["description"], "original": c.In["original"], "current": c.In["current"]})
 		if err != nil {
 			return nil, err
 		}

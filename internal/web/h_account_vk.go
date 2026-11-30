@@ -37,7 +37,7 @@ func vkOAuthStart(c *Ctx) (any, error) {
 	hash := sha256.Sum256([]byte(c.SID))
 	if err:=c.A.KVSet(c.R.Context(), "vk_oauth:"+state, jx.M{"verifier": verifier, "uid": c.U.ID, "session":b64url(hash[:]), "at": now()}, 10*time.Minute);err!=nil{return nil,err}
 	sum := sha256.Sum256([]byte(verifier))
-	q := url.Values{"response_type": {"code"}, "client_id": {c.A.Cfg.VKClientID}, "redirect_uri": {c.A.VKOAuthRedirectURI()}, "state": {state},
+	q := url.Values{"response_type": {"code"}, "client_id": {c.A.VKOAuthClientID()}, "redirect_uri": {c.A.VKOAuthRedirectURI()}, "state": {state},
 		"code_challenge": {b64url(sum[:])}, "code_challenge_method": {"S256"}, "lang_id": {"0"}}
 	if c.A.Cfg.VKOAuthScope != "" {
 		q.Set("scope", c.A.Cfg.VKOAuthScope)
@@ -53,12 +53,12 @@ func vkLoginPrepare(c *Ctx) (any, error) {
 	}
 	state, verifier := randUID()+randUID()[:16], posta.PKCEVerifier()
 	sessionHash := sha256.Sum256([]byte(c.SID))
-	if err := c.A.KVSet(c.R.Context(), "vk_login:"+state, jx.M{"verifier": verifier, "uid": c.U.ID, "session": b64url(sessionHash[:])}, 10*time.Minute); err != nil {
+	if err := c.A.KVSet(c.R.Context(), "vk_login:"+state, jx.M{"verifier": verifier, "uid": c.U.ID, "session": b64url(sessionHash[:]),"client_id":c.A.VKOAuthClientID()}, 10*time.Minute); err != nil {
 		return nil, err
 	}
 	challenge := sha256.Sum256([]byte(verifier))
-	q := url.Values{"response_type":{"code"},"client_id":{c.A.Cfg.VKClientID},"redirect_uri":{c.A.VKOAuthRedirectURI()},"state":{state},"code_challenge":{b64url(challenge[:])},"code_challenge_method":{"S256"},"lang_id":{"0"}}
-	return jx.M{"url":"https://id.vk.ru/authorize?"+q.Encode(),"app": c.A.Cfg.VKClientID, "redirect_url": c.A.VKOAuthRedirectURI(), "state": state, "code_challenge": b64url(challenge[:])}, nil
+	q := url.Values{"response_type":{"code"},"client_id":{c.A.VKOAuthClientID()},"redirect_uri":{c.A.VKOAuthRedirectURI()},"state":{state},"code_challenge":{b64url(challenge[:])},"code_challenge_method":{"S256"},"lang_id":{"0"}}
+	return jx.M{"url":"https://id.vk.ru/authorize?"+q.Encode(),"app": c.A.VKOAuthClientID(), "redirect_url": c.A.VKOAuthRedirectURI(), "state": state, "code_challenge": b64url(challenge[:])}, nil
 }
 
 func vkLoginCallback(c *Ctx, cb map[string]string) (any, error) {
@@ -69,7 +69,7 @@ func vkLoginCallback(c *Ctx, cb map[string]string) (any, error) {
 	hash := sha256.Sum256([]byte(c.SID))
 	err := c.A.DB.Pool.QueryRow(ctx, `DELETE FROM kv WHERE key=$1 AND expires_at>$2 AND value->>'uid'=$3 AND value->>'session'=$4 RETURNING value`, "vk_login:"+cb["state"], now(),c.U.ID,b64url(hash[:])).Scan(&raw)
 	saved := jx.Unmarshal(raw)
-	if err != nil || c.U == nil || jx.Str(saved, "uid") != c.U.ID || jx.Str(saved, "session") != b64url(hash[:]) || cb["code"] == "" || cb["device_id"] == "" {
+	if err != nil || c.U == nil || jx.Str(saved, "uid") != c.U.ID || jx.Str(saved, "session") != b64url(hash[:]) || cb["code"] == "" || cb["device_id"] == "" || jx.Str(saved,"client_id")!=c.A.VKOAuthClientID() {
 		return vkRedirect(c, "error")
 	}
 	token, err := c.A.VKOAuthToken(cb["code"], jx.Str(saved, "verifier"), cb["device_id"], cb["state"])

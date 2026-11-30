@@ -19,7 +19,7 @@ const server=createServer(async(req,res)=>{
         }
         if(p==='/index.php' && new URL(req.url,'http://localhost').searchParams.get('action')==='auth_status'){
             res.setHeader('Content-Type','application/json');
-            return res.end(JSON.stringify({required:true,logged_in:false,guest:false,registration:true,tg_configured:true}));
+            return res.end(JSON.stringify({required:true,logged_in:false,guest:false,registration:true,tg_configured:true,vk_configured:true}));
         }
         if(p==='/home-test'){
             const html=(await readFile(path.join(root,'index.html'),'utf8')).replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace('class="app-loading"','class="app-loading is-done"').replace('<body>','<body class="is-owner">').replace('data-tab="rejected-tab" hidden','data-tab="rejected-tab"').replace('class="studio is-app" hidden','class="studio is-app"').replace('class="public-auth public-welcome"','class="public-auth public-welcome" hidden').replace(/data-app-style="([^"]+)" media="not all"/g,'href="$1"');
@@ -878,6 +878,7 @@ try{
     await modal.locator('#auth-status').filter({hasText:'Неверный логин или пароль'}).waitFor({state:'visible'});
     assert.deepEqual(loginBody,{login:'test-login',password:'test-password'});
     assert.ok(await modal.getByRole('button',{name:'Продолжить через Telegram'}).isVisible());
+    assert.ok(await modal.getByRole('button',{name:'Продолжить через VK ID'}).isVisible());
     await modal.getByRole('button',{name:'Нет аккаунта? Зарегистрироваться'}).click();
     assert.ok(await modal.getByRole('heading',{name:'Регистрация в Posta'}).isVisible());
     assert.ok(await modal.getByLabel('Повторите пароль').isVisible());

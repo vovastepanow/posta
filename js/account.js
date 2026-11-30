@@ -74,7 +74,9 @@ export function initializeAdminTab() {
     $('admin-tab').hidden = false;
     document.querySelector('.tab-btn[data-tab="admin-tab"]').hidden = false;
     document.querySelectorAll('[data-admin-nav]').forEach(b => b.addEventListener('click', () => openAdminSection(b.dataset.adminNav)));
-    adminSections.users = () => Promise.all([loadAdminUsers(),loadLoginBot()]);
+    adminSections.users = () => Promise.all([loadAdminUsers(),loadLoginBot(),loadVKLogin()]);
+    const vkForm=$('admin-vk-login-form');
+    if(vkForm)vkForm.onsubmit=e=>{e.preventDefault();return busy(e.submitter,'admin-vk-login-note',async()=>renderVKLogin(await api('admin_vk_login_save',{body:{client_id:$('admin-vk-login-id').value.trim()}})));};
     const botForm=$('admin-login-bot-form');
     if(botForm) botForm.onsubmit=async e=>{
         e.preventDefault();
@@ -101,6 +103,15 @@ export function initializeAdminTab() {
     onTabOpen('admin-tab', () => openAdminSection(adminCurrent));
 }
 
+function renderVKLogin(data) {
+    $('admin-vk-login-id').value=data.client_id||'';
+    $('admin-vk-login-id').readOnly=!!data.locked;
+    status('admin-vk-login-note',(data.configured?'VK ID настроен.':'VK ID не настроен.')+' Redirect URI: '+data.redirect_uri);
+}
+async function loadVKLogin(){
+    if(!$('admin-vk-login-note'))return;
+    try{renderVKLogin(await api('admin_vk_login'));}catch(error){status('admin-vk-login-note',error.message);}
+}
 function renderLoginBot(data) {
     $('admin-login-client-id').value=data.client_id||'';
     status('admin-login-bot-note',(data.configured?'Telegram Login настроен.':'Telegram Login не настроен.')+' Redirect URI: '+data.redirect_uri);

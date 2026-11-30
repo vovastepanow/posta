@@ -31,6 +31,15 @@ func init() {
 		return jx.M{"configured":c.A.TelegramOIDCConfigured(c.R.Context()),"client_id":c.Str("client_id"),"redirect_uri":telegramCallbackURL(c)}, nil
 	})
 
+	get("admin_vk_login",func(c *Ctx)(any,error){
+		if err:=ownerOnly(c);err!=nil{return nil,err}
+		return jx.M{"configured":c.A.VKOAuthConfigured(),"client_id":c.A.VKOAuthClientID(),"redirect_uri":c.A.VKOAuthRedirectURI(),"locked":c.A.Cfg.VKClientID!=""},nil
+	})
+	post("admin_vk_login_save",func(c *Ctx)(any,error){
+		if err:=ownerOnly(c);err!=nil{return nil,err}
+		if err:=c.A.VKOAuthClientIDSave(c.R.Context(),c.Str("client_id"));err!=nil{return nil,err}
+		return jx.M{"configured":c.A.VKOAuthConfigured(),"client_id":c.A.VKOAuthClientID(),"redirect_uri":c.A.VKOAuthRedirectURI(),"locked":c.A.Cfg.VKClientID!=""},nil
+	})
 	get("admin_users", func(c *Ctx) (any, error) {
 		if err := ownerOnly(c); err != nil {
 			return nil, err

@@ -29,8 +29,8 @@ function registryTopicLines(topics) {
 function registryCard(row) {
     const actions = el('div', { className: 'proposal-actions' });
     if (row.url) actions.append(el('a', { className: 'proposal-action', href: row.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Открыть ↗' }));
-    if (CAN_READD.has(row.status)) actions.append(el('button', { className: 'proposal-action', type: 'button', textContent: 'Предложить снова', onclick: () => readd(row) }));
-    actions.append(el('button', { className: 'proposal-action proposal-hide', type: 'button', textContent: 'Забыть', onclick: () => forget(row) }));
+    if (document.body.classList.contains("is-owner") && CAN_READD.has(row.status)) actions.append(el('button', { className: 'proposal-action', type: 'button', textContent: 'Предложить снова', onclick: () => readd(row) }));
+    if(document.body.classList.contains('is-owner')) actions.append(el('button', { className: 'proposal-action proposal-hide', type: 'button', textContent: 'Забыть', onclick: () => forget(row) }));
     const lines = registryTopicLines(row.topics);
     const origin = row.origin && row.origin.detail ? `найден: ${row.origin.detail}` : '';
     const checked = row.checked_at ? `проверен ${formatAgo(row.checked_at)}, проверок ${row.check_count}` : '';

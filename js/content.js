@@ -652,10 +652,28 @@ const networkTargets = () => state.networkChannels.map(c => ({
 }));
 const allTargets = () => [...telegramTargets(), ...networkTargets()];
 const guestPreview = () => document.body.classList.contains("is-guest");
-const guestTarget = () => ({ value: "tg:preview", label: "Telegram · предпросмотр", hashtags: "off" });
-export function openGuestEditor() {
-    const target = guestTarget();
-    openPostEditor({ key: "guest-new", targets: [target], picked: [target.value], media: [], original: "", previewOnly: true, onSubmit: async () => { throw new Error("Для публикации войдите и подключите свой ресурс."); } });
+const previewTargets = () => {
+    const targets=Object.entries(state.networks||{}).filter(([,n])=>n.publish!==false).map(([platform,n])=>({value:platform+':preview',label:(n.title||platform)+' · предпросмотр',hashtags:'off',capabilities:networkCapabilities(platform,n,{})}));
+    return targets.length?targets:[{value:'tg:preview',label:'Telegram · предпросмотр',hashtags:'off'}];
+};
+const previewAI = () => ({
+    style:()=>({}), generate:async(_,context)=>(await api('ai_caption',{body:{channel:'preview',...context}})).text,
+    excerpt:async url=>(await api('news_excerpt',{body:{url}})).text,
+    save:async()=>({}), learn:async()=>({})
+});
+function requirePublishTarget(){
+    if(guestPreview())document.querySelector('[data-profile-auth]')?.click();
+    else openAccountSection('social');
+    throw new Error('Для публикации войдите и подключите свой ресурс.');
+}
+export async function openGuestEditor() {
+    await refreshPublishTargets();
+    const preview=guestPreview()||!allTargets().length;
+    const targets=preview?previewTargets():allTargets();
+    openPostEditor({key:'new-post',targets,picked:[targets[0].value],media:[],original:'',previewOnly:preview,schedule:scheduleOptions(),ai:preview?previewAI():captionTools(),onSubmit:async(post,onProgress)=>{
+        if(preview)requirePublishTarget();
+        return publishToTargets(post,onProgress);
+    }});
 }
 
 /** Канал по цели поста: tg:main — первый, tg:<id> — конкретный. */
@@ -841,16 +859,17 @@ export async function openFutureDraft() {
         await refreshPublishTargets();
         restoreEditorMedia(saved);
         Object.values(saved.variants || {}).forEach(restoreEditorMedia);
-        const targets = allTargets();
+        const preview=guestPreview()||!allTargets().length;
+        const targets=preview?previewTargets():allTargets();
         const picked = (saved.picked || []).filter(v => targets.some(t => t.value === v));
         openPostEditor({ key: 'future-draft', savedDraft: saved,
             picked: picked.length ? picked : [targets[0]?.value || 'tg:main'],
-            targets: targets.length ? targets : [{ value: 'tg:main', label: 'Ресурс не подключён', hashtags: 'off', unconnected: true }],
+            targets, previewOnly:preview,
             schedule: scheduleOptions(),
-            media: saved.media, original: saved.text, extras:saved.extras, poll:saved.poll, hashtags: saved.tags || [], ai: captionTools(),
+            media: saved.media, original: saved.text, extras:saved.extras, poll:saved.poll, hashtags: saved.tags || [], ai: preview?previewAI():captionTools(),
             onDraftChange: draft => saveFutureDraft(key, { ...draft, items: (draftHasContent(draft)||Object.values(draft.variants||{}).some(draftHasContent)) ? (saved.items || []) : [] }).catch(error => log(`Не удалось сохранить черновик: ${error.message}`)),
             onClose: refreshFutureDraftButtons,
-            onSubmit: async (post, onProgress) => { if (!allTargets().length) throw new Error('Подключите ресурс в личном кабинете для публикации.'); const result = await publishToTargets(post, onProgress); await clearFutureDraft(key); refreshFutureDraftButtons(); return result; }
+            onSubmit: async (post, onProgress) => { if (preview) requirePublishTarget(); const result = await publishToTargets(post, onProgress); await clearFutureDraft(key); refreshFutureDraftButtons(); return result; }
         });
     } catch (error) { log(`Не удалось открыть черновик: ${error.message}`); }
 }
@@ -877,20 +896,16 @@ export async function composePostFromItem(item, { scheduledTs = 0, channel = '',
     const sourceUrl = newsSourceUrl(item);
     const sourceText = original && !NO_TEXT.includes(original) ? original : '';
     // Цель канала: первый канал — tg:main (как в telegramTargets), остальные — tg:<id>
-    const preview = !allTargets().length;
-    const targets=preview ? [guestTarget()] : allTargets();
+    const preview = guestPreview() || !allTargets().length;
+    const targets=preview ? previewTargets() : allTargets();
     const picked=preview ? [targets[0].value] : editorDestinationSelection(targets,channels.length?channels:(channel?[channel]:[]),state.channels[0]?.id);
     openPostEditor({
         key: editorRecordKey(item), picked, targets, schedule: scheduleOptions(), previewOnly: preview,
         scheduledTs, scheduledAt: scheduledTs ? formatWhen(new Date(scheduledTs * 1000)) : '', description: item.description || '', original: sourceText, extras:{styled_text:imported.styled},
         media: imported.media, hashtags: item.hashtags || [],
-        ai: preview ? undefined : captionTools(), newsUrl: sourceUrl || '',
+        ai: preview ? previewAI() : captionTools(), newsUrl: sourceUrl || '',
         onSubmit: async (post, onProgress) => {
-            if (preview) {
-                if (guestPreview()) document.querySelector("[data-profile-auth]")?.click();
-                else openAccountSection("social");
-                throw new Error("Для публикации подключите свой ресурс.");
-            }
+            if (preview) requirePublishTarget();
             // Ссылку на источник новости не стираем молча: без неё — вопрос, по умолчанию «Да»
             const payloads=post.payloads?Object.values(post.payloads):[post];
             const missing=payloads.filter(p=>payloadAllowsSourceLink(p)&&!String(p.text||'').includes(sourceUrl));

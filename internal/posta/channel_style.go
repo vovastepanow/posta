@@ -173,7 +173,8 @@ func (u *U) captionPrompt(c *Channel, about, original string, limit int, current
 
 // ChannelCaptionGenerate — подпись от ИИ в стиле канала. context: description, original, current.
 func (u *U) ChannelCaptionGenerate(channelID string, context jx.M) (string, error) {
-	c := u.Channel(channelID)
+	var c *Channel
+	if channelID=="preview"{c=&Channel{ChatTitle:"Публикация в соцсети"}}else{c=u.Channel(channelID)}
 	if c == nil {
 		return "", Conflict("Такого канала нет.")
 	}
