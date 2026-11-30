@@ -1,0 +1,32 @@
+/* Desktop density tuned for ordinary 100% browser zoom. */
+@media (min-width: 761px) {
+    body .studio.is-app { font-size: 13px; grid-template-columns: 184px minmax(0,1fr); }
+    .studio.is-app .side { padding: 14px 10px; gap: 4px; }
+    .studio.is-app .side-nav .tab-btn, .studio.is-app .side-list li { padding: 7px 8px; gap: 8px; }
+    .studio.is-app .side-nav .tab-btn i { width: 18px; }
+    .studio.is-app .side h4 { margin: 13px 8px 4px; font-size: 12px; }
+    .studio.is-app .brand-logo { font-size: 25px; }
+    .studio.is-app .app-main { padding: 15px 18px 34px; }
+    .studio.is-app .app-top { gap: 12px; margin-bottom: 12px; }
+    .studio.is-app .topic-switch-button, .studio.is-app .console-mini { min-height: 34px; height: 34px; padding: 6px 10px; font-size: 12px; border-radius: 12px; }
+    .studio.is-app .section-head { margin: 18px 0 9px; gap: 9px; }
+    .studio.is-app .section-head h2 { font-size: 24px; }
+    .studio.is-app .toolbar { gap: 9px; margin: 14px 0 10px; }
+    .studio.is-app .shared-layout { gap: 16px; }
+    .studio.is-app .shared-layout.has-shared-panel { grid-template-columns:minmax(0,1fr) 248px; }
+    .studio.is-app .shared-layout #live-panel { gap:12px; }
+    .studio.is-app .grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,184px),1fr)); gap:12px; }
+    .studio.is-app .content-pool-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr)); gap:10px; }
+    .studio.is-app .tile-body { padding:9px 28px 10px 10px; }
+    .studio.is-app .box, .studio.is-app .account-card { padding:12px 14px; gap:9px; border-radius:12px; }
+    .studio.is-app .box h3, .studio.is-app .account-card h3 { font-size:14px; margin-bottom:8px; }
+    .studio.is-app .job { padding:5px 6px; gap:6px; font-size:12px; }
+    .studio.is-app .primary-button, .studio.is-app .secondary-button { padding:7px 11px; font-size:13px; }
+    .studio.is-app .source-card .source-head { padding:9px 12px; }
+}
+@media (min-width:761px) and (max-width:1000px) {
+    body .studio.is-app { grid-template-columns:160px minmax(0,1fr); }
+    .studio.is-app .shared-layout.has-shared-panel { grid-template-columns:minmax(0,1fr); }
+    .studio.is-app .shared-layout #live-panel { grid-column:1; grid-row:auto; }
+    .studio.is-app .shared-layout.has-shared-panel .shared-content { grid-column:1; grid-row:1; }
+}

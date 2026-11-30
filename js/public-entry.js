@@ -21,11 +21,20 @@ async function openAuth() {
     body.textContent='Загрузка…';
     dialog.showModal();
     try {
-        const [module,auth]=await Promise.all([import('./account.js'),authRequest('auth_status')]);
+        const [module,auth]=await Promise.all([import('./auth-dialog.js?v=1'),authRequest('auth_status')]);
         authModule=module;
         if(!dialog.open || generation!==modalGeneration) return;
         body.replaceChildren(authModule.renderAuth({...auth,no_profile:true}));
-    } catch(error) { if(dialog.open && generation===modalGeneration) body.textContent='Не удалось открыть форму входа. Закройте окно и попробуйте снова.'; }
+    } catch(error) {
+        console.error('Posta auth dialog:',error);
+        if(dialog.open && generation===modalGeneration) {
+            body.textContent='Не удалось открыть форму входа: '+error.message;
+            const retry=document.createElement('button');
+            retry.type='button'; retry.className='primary-button'; retry.textContent='Повторить';
+            retry.onclick=()=>{dialog.close(); setTimeout(openAuth,0);};
+            body.append(retry);
+        }
+    }
 }
 
 async function authRequest(action, post = false) {
@@ -89,6 +98,6 @@ async function start() {
         };
         signIn.onclick=()=>openAuth();
         if (location.search.includes('vk=')) signIn.click();
-    } catch(error) { failure(error); }
+    } catch(error) { failure(error); signIn.disabled=false; signIn.onclick=openAuth; }
 }
 start();

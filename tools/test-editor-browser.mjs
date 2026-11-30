@@ -853,6 +853,9 @@ try{
     const publicErrors=[], publicRequests=[];
     publicPage.on('pageerror',err=>publicErrors.push(err.message));
     publicPage.on('request',req=>publicRequests.push(new URL(req.url()).pathname));
+    // Public login works even when account/editor module graph is broken.
+    await publicPage.route('**/js/account.js*',route=>route.abort());
+    await publicPage.route('**/js/editor.js*',route=>route.abort());
     await publicPage.goto(baseURL+'/public-test');
     await publicPage.getByRole('button',{name:'Открыть Posta без регистрации'}).waitFor({state:'visible'});
     await publicPage.waitForFunction(()=>!document.getElementById('guest-enter').disabled);
@@ -866,6 +869,14 @@ try{
     await publicPage.getByRole('button',{name:'Войти или зарегистрироваться'}).click();
     const modal=publicPage.locator('#auth-dialog');
     await modal.locator('form').waitFor({state:'visible'});
+    assert.ok(!publicRequests.some(p=>/\/(account|editor)\.js$/.test(p)),JSON.stringify(publicRequests));
+    await modal.getByLabel('Логин',{exact:true}).fill('test-login');
+    await modal.getByLabel('Пароль',{exact:true}).fill('test-password');
+    let loginBody;
+    await publicPage.route('**/index.php?action=password_login',route=>{loginBody=route.request().postDataJSON();return route.fulfill({status:401,json:{message:'Неверный логин или пароль'}});});
+    await modal.getByRole('button',{name:'Войти',exact:true}).click();
+    await modal.locator('#auth-status').filter({hasText:'Неверный логин или пароль'}).waitFor({state:'visible'});
+    assert.deepEqual(loginBody,{login:'test-login',password:'test-password'});
     assert.ok(await modal.getByRole('button',{name:'Продолжить через Telegram'}).isVisible());
     await modal.getByRole('button',{name:'Нет аккаунта? Зарегистрироваться'}).click();
     assert.ok(await modal.getByRole('heading',{name:'Регистрация в Posta'}).isVisible());
