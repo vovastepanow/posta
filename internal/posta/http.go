@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	proxycore "posta/internal/proxy"
 )
 
 const (
@@ -32,15 +34,23 @@ var defaultClient = &http.Client{
 }
 
 // The direct client never inherits a process-wide proxy from the environment.
-func (a *App) proxyClient() *http.Client {
+func (a *App) proxyClient() *http.Client {return a.roleHTTPClient(proxycore.Scraper,"")}
+
+func (a *App) roleHTTPClient(role proxycore.Role,platform string) *http.Client {
 	c := *defaultClient
 	direct := http.DefaultTransport
-	if tr,ok:=direct.(*http.Transport);ok {
-		clone:=tr.Clone()
-		clone.Proxy=nil
-		direct=clone
+	reused:=false
+	if a.HTTP!=nil {
+		if tr,ok:=a.HTTP.Transport.(proxyRoundTripper);ok{direct=tr.direct;reused=true}
 	}
-	c.Transport = a.Proxies.Wrap(direct,nil)
+	if !reused {
+		if tr,ok:=direct.(*http.Transport);ok {
+			clone:=tr.Clone();clone.Proxy=nil;clone.DisableCompression=false
+			direct=clone
+		}
+	}
+	if role==proxycore.Media{direct=proxyPublicTransport()}
+	c.Transport = a.Proxies.WrapRole(direct,nil,role,platform,false)
 	return &c
 }
 
@@ -48,6 +58,28 @@ func (a *App) httpClient() *http.Client {
 	if a.HTTP!=nil{return a.HTTP}
 	if a.Proxies!=nil{return a.proxyClient()}
 	return defaultClient
+}
+
+func (a *App) directHTTPClient() *http.Client {return a.roleHTTPClient(proxycore.Direct,"")}
+
+func (a *App) scraperHTTPClient(raw string) *http.Client {
+	if a.Proxies==nil{return a.httpClient()}
+	u,_:=url.Parse(raw)
+	scope:=a.Proxies.scope(u)
+	if scope==""{return a.directHTTPClient()}
+	if proxyMediaURL(u){return a.mediaHTTPClient(raw)}
+	return a.roleHTTPClient(proxycore.Scraper,scope)
+}
+
+func (a *App) mediaHTTPClient(raw string) *http.Client {
+	u,_:=url.Parse(raw)
+	return a.roleHTTPClient(proxycore.Media,a.Proxies.scope(u))
+}
+
+// HTTPMediaGet uses the protected public fetch path and the media pool.
+func(a *App) HTTPMediaGet(raw string,timeout time.Duration)[]byte {
+	r:=rssGetRedirects(raw,FetchOpts{Media:true,MaxBytes:64<<20,Timeout:timeout},a.FetchPublic)
+	if !r.OK{return nil};return r.Bytes
 }
 
 // HTTPGet — тело ответа 2xx или nil (бывший http_get: 15 с, до трёх перенаправлений).
@@ -71,7 +103,7 @@ func (a *App) HTTPGetStatus(raw string, timeout time.Duration, headers map[strin
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := a.httpClient().Do(req)
+	resp, err := a.scraperHTTPClient(raw).Do(req)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -118,7 +150,7 @@ func (a *App) HTTPPost(raw string, body []byte, contentType string, headers map[
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := a.httpClient().Do(req)
+	resp, err := a.scraperHTTPClient(raw).Do(req)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -276,6 +308,9 @@ type FetchResult struct {
 }
 
 type FetchOpts struct {
+	Media bool // images, videos, audio, downloadable documents
+	Direct bool // official authenticated publication
+	Platform string // original platform across public redirect hops
 	MaxBytes  int64
 	Dest      string // путь файла: тело пишется в него, а не в память
 	Timeout   time.Duration
@@ -391,9 +426,13 @@ func (a *App) fetchPublicContext(parent context.Context, raw string, o FetchOpts
 		TLSHandshakeTimeout: 8 * time.Second,
 	}
 	defer direct.CloseIdleConnections()
+	role:=proxycore.Scraper
+	if o.Media||o.Dest!=""||proxyMediaURL(u){role=proxycore.Media}
+	if o.Direct{role=proxycore.Direct}
+	platform:=o.Platform
 	client := &http.Client{
 		Timeout: o.Timeout,
-		Transport: a.Proxies.Wrap(direct, addresses),
+		Transport: a.Proxies.WrapRole(direct, addresses,role,platform,false),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	ctx, cancel := context.WithTimeout(parent, o.Timeout)
@@ -465,7 +504,7 @@ func (u *U) FetchPublicImage(raw string) ([]byte, error) {
 }
 
 func fetchPublicImage(raw string, fetch func(string, FetchOpts) (FetchResult, error)) ([]byte, error) {
-	r, err := fetch(raw, FetchOpts{MaxBytes: 10 << 20})
+	r, err := fetch(raw, FetchOpts{Media:true,MaxBytes: 10 << 20})
 	if err != nil {
 		return nil, err
 	}
@@ -476,6 +515,16 @@ func fetchPublicImage(raw string, fetch func(string, FetchOpts) (FetchResult, er
 		return nil, Bad("Ссылка должна вести прямо на файл изображения, без страницы или редиректа.")
 	}
 	return r.Bytes, nil
+}
+
+// Extension is a safety net, not the primary media routing mechanism.
+func proxyMediaURL(u *url.URL)bool{
+	if u==nil{return false}
+	p:=strings.ToLower(u.Path)
+	for _,suffix:=range []string{".jpg",".jpeg",".png",".webp",".gif",".avif",".svg",".mp4",".webm",".mov",".m4v",".m3u8",".mpd",".ts",".m4s",".mp3",".ogg",".opus",".wav",".aac",".flac",".pdf",".zip"}{
+		if strings.HasSuffix(p,suffix){return true}
+	}
+	return false
 }
 
 // ---- Вежливость: не чаще одного запроса за gap к хосту (в процессе — общий счётчик) ----

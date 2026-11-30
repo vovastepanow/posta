@@ -21,6 +21,7 @@ func (u *U) RSSGet(raw string, maxBytes int64, timeout time.Duration, ua string)
 }
 
 func rssGetRedirects(raw string, opts FetchOpts, fetch func(string, FetchOpts) (FetchResult, error)) FetchResultURL {
+	if opts.Platform=="" {u,_:=url.Parse(raw);opts.Platform=proxyPlatform(u)}
 	for hop := 0; hop <= 3; hop++ {
 		r, err := fetch(raw, opts)
 		if err != nil {

@@ -12,21 +12,29 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	proxycore "posta/internal/proxy"
+
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/net/proxy"
 )
 
-var proxyPlatforms = []string{"all", "dzen", "ok", "vk", "max", "meta", "x", "telegram", "youtube", "rutube", "tiktok", "reddit", "pinterest", "tumblr", "discord", "bluesky", "web"}
+var proxyPlatforms = []string{"all", "dzen", "ok", "vk", "max", "meta", "instagram", "threads", "x", "telegram", "youtube", "rutube", "tiktok", "reddit", "pinterest", "tumblr", "discord", "bluesky", "web"}
 
 type ProxyInfo struct {
 	ID string `json:"id"`
 	Name string `json:"name"`
+	Role proxycore.Role `json:"role"`
+	Priority int `json:"priority"`
+	BytesUsed int64 `json:"bytes_used"`
+	RequestsCount int64 `json:"requests_count"`
+	ErrorsCount int64 `json:"errors_count"`
 	Endpoint string `json:"endpoint"`
 	Enabled bool `json:"enabled"`
 	Platforms []string `json:"platforms"`
@@ -53,6 +61,9 @@ type ProxyManager struct {
 	next atomic.Uint64
 	env *url.URL
 	envInvalid bool
+	hasDB bool
+	envRoles map[string]proxyEntry
+	metrics proxycore.Metrics
 }
 
 func newProxyManager(a *App) *ProxyManager {
@@ -61,6 +72,15 @@ func newProxyManager(a *App) *ProxyManager {
 		var err error
 		m.env,err=parseProxyURL(a.Cfg.RUProxyURL)
 		m.envInvalid=err!=nil
+	}
+	m.envRoles=make(map[string]proxyEntry)
+	for key,raw:=range map[string]string{
+		"ru:scraper":a.Cfg.RUScraperProxy,"global:scraper":a.Cfg.GlobalScraperProxy,
+		"ru:media":a.Cfg.RUMediaProxy,"global:media":a.Cfg.GlobalMediaProxy,
+	}{
+		if strings.TrimSpace(raw)==""{continue}
+		address,_:=parseProxyURL(raw)
+		m.envRoles[key]=proxyEntry{ProxyInfo:ProxyInfo{ID:"env:"+key},address:address}
 	}
 	return m
 }
@@ -99,7 +119,7 @@ func proxyPlatform(raw *url.URL) string {
 	host:=strings.TrimSuffix(strings.ToLower(raw.Hostname()),".")
 	if host=="" || net.ParseIP(host)!=nil || !strings.Contains(host,".") {return ""}
 	// OAuth, AI and local/system requests must not be sent through the global pool.
-	for _,d:=range []string{"openrouter.ai","oauth.telegram.org","id.vk.com","id.vk.ru","accounts.google.com","login.microsoftonline.com","localhost","local","internal","lan"} {
+	for _,d:=range []string{"openrouter.ai","api.mymemory.translated.net","oauth.telegram.org","id.vk.com","id.vk.ru","accounts.google.com","login.microsoftonline.com","localhost","local","internal","lan"} {
 		if proxyDomain(host,d){return ""}
 	}
 	if strings.Contains(strings.ToLower(raw.Path),"oauth") || strings.Contains(strings.ToLower(raw.Path),"/access_token") {return ""}
@@ -108,7 +128,9 @@ func proxyPlatform(raw *url.URL) string {
 		{"ok",[]string{"ok.ru","okcdn.ru","mycdn.me","odnoklassniki.ru"}},
 		{"vk",[]string{"vk.com","vk.ru","vkvideo.ru","userapi.com","vkcdn.com","vkuserphoto.ru","vkuser.net","vkuservideo.net","vkuseraudio.net","vk-cdn.net"}},
 		{"max",[]string{"max.ru","oneme.ru"}},
-		{"meta",[]string{"facebook.com","fbcdn.net","instagram.com","cdninstagram.com","threads.net"}},
+		{"instagram",[]string{"instagram.com","cdninstagram.com"}},
+		{"threads",[]string{"threads.net","threads.com"}},
+		{"meta",[]string{"facebook.com","fbcdn.net"}},
 		{"x",[]string{"x.com","twitter.com","twimg.com"}},
 		{"telegram",[]string{"t.me","telegram.me","telegram.org","telesco.pe"}},
 		{"youtube",[]string{"youtube.com","youtu.be","googlevideo.com","ytimg.com"}},
@@ -136,7 +158,7 @@ func (m *ProxyManager) scope(raw *url.URL) string {
 	return scope
 }
 
-const proxyColumns = "id,name,endpoint,enabled,platforms,status,last_error,last_checked_at,latency_ms,external_ip,country,created_at"
+const proxyColumns = "id,name,endpoint,enabled,platforms,status,last_error,last_checked_at,latency_ms,external_ip,country,created_at,role,priority,bytes_used,requests_count,errors_count"
 
 func (m *ProxyManager) List(ctx context.Context) ([]ProxyInfo,error) {
 	rows,err:=m.app.DB.Pool.Query(ctx,"SELECT "+proxyColumns+" FROM proxies ORDER BY created_at,id")
@@ -144,7 +166,7 @@ func (m *ProxyManager) List(ctx context.Context) ([]ProxyInfo,error) {
 	out:=[]ProxyInfo{}
 	for rows.Next(){
 		var p ProxyInfo
-		if err:=rows.Scan(&p.ID,&p.Name,&p.Endpoint,&p.Enabled,&p.Platforms,&p.Status,&p.LastError,&p.LastCheckedAt,&p.LatencyMS,&p.ExternalIP,&p.Country,&p.CreatedAt);err!=nil{return nil,err}
+		if err:=rows.Scan(&p.ID,&p.Name,&p.Endpoint,&p.Enabled,&p.Platforms,&p.Status,&p.LastError,&p.LastCheckedAt,&p.LatencyMS,&p.ExternalIP,&p.Country,&p.CreatedAt,&p.Role,&p.Priority,&p.BytesUsed,&p.RequestsCount,&p.ErrorsCount);err!=nil{return nil,err}
 		out=append(out,p)
 	}
 	return out,rows.Err()
@@ -152,6 +174,11 @@ func (m *ProxyManager) List(ctx context.Context) ([]ProxyInfo,error) {
 func (m *ProxyManager) invalidate(){m.mu.Lock();m.loaded=time.Time{};m.cooldown=make(map[string]time.Time);m.mu.Unlock()}
 
 func (m *ProxyManager) Import(ctx context.Context, raw,name string, platforms []string) (int64,error) {
+	return m.ImportRole(ctx,raw,name,platforms,proxycore.Scraper,100)
+}
+func (m *ProxyManager) ImportRole(ctx context.Context, raw,name string, platforms []string, role proxycore.Role,priority int) (int64,error) {
+	if !proxycore.ValidRole(role)||priority<0||priority>10000{return 0,Bad("Некорректная роль или приоритет.")}
+
 	scopes,err:=proxyScope(platforms);if err!=nil{return 0,err}
 	name=strings.TrimSpace(name)
 	if len(name)>120 || strings.ContainsAny(name,"\r\n\x00") || strings.Contains(name,"://"){return 0,Bad("Некорректное имя прокси.")}
@@ -170,8 +197,8 @@ func (m *ProxyManager) Import(ctx context.Context, raw,name string, platforms []
 	err=m.app.DB.Tx(ctx,func(tx pgx.Tx)error{
 		for _,p:=range entries{
 			raw:=p.address.String()
-			tag,err:=tx.Exec(ctx,`INSERT INTO proxies(id,name,url_enc,endpoint,fingerprint,platforms) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(fingerprint) DO NOTHING`,
-				p.ID,p.Name,m.app.Box.Encrypt(raw,"proxy:"+p.ID),p.Endpoint,m.app.Box.MAC(raw),p.Platforms)
+			tag,err:=tx.Exec(ctx,`INSERT INTO proxies(id,name,url_enc,endpoint,fingerprint,platforms,role,priority) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(fingerprint) DO NOTHING`,
+				p.ID,p.Name,m.app.Box.Encrypt(raw,"proxy:"+p.ID),p.Endpoint,m.app.Box.MAC(raw),p.Platforms,role,priority)
 			if err!=nil{return err};added+=tag.RowsAffected()
 		}
 		return nil
@@ -179,10 +206,28 @@ func (m *ProxyManager) Import(ctx context.Context, raw,name string, platforms []
 	if err!=nil{return 0,err};m.invalidate();return added,nil
 }
 func (m *ProxyManager) Update(ctx context.Context,id,name string, enabled bool, platforms []string) error {
+	var role proxycore.Role;var priority int
+	if err:=m.app.DB.Pool.QueryRow(ctx,"SELECT role,priority FROM proxies WHERE id=$1",id).Scan(&role,&priority);err!=nil{return Bad("Прокси не найден.")}
+	return m.UpdateRole(ctx,id,name,enabled,platforms,role,priority,"")
+}
+func (m *ProxyManager) UpdateRole(ctx context.Context,id,name string, enabled bool, platforms []string,role proxycore.Role,priority int,raw string) error {
+	if !proxycore.ValidRole(role)||priority<0||priority>10000{return Bad("Некорректная роль или приоритет.")}
+
 	scopes,err:=proxyScope(platforms);if err!=nil{return err}
 	name=strings.TrimSpace(name)
 	if name==""||len(name)>120||strings.ContainsAny(name,"\r\n\x00")||strings.Contains(name,"://"){return Bad("Укажите короткое имя прокси.")}
-	tag,err:=m.app.DB.Pool.Exec(ctx,`UPDATE proxies SET name=$2,enabled=$3,platforms=$4 WHERE id=$1`,id,name,enabled,scopes)
+	var encrypted,endpoint,fingerprint string
+	if strings.TrimSpace(raw)!=""{
+		u,err:=parseProxyURL(raw);if err!=nil{return err}
+		encrypted=m.app.Box.Encrypt(u.String(),"proxy:"+id);endpoint=u.Scheme+"://"+u.Host;fingerprint=m.app.Box.MAC(u.String())
+	}
+	tag,err:=m.app.DB.Pool.Exec(ctx,`UPDATE proxies SET name=$2,enabled=$3,platforms=$4,role=$5,priority=$6,
+		url_enc=CASE WHEN $7='' THEN url_enc ELSE $7 END,
+		endpoint=CASE WHEN $7='' THEN endpoint ELSE $8 END,
+		fingerprint=CASE WHEN $7='' THEN fingerprint ELSE $9 END,
+		status=CASE WHEN $7='' THEN status ELSE 'unchecked' END,
+		last_error=CASE WHEN $7='' THEN last_error ELSE '' END
+		WHERE id=$1`,id,name,enabled,scopes,role,priority,encrypted,endpoint,fingerprint)
 	if err!=nil{return err};if tag.RowsAffected()!=1{return Bad("Прокси не найден.")}
 	m.invalidate();return nil
 }
@@ -190,54 +235,77 @@ func (m *ProxyManager) Delete(ctx context.Context,id string) error {
 	_,err:=m.app.DB.Pool.Exec(ctx,"DELETE FROM proxies WHERE id=$1",id)
 	if err==nil{m.invalidate()};return err
 }
-func (m *ProxyManager) pool(ctx context.Context, scope string) ([]proxyEntry,error) {
-	if m==nil || scope==""{return nil,nil}
+func (m *ProxyManager) pool(ctx context.Context, scope string, roles ...proxycore.Role) ([]proxyEntry,error) {
+	role:=proxycore.Scraper
+	if len(roles)>0{role=roles[0]}
+	if m==nil || scope==""||role==proxycore.Direct{return nil,nil}
 	m.mu.Lock();defer m.mu.Unlock()
 	if time.Since(m.loaded)>30*time.Second {
-		rows,err:=m.app.DB.Pool.Query(ctx,`SELECT id,url_enc,platforms FROM proxies WHERE enabled ORDER BY id`)
+		rows,err:=m.app.DB.Pool.Query(ctx,`SELECT id,url_enc,platforms,role,priority FROM proxies WHERE enabled ORDER BY priority,id`)
 		if err!=nil{return nil,errors.New("не удалось загрузить настройки прокси")}
 		var next []proxyEntry
 		for rows.Next(){
 			var p proxyEntry;var enc string
-			if err=rows.Scan(&p.ID,&enc,&p.Platforms);err!=nil{rows.Close();return nil,errors.New("не удалось прочитать настройки прокси")}
+			if err=rows.Scan(&p.ID,&enc,&p.Platforms,&p.Role,&p.Priority);err!=nil{rows.Close();return nil,errors.New("не удалось прочитать настройки прокси")}
 			raw,ok:=m.app.Box.Decrypt(enc,"proxy:"+p.ID)
 			if ok{p.address,_=parseProxyURL(raw)}
 			next=append(next,p)
 		}
 		err=rows.Err();rows.Close();if err!=nil{return nil,errors.New("не удалось загрузить настройки прокси")}
+		if err=m.app.DB.Pool.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM proxies)").Scan(&m.hasDB);err!=nil{return nil,errors.New("не удалось загрузить настройки прокси")}
 		m.entries=next;m.loaded=time.Now()
 	}
 	var exact,global []proxyEntry
 	for _,p:=range m.entries{
-		if contains(p.Platforms,scope){exact=append(exact,p)} else if contains(p.Platforms,"all"){global=append(global,p)}
+		configured:=p.Role;if configured==""{configured=proxycore.Scraper}
+		if !proxycore.Matches(configured,role){continue}
+		if contains(p.Platforms,scope)||(contains([]string{"instagram","threads"},scope)&&contains(p.Platforms,"meta")){exact=append(exact,p)} else if contains(p.Platforms,"all"){global=append(global,p)}
 	}
 	if len(exact)==0{exact=global}
-	// Explicit platform rules take precedence; the environment gateway is last.
-	if len(exact)>1{
-		n:=int((m.next.Add(1)-1)%uint64(len(exact)))
-		exact=append(append([]proxyEntry{},exact[n:]...),exact[:n]...)
-	}
-	var ready,paused []proxyEntry
-	for _,p:=range exact {
-		if time.Now().Before(m.cooldown[p.ID+":"+scope]){paused=append(paused,p)}else{ready=append(ready,p)}
-	}
-	if contains([]string{"dzen","ok","vk","max"},scope){
-		if m.env!=nil{
-			entry:=proxyEntry{ProxyInfo:ProxyInfo{ID:"env"},address:m.env}
-			if time.Now().Before(m.cooldown["env:"+scope]){paused=append(paused,entry)}else{ready=append(ready,entry)}
+	ru:=contains([]string{"dzen","ok","vk","max"},scope)
+	if !m.hasDB&&len(m.entries)==0 {
+		region:="global";if ru{region="ru"}
+		if p,ok:=m.envRoles[region+":"+string(role)];ok{exact=append(exact,p)}else if ru&&role==proxycore.Scraper&&(m.env!=nil||m.envInvalid){
+			exact=append(exact,proxyEntry{ProxyInfo:ProxyInfo{ID:"env"},address:m.env})
 		}
-		if m.envInvalid&&len(ready)==0&&len(paused)==0{return nil,errors.New("POSTA_RU_PROXY_URL: неверная настройка")}
 	}
-	if len(ready)==0 && len(paused)>0{return nil,errors.New("пул прокси временно недоступен")}
+	sort.SliceStable(exact,func(i,j int)bool{return exact[i].Priority<exact[j].Priority})
+	// Round robin only within each equal-priority tier.
+	for start:=0;start<len(exact);{
+		end:=start+1
+		for end<len(exact)&&exact[end].Priority==exact[start].Priority{end++}
+		if end-start>1{
+			n:=int((m.next.Add(1)-1)%uint64(end-start))
+			group:=append([]proxyEntry(nil),exact[start:end]...)
+			copy(exact[start:end],append(group[n:],group[:n]...))
+		}
+		start=end
+	}
+	var ready []proxyEntry
+	for _,p:=range exact{
+		if !time.Now().Before(m.cooldown[p.ID+":"+scope+":"+string(role)]){ready=append(ready,p)}
+	}
+	if len(ready)==0&&len(exact)>0{return nil,proxycore.ErrUnavailable}
 	return ready,nil
 }
 
-func (m *ProxyManager) failure(ctx context.Context,p proxyEntry,scope,reason string) {
+func (m *ProxyManager) metric(p proxyEntry,d proxycore.Delta){
+	if m==nil||p.ID==""||strings.HasPrefix(p.ID,"env")||m.app==nil||m.app.DB==nil{return}
+	m.metrics.Add(p.ID,d)
+}
+func (m *ProxyManager) saveMetric(ctx context.Context,id string,d proxycore.Delta)error{
+	_,err:=m.app.DB.Pool.Exec(ctx,`UPDATE proxies SET bytes_used=bytes_used+$2,requests_count=requests_count+$3,errors_count=errors_count+$4,
+	status=CASE WHEN $5='' THEN status ELSE $5 END,last_error=CASE WHEN $5='' THEN last_error ELSE $6 END WHERE id=$1`,id,d.Bytes,d.Requests,d.Errors,d.Status,d.LastError)
+	return err
+}
+func (m *ProxyManager) count(p proxyEntry)func(int64){
+	return func(n int64){m.metric(p,proxycore.Delta{Bytes:n})}
+}
+func (m *ProxyManager) failure(ctx context.Context,p proxyEntry,scope,reason string,roles ...proxycore.Role) {
 	if errors.Is(ctx.Err(),context.Canceled){return}
-	m.mu.Lock();if m.cooldown==nil{m.cooldown=make(map[string]time.Time)};m.cooldown[p.ID+":"+scope]=time.Now().Add(30*time.Second);m.mu.Unlock()
-	if p.ID=="env"||m.app==nil||m.app.DB==nil{return}
-	c,cancel:=context.WithTimeout(context.WithoutCancel(ctx),2*time.Second);defer cancel()
-	_,_=m.app.DB.Pool.Exec(c,`UPDATE proxies SET status='error',last_error=$2 WHERE id=$1`,p.ID,reason)
+	role:=proxycore.Scraper;if len(roles)>0{role=roles[0]}
+	m.mu.Lock();if m.cooldown==nil{m.cooldown=make(map[string]time.Time)};m.cooldown[p.ID+":"+scope+":"+string(role)]=time.Now().Add(30*time.Second);m.mu.Unlock()
+	m.metric(p,proxycore.Delta{Errors:1,Status:"error",LastError:reason})
 }
 
 // CONNECT to a locally validated destination IP, then net/http verifies the
@@ -277,17 +345,13 @@ func proxyConnect(ctx context.Context,p *url.URL,address string)(net.Conn,error)
 	return &proxyBufferedConn{Conn:conn,reader:r},nil
 }
 
-func (m *ProxyManager) recovered(ctx context.Context,p proxyEntry,scope string) {
-	m.mu.Lock()
-	_,failed:=m.cooldown[p.ID+":"+scope]
-	delete(m.cooldown,p.ID+":"+scope)
-	m.mu.Unlock()
-	if !failed||p.ID=="env"||m.app==nil||m.app.DB==nil{return}
-	c,cancel:=context.WithTimeout(context.WithoutCancel(ctx),2*time.Second);defer cancel()
-	_,_=m.app.DB.Pool.Exec(c,`UPDATE proxies SET status='ok',last_error='' WHERE id=$1 AND status='error'`,p.ID)
+func (m *ProxyManager) recovered(ctx context.Context,p proxyEntry,scope string,roles ...proxycore.Role) {
+	role:=proxycore.Scraper;if len(roles)>0{role=roles[0]}
+	m.mu.Lock();delete(m.cooldown,p.ID+":"+scope+":"+string(role));m.mu.Unlock()
+	m.metric(p,proxycore.Delta{Status:"ok"})
 }
 
-type proxyRoundTripper struct{manager *ProxyManager;direct http.RoundTripper;addresses []string}
+type proxyRoundTripper struct{manager *ProxyManager;direct http.RoundTripper;addresses []string;role proxycore.Role;platform string;strict bool}
 func (t proxyRoundTripper) CloseIdleConnections() {
 	if c,ok:=t.direct.(interface{CloseIdleConnections()});ok{c.CloseIdleConnections()}
 }
@@ -296,9 +360,14 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 	delegated:=false
 	defer func(){if !delegated&&req.Body!=nil{_ = req.Body.Close()}}()
 	scope:=m.scope(req.URL)
-	pool,err:=m.pool(req.Context(),scope)
+	if t.platform!="" {
+		if scope==""{return nil,errors.New("защищённый адрес не разрешён в этом контуре")}
+		scope=t.platform
+	}
+	pool,err:=m.pool(req.Context(),scope,t.role)
 	if err!=nil{return nil,err}
-	if len(pool)==0{delegated=true;return t.direct.RoundTrip(req)}
+	if len(pool)>0&&t.role==proxycore.Scraper&&proxyMediaURL(req.URL){return nil,errors.New("медиа отклонено в контуре парсинга")}
+	if len(pool)==0{if t.strict{return nil,proxycore.ErrUnavailable};delegated=true;return t.direct.RoundTrip(req)}
 	addresses:=t.addresses
 	if len(addresses)==0{
 		_,addresses,err=publicResolveAddresses(req.URL.String(),lookupPublicHost)
@@ -306,8 +375,9 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 	}
 	retry:=req.Method==http.MethodGet||req.Method==http.MethodHead
 	if req.Body!=nil && req.Body!=http.NoBody{retry=false}
-	limit:=1;if retry{limit=min(len(pool),3)}
-	for i,p:=range pool[:limit]{
+	limit:=1;if retry{limit=3}
+	for i:=0;i<limit;i++{
+		p:=pool[i%len(pool)]
 		if i>0 {
 			if _,leased:=req.Context().Value(autopilotLeaseContextKey{}).(*autopilotJob);leased {
 				gate,ok:=req.Context().Value(autopilotNetworkGateKey{}).(func(context.Context)error)
@@ -316,39 +386,84 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 			}
 		}
 		if err:=req.Context().Err();err!=nil{return nil,err}
-		if p.address==nil{m.failure(req.Context(),p,scope,"не удалось расшифровать адрес");continue}
-		transport:=proxyPinnedTransport(p.address,addresses)
+		m.metric(p,proxycore.Delta{Requests:1})
+		if p.address==nil{m.failure(req.Context(),p,scope,"не удалось расшифровать адрес",t.role);continue}
+		transport:=proxyPinnedTransport(p.address,addresses,m.count(p))
 		if !retry{transport.ResponseHeaderTimeout=0}
 		delegated=true
 		resp,e:=transport.RoundTrip(req)
 		if e!=nil{
-			m.failure(req.Context(),p,scope,"сетевая ошибка прокси")
+			m.failure(req.Context(),p,scope,"сетевая ошибка прокси",t.role)
 			if i+1==limit{return nil,errors.New("нет связи через прокси")}
 			continue
 		}
 		if resp.StatusCode==403 || resp.StatusCode==429 || resp.StatusCode==407 {
-			m.failure(req.Context(),p,scope,fmt.Sprintf("HTTP %d",resp.StatusCode))
+			m.failure(req.Context(),p,scope,fmt.Sprintf("HTTP %d",resp.StatusCode),t.role)
 			if i+1<limit && !(resp.StatusCode==429 && resp.Header.Get("Retry-After")!="") {
 				resp.Body.Close();continue
 			}
-		}else if resp.StatusCode>=200&&resp.StatusCode<400{m.recovered(req.Context(),p,scope)}
+		}else if resp.StatusCode>=200&&resp.StatusCode<400{m.recovered(req.Context(),p,scope,t.role)}
+		if t.role==proxycore.Scraper && proxyMediaResponse(resp){resp.Body.Close();return nil,errors.New("медиа отклонено в контуре парсинга")}
+		if t.strict&&(resp.StatusCode==403||resp.StatusCode==429||resp.StatusCode==407){resp.Body.Close();return nil,proxycore.ErrUnavailable}
 		return resp,nil
 	}
 	return nil,errors.New("нет доступного прокси")
 }
-func proxyPinnedTransport(p *url.URL,addresses []string)*http.Transport{
+func proxyPinnedTransport(p *url.URL,addresses []string,count ...func(int64))*http.Transport{
 	return &http.Transport{
-		DisableKeepAlives:true, TLSHandshakeTimeout:6*time.Second, ResponseHeaderTimeout:8*time.Second,
+		DisableKeepAlives:true, DisableCompression:false, TLSHandshakeTimeout:6*time.Second, ResponseHeaderTimeout:8*time.Second,
 		DialContext:func(ctx context.Context,_,_ string)(net.Conn,error){
-			return dialPublicAddresses(ctx,addresses,func(c context.Context,_,addr string)(net.Conn,error){return proxyConnect(c,p,addr)})
+			return dialPublicAddresses(ctx,addresses,func(c context.Context,_,addr string)(net.Conn,error){
+				conn,err:=proxyConnect(c,p,addr);if err==nil&&len(count)>0{return proxycore.CountConn(conn,count[0]),nil};return conn,err
+			})
 		},
 	}
 }
 func (m *ProxyManager) Wrap(direct http.RoundTripper, addresses []string) http.RoundTripper {
 	if direct==nil{direct=http.DefaultTransport}
 	if m==nil{return direct}
-	return proxyRoundTripper{m,direct,addresses}
+	return m.WrapRole(direct,addresses,proxycore.Scraper,"",false)
 }
+
+func (m *ProxyManager) WrapRole(direct http.RoundTripper,addresses []string,role proxycore.Role,platform string,strict bool)http.RoundTripper{
+	if direct==nil{direct=http.DefaultTransport}
+	if m==nil||role==proxycore.Direct{return direct}
+	return proxyRoundTripper{manager:m,direct:direct,addresses:addresses,role:role,platform:platform,strict:strict}
+}
+func proxyMediaResponse(r *http.Response)bool{
+	ct:=strings.ToLower(r.Header.Get("Content-Type"))
+	return strings.HasPrefix(ct,"image/")||strings.HasPrefix(ct,"video/")||strings.HasPrefix(ct,"audio/")||
+		strings.Contains(ct,"application/octet-stream")||strings.Contains(ct,"application/vnd.apple.mpegurl")||strings.Contains(ct,"application/dash+xml")||
+		strings.Contains(strings.ToLower(r.Header.Get("Content-Disposition")),"attachment")
+}
+func (m *ProxyManager) roleClient(platform string,role proxycore.Role,strict bool)(*http.Client,error){
+	ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+	if platform==""||!contains(proxyPlatforms,platform){return nil,Bad("Неизвестная площадка прокси.")}
+	pool,err:=m.pool(ctx,platform,role);if err!=nil{return nil,err}
+	if strict&&len(pool)==0{return nil,proxycore.ErrUnavailable}
+	direct:=proxyPublicTransport()
+	return &http.Client{Timeout:30*time.Second,Transport:m.WrapRole(direct,nil,role,platform,strict),CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}},nil
+}
+
+func proxyPublicTransport()*http.Transport{
+	return &http.Transport{DisableKeepAlives:true,DisableCompression:false,TLSHandshakeTimeout:8*time.Second,DialContext:func(ctx context.Context,_,addr string)(net.Conn,error){
+		host,port,err:=net.SplitHostPort(addr);if err!=nil{return nil,err}
+		scheme:="https";if port=="80"{scheme="http"}
+		_,addresses,err:=publicResolveAddresses(scheme+"://"+net.JoinHostPort(host,port),lookupPublicHost);if err!=nil{return nil,err}
+		return dialPublicAddresses(ctx,addresses,(&net.Dialer{Timeout:8*time.Second}).DialContext)
+	}}
+}
+func(m *ProxyManager) ScraperClient(platform string)(*http.Client,error){return m.roleClient(platform,proxycore.Scraper,true)}
+func(m *ProxyManager) MediaClient(platform string)(*http.Client,error){return m.roleClient(platform,proxycore.Media,false)}
+// Internal use only: callers must not log or return this value to the browser.
+// yt-dlp uses the loopback relay instead so credentials stay out of argv.
+func(m *ProxyManager) MediaProxyURL(platform string)string{
+	ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
+	pool,err:=m.pool(ctx,platform,proxycore.Media)
+	if err==nil&&len(pool)>0&&pool[0].address!=nil{return pool[0].address.String()}
+	return ""
+}
+var _ proxycore.Manager=(*ProxyManager)(nil)
 
 func (m *ProxyManager) Check(ctx context.Context,id string) error {
 	var enc string
@@ -359,14 +474,15 @@ func (m *ProxyManager) Check(ctx context.Context,id string) error {
 	ctx,cancel:=context.WithTimeout(ctx,15*time.Second);defer cancel()
 	start:=time.Now()
 	status,reason,ip,country:="error","проверка прокси не удалась","",""
-	const target="https://ipwho.is/"
+	const target="https://ipinfo.io/json"
 	_,addresses,e:=publicResolveAddresses(target,lookupPublicHost)
 	if e==nil{
-		client:=&http.Client{Transport:proxyPinnedTransport(p,addresses),CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+		m.metric(proxyEntry{ProxyInfo:ProxyInfo{ID:id}},proxycore.Delta{Requests:1})
+		client:=&http.Client{Transport:proxyPinnedTransport(p,addresses,m.count(proxyEntry{ProxyInfo:ProxyInfo{ID:id}})),CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
 		req,_:=http.NewRequestWithContext(ctx,http.MethodGet,target,nil)
 		if resp,e:=client.Do(req);e==nil{
-			var result struct{Success bool;IP string;CountryCode string `json:"country_code"`}
-			if resp.StatusCode==200 && json.NewDecoder(io.LimitReader(resp.Body,65536)).Decode(&result)==nil && result.Success && net.ParseIP(result.IP)!=nil && len(result.CountryCode)==2 {
+			var result struct{IP string;CountryCode string `json:"country"`}
+			if resp.StatusCode==200 && json.NewDecoder(io.LimitReader(resp.Body,65536)).Decode(&result)==nil && net.ParseIP(result.IP)!=nil && len(result.CountryCode)==2 {
 				status,reason,ip,country="ok","",result.IP,result.CountryCode
 			}
 			resp.Body.Close()
@@ -376,5 +492,9 @@ func (m *ProxyManager) Check(ctx context.Context,id string) error {
 	saveCtx,done:=context.WithTimeout(context.WithoutCancel(ctx),3*time.Second);defer done()
 	_,err=m.app.DB.Pool.Exec(saveCtx,`UPDATE proxies SET status=$2,last_error=$3,external_ip=$4,country=$5,last_checked_at=$6,latency_ms=$7 WHERE id=$1`,
 		id,status,reason,ip,country,time.Now().Unix(),time.Since(start).Milliseconds())
-	if err==nil{m.invalidate()};return err
+	if status=="error"{m.metric(proxyEntry{ProxyInfo:ProxyInfo{ID:id}},proxycore.Delta{Errors:1})}
+	if err==nil&&status=="ok"{
+		m.mu.Lock();for key:=range m.cooldown{if strings.HasPrefix(key,id+":"){delete(m.cooldown,key)}};m.mu.Unlock()
+	}
+	return err
 }

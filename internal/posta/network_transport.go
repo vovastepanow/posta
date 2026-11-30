@@ -41,13 +41,16 @@ type networkRequestFunc func(context.Context, string, string, map[string]string,
 
 type proxyNetworkContextKey struct{}
 
-func (a *App) proxyNetworkContext(ctx context.Context) context.Context {
-	if a.Proxies==nil{return ctx}
-	return context.WithValue(ctx,proxyNetworkContextKey{},a.Proxies)
-}
+// Official posting and authentication must never borrow a scraping proxy.
+func (a *App) proxyNetworkContext(ctx context.Context) context.Context {return ctx}
 
 func (a *App) proxyNetworkHTTP(ctx context.Context, method, rawURL string, headers map[string]string, body io.Reader) (*netResp,error) {
-	return networkHTTP(a.proxyNetworkContext(ctx),method,rawURL,headers,body)
+	return networkHTTP(ctx,method,rawURL,headers,body)
+}
+
+func (a *App) scraperNetworkHTTP(ctx context.Context, method, rawURL string, headers map[string]string, body io.Reader) (*netResp,error) {
+	if a.Proxies!=nil{ctx=context.WithValue(ctx,proxyNetworkContextKey{},a.Proxies)}
+	return networkHTTP(ctx,method,rawURL,headers,body)
 }
 
 func networkHTTP(ctx context.Context, method, rawURL string, headers map[string]string, body io.Reader) (*netResp, error) {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	proxycore "posta/internal/proxy"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -116,7 +117,7 @@ func (a *App) publicSocialBrowser(raw string) ([]byte, error) {
 	}
 	defer os.RemoveAll(dir)
 	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-sandbox", "--no-zygote", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-extensions", "--no-default-browser-check", "--host-resolver-rules=" + hosts + ", MAP * ~NOTFOUND", "--user-data-dir=" + filepath.Join(dir, "profile"), "--timeout=20000", "--virtual-time-budget=5000", "--user-agent=" + BrowserUA, "--dump-dom", raw}
-	proxyURL,cleanup,err:=a.Proxies.ExternalProxy(a.ctxOrBg(),raw,true)
+	proxyURL,cleanup,err:=a.Proxies.ExternalProxy(a.ctxOrBg(),raw,true,proxycore.Scraper)
 	if err!=nil{return nil,Bad("Прокси браузера недоступен.")}
 	defer cleanup()
 	if proxyURL!=""{

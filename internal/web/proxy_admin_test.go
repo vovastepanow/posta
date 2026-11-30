@@ -41,7 +41,7 @@ func TestProxyAdminPostgres(t *testing.T){
 	host:="proxy-"+randUID()[:12]+".example:8080"
 	raw:="http://test-user:test-proxy-password@"+host
 	defer a.DB.Pool.Exec(ctx,"DELETE FROM proxies WHERE endpoint=$1","http://"+host)
-	in,_:=json.Marshal(map[string]any{"name":"test","urls":raw+"\n"+raw,"platforms":[]string{"dzen","ok"}})
+	in,_:=json.Marshal(map[string]any{"name":"test","urls":raw+"\n"+raw,"platforms":[]string{"dzen","ok"},"role":"scraper","priority":20})
 	w:=call("POST","admin_proxy_import",string(in))
 	if w.Code!=200||!strings.Contains(w.Body.String(),`"added":1`){t.Fatalf("import status %d %s",w.Code,w.Body.String())}
 	var id,enc string
@@ -50,14 +50,19 @@ func TestProxyAdminPostgres(t *testing.T){
 	if plain,ok:=a.Box.Decrypt(enc,"proxy:"+id);!ok||plain!=raw{t.Fatal("encrypted address cannot be restored")}
 	w=call("GET","admin_proxies","")
 	if w.Code!=200||!strings.Contains(w.Body.String(),host)||strings.Contains(w.Body.String(),"test-proxy-password")||strings.Contains(w.Body.String(),"url_enc"){t.Fatalf("unsafe list or status %d",w.Code)}
-	updated,_:=json.Marshal(map[string]any{"id":id,"name":"renamed","enabled":false,"platforms":[]string{"vk"}})
+	updated,_:=json.Marshal(map[string]any{"id":id,"name":"renamed","enabled":false,"platforms":[]string{"vk"},"role":"media","priority":10})
 	if w=call("POST","admin_proxy_update",string(updated));w.Code!=200{t.Fatalf("update %d %s",w.Code,w.Body.String())}
 	var enabled bool
 	var name string
 	var platforms []string
-	if err=a.DB.Pool.QueryRow(ctx,"SELECT name,enabled,platforms FROM proxies WHERE id=$1",id).Scan(&name,&enabled,&platforms);err!=nil||name!="renamed"||enabled||len(platforms)!=1||platforms[0]!="vk"{t.Fatal("update not persisted",err)}
+	var role string;var priority int
+	if err=a.DB.Pool.QueryRow(ctx,"SELECT name,enabled,platforms,role,priority FROM proxies WHERE id=$1",id).Scan(&name,&enabled,&platforms,&role,&priority);err!=nil||name!="renamed"||enabled||len(platforms)!=1||platforms[0]!="vk"||role!="media"||priority!=10{t.Fatal("update not persisted",err)}
 	del,_:=json.Marshal(map[string]string{"id":id})
-	if w=call("POST","admin_proxy_delete",string(del));w.Code!=200{t.Fatalf("delete %d",w.Code)}
+	_ = del
+	r:=httptest.NewRequest(http.MethodDelete,"https://posta.rocks/api/admin/proxies/"+id,nil)
+	r.AddCookie(&http.Cookie{Name:config.SessionCookie,Value:sid});r.Header.Set("X-Posta","1")
+	w=httptest.NewRecorder();server.proxyREST(w,r)
+	if w.Code!=200{t.Fatalf("REST delete %d %s",w.Code,w.Body.String())}
 	var count int
 	if err=a.DB.Pool.QueryRow(ctx,"SELECT count(*) FROM proxies WHERE id=$1",id).Scan(&count);err!=nil||count!=0{t.Fatal("proxy not deleted")}
 }

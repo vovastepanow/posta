@@ -46,9 +46,9 @@ func (u *U) fetchCandidatePoster(item jx.M) []byte {
 	} else if strings.HasPrefix(img, FourchanImg+"/") {
 		b = u.FourchanFetchMedia(img, false)
 	} else {
-		b = u.HTTPGet(img, 15*time.Second)
+		b = u.HTTPMediaGet(img, 15*time.Second)
 		if b == nil {
-			b = u.HTTPGet(img, 25*time.Second)
+			b = u.HTTPMediaGet(img, 25*time.Second)
 		}
 	}
 	if len(b) == 0 {

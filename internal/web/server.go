@@ -83,6 +83,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/server-version", publicServerVersion(revision))
 	mux.HandleFunc("/index.php", s.api)
 	mux.HandleFunc("/api", s.api)
+	mux.HandleFunc("/api/admin/proxies",s.proxyREST)
+	mux.HandleFunc("/api/admin/proxies/",s.proxyREST)
 	mux.HandleFunc("/auth/vk/callback", s.vkCallbackRoute)
 	mux.HandleFunc("/delivery-media/", s.A.ServeDeliveryMedia)
 	mux.HandleFunc("/max-bot/webhook", s.maxBotWebhook)

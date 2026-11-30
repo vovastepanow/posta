@@ -29,9 +29,9 @@
 <link rel="stylesheet" href="css/app.css?v=clean-header-1">
 <link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
-<link rel="stylesheet" data-app-style="css/app-components.css?v=proxy-admin-1" media="not all">
+<link rel="stylesheet" data-app-style="css/app-components.css?v=proxy-roles-1" media="not all">
 <link rel="stylesheet" data-app-style="css/home.css?v=clean-header-1" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=proxy-admin-1","./js/content.js":"./js/content.js?v=clean-header-1"}}</script>
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=proxy-roles-1","./js/content.js":"./js/content.js?v=clean-header-1"}}</script>
 <script type="module" src="js/public-entry.js?v=clean-header-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
@@ -605,11 +605,12 @@
   <section class="admin-section" data-admin-section="proxies" hidden>
     <div class="account-card">
       <h3>Добавить прокси</h3>
-      <p class="account-muted">HTTP, HTTPS и SOCKS5. Без правила для площадки запросы идут напрямую. Пароли хранятся зашифрованными.</p>
+      <p class="account-muted">HTTP, HTTPS и SOCKS5. Разделяйте платные прокси лент и безлимитные прокси медиа. Пароли хранятся зашифрованными.</p>
       <form id="admin-proxy-import" class="proxy-editor" autocomplete="off">
         <label><span>Имя (необязательно)</span><input id="admin-proxy-name" type="text" maxlength="120" placeholder="Россия"></label>
         <label><span>Адреса, по одному на строку</span><textarea id="admin-proxy-urls" required rows="4" autocomplete="off" spellcheck="false" placeholder="http://user:pass@host:port&#10;socks5://host:port"></textarea></label>
-        <div id="admin-proxy-scopes"></div>
+        <div id="admin-proxy-role"></div>
+      <div id="admin-proxy-scopes"></div>
         <div class="proxy-actions"><button type="submit" class="primary-button">Добавить</button></div>
       </form>
       <p id="admin-proxy-note" class="account-muted" role="status"></p>

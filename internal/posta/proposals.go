@@ -304,7 +304,7 @@ func (a *App) galleryDownloadImage(url string) []byte {
 	if path := a.MediaPath(url); path != "" {
 		b, _ = os.ReadFile(path)
 	} else {
-		b = a.HTTPGet(url, 20*time.Second)
+		b = a.HTTPMediaGet(url, 20*time.Second)
 	}
 	if len(b) == 0 || len(b) > config.MaxImageBytes {
 		return nil

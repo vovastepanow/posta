@@ -21,7 +21,7 @@ func autopilotReadPostImage(post jx.M, fetch func(string, FetchOpts) (FetchResul
 				break
 			}
 			seen[raw] = true
-			r,err:=fetch(raw,FetchOpts{MaxBytes:10<<20,Timeout:20*time.Second})
+			r,err:=fetch(raw,FetchOpts{Media:true,MaxBytes:10<<20,Timeout:20*time.Second})
 			if err!=nil {
 				return nil,"",err
 			}

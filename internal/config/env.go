@@ -26,6 +26,10 @@ type Server struct {
 	OllamaURL       string
 	OpenRouterKey   string
 	RUProxyURL      string
+	RUScraperProxy string
+	GlobalScraperProxy string
+	RUMediaProxy string
+	GlobalMediaProxy string
 	OpenRouterURL   string
 	OpenRouterTitle string // заголовок X-Title для статистики OpenRouter
 
@@ -70,6 +74,10 @@ func LoadServer() Server {
 		OllamaURL:        strings.TrimRight(env("OLLAMA_URL", "http://localhost:11434"), "/"),
 		OpenRouterKey:    env("OPENROUTER_API_KEY", ""),
 		RUProxyURL:       env("POSTA_RU_PROXY_URL", ""),
+		RUScraperProxy: env("POSTA_RU_SCRAPER_PROXY", ""),
+		GlobalScraperProxy: env("POSTA_GLOBAL_SCRAPER_PROXY", ""),
+		RUMediaProxy: env("POSTA_RU_MEDIA_PROXY", ""),
+		GlobalMediaProxy: env("POSTA_GLOBAL_MEDIA_PROXY", ""),
 		OpenRouterURL:    strings.TrimRight(env("OPENROUTER_URL", "https://openrouter.ai/api/v1"), "/"),
 		OpenRouterTitle:  env("OPENROUTER_TITLE", "Posta"),
 		VKClientID:       vkClientID(root),

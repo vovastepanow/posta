@@ -107,6 +107,14 @@ OPENROUTER=""
 [ -z "$OPENROUTER" ] && [ -f "$SRC/posta.env" ] && OPENROUTER="$(sed -n 's/^OPENROUTER_API_KEY=//p' "$SRC/posta.env")"
 RU_PROXY="${POSTA_RU_PROXY_URL:-}"
 [ -z "$RU_PROXY" ] && [ -f "$ENV" ] && RU_PROXY="$(sed -n 's/^POSTA_RU_PROXY_URL=//p' "$ENV")"
+# Preserve role-specific secrets from the installed environment.
+proxy_env_value() {
+    if [ -n "$2" ]; then printf '%s' "$2"; elif [ -f "$ENV" ]; then sed -n "s/^$1=//p" "$ENV"; fi
+}
+RU_SCRAPER="$(proxy_env_value POSTA_RU_SCRAPER_PROXY "${POSTA_RU_SCRAPER_PROXY:-}")"
+GLOBAL_SCRAPER="$(proxy_env_value POSTA_GLOBAL_SCRAPER_PROXY "${POSTA_GLOBAL_SCRAPER_PROXY:-}")"
+RU_MEDIA="$(proxy_env_value POSTA_RU_MEDIA_PROXY "${POSTA_RU_MEDIA_PROXY:-}")"
+GLOBAL_MEDIA="$(proxy_env_value POSTA_GLOBAL_MEDIA_PROXY "${POSTA_GLOBAL_MEDIA_PROXY:-}")"
 umask 027
 install -d -m 0755 /etc/posta
 cat > "$ENV" <<EOF
@@ -122,6 +130,10 @@ POSTA_SECRET_KEY_FILE=$DATA/secret.key
 POSTA_PUBLIC_URL=${POSTA_PUBLIC_URL:-http://localhost/posta}
 OPENROUTER_API_KEY=$OPENROUTER
 POSTA_RU_PROXY_URL=$RU_PROXY
+POSTA_RU_SCRAPER_PROXY=$RU_SCRAPER
+POSTA_GLOBAL_SCRAPER_PROXY=$GLOBAL_SCRAPER
+POSTA_RU_MEDIA_PROXY=$RU_MEDIA
+POSTA_GLOBAL_MEDIA_PROXY=$GLOBAL_MEDIA
 EOF
 chown root:"$RUN_USER" "$ENV"; chmod 0640 "$ENV"
 umask 022

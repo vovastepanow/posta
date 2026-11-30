@@ -9,19 +9,29 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	proxycore "posta/internal/proxy"
 )
 
 // External downloaders get a disposable loopback HTTP proxy, never upstream
 // credentials. Every CONNECT and every plain HTTP target is checked separately.
-func (m *ProxyManager) ExternalProxy(parent context.Context, raw string, restrictScope bool) (string,func(),error) {
+func (m *ProxyManager) ExternalProxy(parent context.Context, raw string, restrictScope bool, roles ...proxycore.Role) (string,func(),error) {
+	role:=proxycore.Media;if len(roles)>0{role=roles[0]}
 	noop:=func(){}
 	if m==nil{return "",noop,nil}
 	u,err:=url.Parse(raw)
 	if err!=nil{return "",noop,errors.New("неверный адрес загрузки")}
 	scope:=m.scope(u)
-	pool,err:=m.pool(parent,scope)
+	pool,err:=m.pool(parent,scope,role)
 	if err!=nil{return "",noop,err}
-	if len(pool)==0{return "",noop,nil}
+	if restrictScope {
+		// Chromium fetches opaque subresources over HTTPS. Do not send them
+		// through metered scraper proxies, or fall back to the server IP.
+		if len(pool)>0{return "",noop,errors.New("браузерный сбор недоступен для scraper-прокси; используйте HTTP-парсер")}
+		return "",noop,nil
+	}
+	// Keep the role and original platform across redirects/CDNs, even if the
+	// initial destination has no proxy. Direct connections are still validated.
 	listener,err:=net.Listen("tcp4","127.0.0.1:0")
 	if err!=nil{return "",noop,errors.New("не удалось создать локальный шлюз прокси")}
 	ctx,cancel:=context.WithCancel(parent)
@@ -36,7 +46,7 @@ func (m *ProxyManager) ExternalProxy(parent context.Context, raw string, restric
 		Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 			if ctx.Err()!=nil{http.Error(w,"gateway closed",http.StatusServiceUnavailable);return}
 			if r.Method==http.MethodConnect{
-				m.relayConnect(ctx,w,r,allowed);return
+				m.relayConnect(ctx,w,r,allowed,scope,role);return
 			}
 			if r.Method!=http.MethodGet&&r.Method!=http.MethodHead {
 				http.Error(w,"method not allowed",http.StatusMethodNotAllowed);return
@@ -50,7 +60,7 @@ func (m *ProxyManager) ExternalProxy(parent context.Context, raw string, restric
 			direct:=&http.Transport{DisableKeepAlives:true,ResponseHeaderTimeout:15*time.Second,
 				DialContext:func(c context.Context,_,_ string)(net.Conn,error){return dialPublicAddresses(c,addresses,dialer.DialContext)}}
 			req:=r.Clone(r.Context());req.RequestURI="";removeRelayHeaders(req.Header)
-			resp,err:=m.Wrap(direct,addresses).RoundTrip(req)
+			resp,err:=m.WrapRole(direct,addresses,role,scope,false).RoundTrip(req)
 			if err!=nil{http.Error(w,"upstream unavailable",http.StatusBadGateway);return}
 			defer resp.Body.Close()
 			removeRelayHeaders(resp.Header)
@@ -70,25 +80,27 @@ func removeRelayHeaders(h http.Header){
 	}
 	for _,k:=range []string{"Connection","Proxy-Connection","Proxy-Authorization","Proxy-Authenticate","Keep-Alive","TE","Trailer","Transfer-Encoding","Upgrade"}{h.Del(k)}
 }
-func (m *ProxyManager) relayConnect(parent context.Context,w http.ResponseWriter,r *http.Request,allowed func(*url.URL)bool){
+func (m *ProxyManager) relayConnect(parent context.Context,w http.ResponseWriter,r *http.Request,allowed func(*url.URL)bool,scope string,role proxycore.Role){
 	host,port,err:=net.SplitHostPort(r.Host)
 	if err!=nil||port!="443"||host==""||strings.ContainsAny(host,"/@?#"){http.Error(w,"target not allowed",http.StatusForbidden);return}
 	target:=&url.URL{Scheme:"https",Host:net.JoinHostPort(host,port)}
 	if !allowed(target){http.Error(w,"target not allowed",http.StatusForbidden);return}
 	_,addresses,err:=publicResolveAddresses(target.String(),lookupPublicHost)
 	if err!=nil{http.Error(w,"target not allowed",http.StatusForbidden);return}
-	scope:=m.scope(target)
-	pool,err:=m.pool(r.Context(),scope)
+	if m.scope(target)==""{http.Error(w,"target not allowed",http.StatusForbidden);return}
+	pool,err:=m.pool(r.Context(),scope,role)
 	if err!=nil{http.Error(w,"proxy unavailable",http.StatusBadGateway);return}
 	var upstream net.Conn
 	if len(pool)==0 {
 		upstream,err=dialPublicAddresses(r.Context(),addresses,(&net.Dialer{}).DialContext)
 	}else{
-		for _,p:=range pool[:min(len(pool),3)]{
-			if p.address==nil{m.failure(r.Context(),p,scope,"не удалось расшифровать адрес");continue}
+		for i:=0;i<3;i++{
+			p:=pool[i%len(pool)]
+			m.metric(p,proxycore.Delta{Requests:1})
+			if p.address==nil{m.failure(r.Context(),p,scope,"не удалось расшифровать адрес",role);continue}
 			upstream,err=dialPublicAddresses(r.Context(),addresses,func(c context.Context,_,addr string)(net.Conn,error){return proxyConnect(c,p.address,addr)})
-			if err==nil{m.recovered(r.Context(),p,scope);break}
-			m.failure(r.Context(),p,scope,"сетевая ошибка прокси")
+			if err==nil{upstream=proxycore.CountConn(upstream,m.count(p));m.recovered(r.Context(),p,scope,role);break}
+			m.failure(r.Context(),p,scope,"сетевая ошибка прокси",role)
 		}
 	}
 	if upstream==nil||err!=nil{if upstream!=nil{upstream.Close()};http.Error(w,"upstream unavailable",http.StatusBadGateway);return}

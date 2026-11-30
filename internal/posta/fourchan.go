@@ -335,7 +335,7 @@ func (u *U) FourchanFetchMedia(raw string, video bool) []byte {
 	if video {
 		maxB = config.VideoMaxBytes
 	}
-	r, err := u.FetchPublic(raw, FetchOpts{MaxBytes: maxB, Timeout: 25 * time.Second, UserAgent: fourchanUA, Headers: FourchanMediaHeaders(raw)})
+	r, err := u.FetchPublic(raw, FetchOpts{Media:true,MaxBytes: maxB, Timeout: 25 * time.Second, UserAgent: fourchanUA, Headers: FourchanMediaHeaders(raw)})
 	if err != nil || !r.OK {
 		return nil
 	}

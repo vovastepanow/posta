@@ -1,4 +1,4 @@
-import { initializeAdminProxies, loadProxies } from './admin-proxies.js?v=1';
+import { initializeAdminProxies, loadProxies } from './admin-proxies.js?v=2';
 // account.js — личный кабинет: профиль, соцсети (VK на весь сайт, бот и аккаунт Telegram), «Мои данные и куки», базы данных.
 import { initializeNetworks, loadNetworks } from './networks.js';
 import { $, ask, DEBUG_MODE, api, apiUrl, el, log, onTabOpen, switchTab } from './core.js';

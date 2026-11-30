@@ -72,7 +72,7 @@ func (u *U) GalleryCacheFiles(gallery []jx.M, mainImage string) []jx.M {
 		}
 		done++
 		if needImage {
-			if b := u.HTTPGet(image, 20*time.Second); b != nil && len(b) <= config.MaxImageBytes {
+			if b := u.HTTPMediaGet(image, 20*time.Second); b != nil && len(b) <= config.MaxImageBytes {
 				gallery[i]["phash"] = ImagePhash(b)
 				gallery[i]["image_local"] = u.MediaStoreImage(image, galleryPrepareImage(b))
 			}

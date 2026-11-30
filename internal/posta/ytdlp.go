@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"posta/internal/jx"
+	proxycore "posta/internal/proxy"
 )
 
 // yt-dlp (tools/bin/yt-dlp — самодостаточная сборка, Python в системе не нужен): списки и скачивание роликов TikTok, YouTube и X.
@@ -71,7 +72,9 @@ func (a *App) YtdlpRun(ctx context.Context, args []string, timeout time.Duration
 	// The external program never receives the upstream URL or password.
 	for i,arg:=range args {
 		if arg=="--" && i+1<len(args) {
-			proxyURL,cleanup,err:=a.Proxies.ExternalProxy(ctx,args[i+1],false)
+			role:=proxycore.Media
+			if contains(args,"--flat-playlist")||contains(args,"--skip-download")||contains(args,"--simulate")||((contains(args,"-j")||contains(args,"--dump-json"))&&!contains(args,"--no-simulate")){role=proxycore.Scraper}
+			proxyURL,cleanup,err:=a.Proxies.ExternalProxy(ctx,args[i+1],false,role)
 			if err!=nil{return ExecResult{Code:-1,Stderr:"Прокси загрузчика недоступен."}}
 			defer cleanup()
 			base=append(base,"--proxy",proxyURL)

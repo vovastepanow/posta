@@ -29,7 +29,7 @@ func wordpressSite(raw string) (string, error) {
 func wordpressRequest(a *App, ctx context.Context, site, username, password, method, endpoint, body string, status int) (jx.M, error) {
 	auth := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
 	r, err := a.fetchPublicContext(ctx, site+"/wp-json/wp/v2/"+endpoint, FetchOpts{
-		Method: method, Body: body, Timeout: 30 * time.Second, MaxBytes: 2 << 20,
+		Direct:true, Method: method, Body: body, Timeout: 30 * time.Second, MaxBytes: 2 << 20,
 		Headers: map[string]string{"Authorization": "Basic " + auth, "Content-Type": ctJSON, "Accept": ctJSON},
 	})
 	if err != nil {

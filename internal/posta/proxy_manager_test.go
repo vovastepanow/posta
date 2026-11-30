@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	proxycore "posta/internal/proxy"
 )
 
 func testProxyAddress(t *testing.T, raw string) *url.URL {
@@ -56,9 +58,9 @@ func TestProxyPoolScopeAndFailClosed(t *testing.T){
 	m.env=testProxyAddress(t,"socks5://fallback.example:1080")
 	ctx:=context.Background()
 	pool,err:=m.pool(ctx,"vk")
-	if err!=nil||len(pool)!=2||pool[0].ID!="specific"||pool[1].ID!="env"{t.Fatalf("VK priority: %v",err)}
+	if err!=nil||len(pool)!=1||pool[0].ID!="specific"{t.Fatalf("VK priority: %v",err)}
 	pool,err=m.pool(ctx,"dzen")
-	if err!=nil||len(pool)!=2||pool[0].ID!="global"{t.Fatalf("global fallback: %v",err)}
+	if err!=nil||len(pool)!=1||pool[0].ID!="global"{t.Fatalf("global fallback: %v",err)}
 	pool,err=m.pool(ctx,"")
 	if err!=nil||len(pool)!=0{t.Fatal("protected scope routed")}
 	m.failure(ctx,proxyEntry{ProxyInfo:ProxyInfo{ID:"specific"}},"vk","failed")
@@ -146,4 +148,41 @@ func TestProxySOCKS5AuthenticatedTunnel(t *testing.T){
 	var buf [2]byte
 	if _,err=io.ReadFull(c,buf[:]);err!=nil||string(buf[:])!="ok"{t.Fatalf("tunnel %q %v",buf,err)}
 	if err=<-result;err!=nil{t.Fatal(err)}
+}
+
+func TestProxyRoleIsolationAndPriority(t *testing.T){
+	p:=testProxyAddress(t,"http://proxy.example:8080")
+	m:=testProxyManager(
+		proxyEntry{ProxyInfo:ProxyInfo{ID:"paid",Role:proxycore.Scraper,Platforms:[]string{"all"},Priority:1},address:p},
+		proxyEntry{ProxyInfo:ProxyInfo{ID:"media-later",Role:proxycore.Media,Platforms:[]string{"vk"},Priority:100},address:p},
+		proxyEntry{ProxyInfo:ProxyInfo{ID:"media-first",Role:proxycore.Media,Platforms:[]string{"vk"},Priority:10},address:p},
+	)
+	ctx:=context.Background()
+	media,err:=m.pool(ctx,"vk",proxycore.Media)
+	if err!=nil||len(media)!=2||media[0].ID!="media-first"{t.Fatalf("bad media pool: %v",err)}
+	scraper,err:=m.pool(ctx,"vk",proxycore.Scraper)
+	if err!=nil||len(scraper)!=1||scraper[0].ID!="paid"{t.Fatalf("bad scraper pool: %v",err)}
+	if pool,err:=m.pool(ctx,"ok",proxycore.Media);err!=nil||len(pool)!=0{t.Fatal("media borrowed paid scraper")}
+	m.failure(ctx,scraper[0],"vk","failed",proxycore.Scraper)
+	if _,err:=m.pool(ctx,"vk",proxycore.Scraper);err==nil{t.Fatal("failed scraper pool went direct")}
+	if pool,err:=m.pool(ctx,"vk",proxycore.Media);err!=nil||len(pool)!=2{t.Fatal("scraper error affected media")}
+	if _,err:=m.ScraperClient("vk");err==nil{t.Fatal("strict client accepted failed pool")}
+	if _,err:=m.MediaClient("ok");err!=nil{t.Fatal(err)}
+	empty:=testProxyManager()
+	empty.envRoles=map[string]proxyEntry{"ru:scraper":{ProxyInfo:ProxyInfo{ID:"env:ru:scraper"},address:p}}
+	if pool,err:=empty.pool(ctx,"vk",proxycore.Scraper);err!=nil||len(pool)!=1{t.Fatal("environment fallback missing")}
+	if pool,err:=empty.pool(ctx,"vk",proxycore.Media);err!=nil||len(pool)!=0{t.Fatal("environment role leaked")}
+	empty.hasDB=true
+	if pool,err:=empty.pool(ctx,"vk",proxycore.Scraper);err!=nil||len(pool)!=0{t.Fatal("environment used with nonempty table")}
+}
+
+func TestProxySingleGatewayRetries(t *testing.T){
+	var calls atomic.Int64
+	srv:=proxyTestServer(t,403,false,&calls);defer srv.Close()
+	m:=testProxyManager(proxyEntry{ProxyInfo:ProxyInfo{ID:"gateway",Role:proxycore.Scraper,Platforms:[]string{"vk"}},address:testProxyAddress(t,strings.Replace(srv.URL,"://","://user:pass@",1))})
+	direct:=proxyTestRoundTripper(func(*http.Request)(*http.Response,error){t.Error("direct fallback");return nil,errors.New("direct fallback")})
+	req,_:=http.NewRequest("GET","http://vk.com/test",nil)
+	r,err:=m.WrapRole(direct,[]string{"203.0.113.11:80"},proxycore.Scraper,"vk",true).RoundTrip(req)
+	if r!=nil{r.Body.Close()}
+	if err==nil||calls.Load()!=3{t.Fatalf("want three attempts and error, got %d %v",calls.Load(),err)}
 }

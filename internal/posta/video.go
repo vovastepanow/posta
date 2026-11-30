@@ -133,7 +133,7 @@ func (a *App) DownloadVideoTemp(raw string, maxBytes int64, headers map[string]s
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := a.httpClient().Do(req)
+	resp, err := a.mediaHTTPClient(raw).Do(req)
 	ok := false
 	if err == nil {
 		defer resp.Body.Close()
