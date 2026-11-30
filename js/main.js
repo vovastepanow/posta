@@ -81,7 +81,7 @@ function initializeDebugMode() {
 
 initializeCore();
 initializeImageViewer();
-initializeContentTab({ onAddItem: document.body.classList.contains("is-guest") ? openGuestEditor : openNewItemEditor });
+initializeContentTab({ onAddItem: document.body.classList.contains("is-owner") ? openNewItemEditor : openGuestEditor });
 initializeSourceTab();
 initializeAccountTab({ onDatabasesReset: loadCurrentItem });
 initializeTabs();

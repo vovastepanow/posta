@@ -165,6 +165,26 @@ func TestPublicRegistrationPostgres(t *testing.T) {
 			if strings.Contains(w.Body.String(), `"`+key+`"`) { t.Fatalf("guest leaked %s: %s", key, w.Body.String()) }
 		}
 	}
+	// Both official providers use the same verified-identity completion path.
+	for _,provider:=range []string{"telegram","vk"}{
+		sid,err:=a.SessionCreate(ctx,randUID())
+		if err!=nil{t.Fatal(err)}
+		uid:=a.SessionUser(ctx,sid)
+		defer a.DB.Pool.Exec(ctx,"DELETE FROM users WHERE id=$1",uid)
+		id:=fmt.Sprint(time.Now().UnixNano())
+		newSID,err:=a.CompleteSocialLogin(ctx,uid,sid,provider,id,"Test","test")
+		if err!=nil||a.SessionUser(ctx,newSID)!=uid||a.SessionUser(ctx,sid)!=""||!a.UserHasIdentity(ctx,uid)||a.IsOwner(ctx,uid){t.Fatalf("%s first login: %v",provider,err)}
+		if _,err:=a.CompleteSocialLogin(ctx,uid,sid,provider,id,"","");err==nil{t.Fatal("old session reused")}
+		otherSID,err:=a.SessionCreate(ctx,randUID())
+		if err!=nil{t.Fatal(err)}
+		other:=a.SessionUser(ctx,otherSID)
+		defer a.DB.Pool.Exec(ctx,"DELETE FROM users WHERE id=$1",other)
+		repeat,err:=a.CompleteSocialLogin(ctx,other,otherSID,provider,id,"","")
+		if err!=nil||a.SessionUser(ctx,repeat)!=uid||a.SessionUser(ctx,otherSID)!=""{t.Fatalf("%s repeat login: %v",provider,err)}
+	}
+	for _,action:=range []string{"telegram_publish","calendar_fill_apply","mirror_save","network_connect","api_token_create"}{
+		if w:=call("POST",action,"{}",guestSID);w.Code!=403{t.Fatalf("guest publishing %s: %d",action,w.Code)}
+	}
 	guestLogin := login + "-g"
 	guestBody := `{"login":"` + guestLogin + `","password":"guest-test-long-password"}`
 	upgrade := call("POST", "password_register", guestBody, guestSID)

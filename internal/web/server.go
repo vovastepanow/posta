@@ -430,9 +430,9 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 403, "Войдите или зарегистрируйтесь, чтобы использовать эту функцию.")
 		return
 	}
-	if c.Guest && guestLimitedActions[c.Action] {
-		if err := s.A.GuestBudget(r.Context(), "action", c.U.ID, 12, 120); err != nil {
-			writeError(w, posta.StatusOf(err), "Лимит гостевого режима. Войдите или попробуйте позже.")
+	if c.U != nil && !s.A.IsOwner(r.Context(),c.U.ID) && guestLimitedActions[c.Action] {
+		if err := s.A.GuestBudget(r.Context(), "action-common", c.U.ID, 60, 1200); err != nil {
+			writeError(w, posta.StatusOf(err), "Слишком много запросов. Попробуйте позже.")
 			return
 		}
 	}
@@ -542,12 +542,12 @@ var guestActions = map[string]bool{
 	"calendar": true, "telegram_queue": true, "networks_list": true, "billing_info": true,
 	"mirror_list": true, "api_token_status": true,
 	"hashtag_suggest": true, "hint_seen": true, "article_read": true,
-	"retry_item_video":true,"proposal_refetch":true,"analyze_image":true,"rss_source_title":true,"source_mute":true,"source_personal_pin":true,"add_topic_source":true,"remove_topic_source":true,"own_upload":true,"own_import_csv":true,"own_import_x":true,"own_import_yadisk":true,"best_posts":true,"best_posts_take":true,"translate_text":true,"video_fetch":true,"video_status":true,"telegram_video_fetch":true,"telegram_video_status":true,"adult_allow":true,"topic_reprofile":true,"topic_format_save":true,"ai_caption":true,"news_excerpt":true,"vk_oauth_status":true,"calendar_check":true,"referral_bind":true,
+	"retry_item_video":true,"proposal_refetch":true,"analyze_image":true,"rss_source_title":true,"source_mute":true,"source_personal_pin":true,"add_topic_source":true,"remove_topic_source":true,"own_upload":true,"own_import_csv":true,"own_import_x":true,"own_import_yadisk":true,"best_posts":true,"best_posts_take":true,"translate_text":true,"video_fetch":true,"video_status":true,"telegram_video_fetch":true,"telegram_video_status":true,"adult_allow":true,"topic_reprofile":true,"topic_format_save":true,"telegram_user_start":true,"telegram_user_resend":true,"telegram_user_confirm":true,"telegram_user_qr_start":true,"telegram_user_qr_status":true,"telegram_user_disconnect":true,"ai_caption":true,"news_excerpt":true,"vk_oauth_status":true,"calendar_check":true,
 }
 var guestLimitedActions = map[string]bool{
 	"save_topic": true, "save_second_topic": true, "save_query": true,
 	"refresh_content": true, "save_filters": true, "get_item_video": true, "article_read": true,
-	"retry_item_video":true,"proposal_refetch":true,"analyze_image":true,"rss_source_title":true,"add_topic_source":true,"own_upload":true,"own_import_csv":true,"own_import_x":true,"own_import_yadisk":true,"best_posts":true,"best_posts_take":true,"translate_text":true,"video_fetch":true,"telegram_video_fetch":true,"topic_reprofile":true,"ai_caption":true,"news_excerpt":true,
+	"retry_item_video":true,"proposal_refetch":true,"analyze_image":true,"rss_source_title":true,"add_topic_source":true,"own_upload":true,"own_import_csv":true,"own_import_x":true,"own_import_yadisk":true,"best_posts":true,"best_posts_take":true,"translate_text":true,"video_fetch":true,"telegram_video_fetch":true,"topic_reprofile":true,"telegram_user_start":true,"telegram_user_resend":true,"telegram_user_confirm":true,"telegram_user_qr_start":true,"ai_caption":true,"news_excerpt":true,
 }
 
 // A configured public HTTPS deployment disables local bypasses even behind a proxy.

@@ -354,19 +354,12 @@ func (u *U) StartParser(force bool) string {
 	if p.tab == "" || time.Since(p.tabSeen) > TabSessionTTL {
 		return "no_session"
 	}
-	guest := u.App.GuestProfile(u.Ctx, u.ID)
-	if guest {
-		if !u.App.GuestActive(u.Ctx, u.ID) || u.App.GuestBudget(u.Ctx, "parser", u.ID, 3, 24) != nil { return "cooldown" }
-	} else {
-		u.RequestSharedCollection(u.Ctx, u.CurrentTopic(), 10)
-	}
-	var ctx context.Context
-	var cancel context.CancelFunc
+	if u.App.GuestProfile(u.Ctx,u.ID) && !u.App.GuestActive(u.Ctx,u.ID) { return "cooldown" }
+	// The same collector and safety budget apply to all non-owner profiles.
+	if !u.App.IsOwner(u.Ctx,u.ID) && u.App.GuestBudget(u.Ctx,"parser-common",u.ID,12,120)!=nil{return "cooldown"}
+	u.RequestSharedCollection(u.Ctx, u.CurrentTopic(), 10)
+	ctx,cancel := context.WithCancel(u.App.ctx)
 	passes := 3
-	if guest {
-		ctx, cancel = context.WithTimeout(u.App.ctx, 2*time.Minute)
-		passes = 1
-	} else { ctx, cancel = context.WithCancel(u.App.ctx) }
 	p.running, p.cancel, p.startedAt = true, cancel, time.Now()
 	p.progress = jx.M{"queued_at": now()}
 	if p.file != nil {

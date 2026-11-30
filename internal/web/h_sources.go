@@ -85,6 +85,7 @@ func init() {
 	muteSID := regexp.MustCompile(`^[a-z]+:\S{1,600}$`)
 	importLines := regexp.MustCompile(`\r?\n`)
 	post("registry_readd", func(c *Ctx) (any, error) {
+		if err:=ownerOnly(c);err!=nil{return nil,err}
 		if !registrySID.MatchString(c.Str("source_id")) {
 			return nil, fail(400, "Некорректный источник.")
 		}
@@ -94,6 +95,7 @@ func init() {
 		return ok(nil), c.U.RegistryReadd(c.Str("source_id"))
 	})
 	post("registry_forget", func(c *Ctx) (any, error) {
+		if err:=ownerOnly(c);err!=nil{return nil,err}
 		if !registrySID.MatchString(c.Str("source_id")) {
 			return nil, fail(400, "Некорректный источник.")
 		}

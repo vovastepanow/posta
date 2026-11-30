@@ -34,7 +34,8 @@ func vkOAuthStart(c *Ctx) (any, error) {
 		return vkRedirect(c, "misconfigured")
 	}
 	state, verifier := randUID()+randUID()[:16], posta.PKCEVerifier()
-	c.A.KVSet(c.R.Context(), "vk_oauth:"+state, jx.M{"verifier": verifier, "uid": c.U.ID, "at": now()}, 10*time.Minute)
+	hash := sha256.Sum256([]byte(c.SID))
+	if err:=c.A.KVSet(c.R.Context(), "vk_oauth:"+state, jx.M{"verifier": verifier, "uid": c.U.ID, "session":b64url(hash[:]), "at": now()}, 10*time.Minute);err!=nil{return nil,err}
 	sum := sha256.Sum256([]byte(verifier))
 	q := url.Values{"response_type": {"code"}, "client_id": {c.A.Cfg.VKClientID}, "redirect_uri": {c.A.VKOAuthRedirectURI()}, "state": {state},
 		"code_challenge": {b64url(sum[:])}, "code_challenge_method": {"S256"}, "lang_id": {"0"}}
@@ -64,9 +65,10 @@ func vkLoginCallback(c *Ctx, cb map[string]string) (any, error) {
 	ctx := c.R.Context()
 	// Consume atomically: a code and state may only be used once.
 	var raw []byte
-	err := c.A.DB.Pool.QueryRow(ctx, `DELETE FROM kv WHERE key = $1 AND (expires_at = 0 OR expires_at > $2) RETURNING value`, "vk_login:"+cb["state"], now()).Scan(&raw)
-	saved := jx.Unmarshal(raw)
+	if c.U==nil||c.SID==""{return vkRedirect(c,"error")}
 	hash := sha256.Sum256([]byte(c.SID))
+	err := c.A.DB.Pool.QueryRow(ctx, `DELETE FROM kv WHERE key=$1 AND expires_at>$2 AND value->>'uid'=$3 AND value->>'session'=$4 RETURNING value`, "vk_login:"+cb["state"], now(),c.U.ID,b64url(hash[:])).Scan(&raw)
+	saved := jx.Unmarshal(raw)
 	if err != nil || c.U == nil || jx.Str(saved, "uid") != c.U.ID || jx.Str(saved, "session") != b64url(hash[:]) || cb["code"] == "" || cb["device_id"] == "" {
 		return vkRedirect(c, "error")
 	}
@@ -101,8 +103,11 @@ func vkOAuthCallback(c *Ctx) (any, error) {
 	if posta.KV(c.A, ctx, "vk_login:"+cb["state"], jx.M(nil)) != nil {
 		return vkLoginCallback(c, cb)
 	}
-	saved := posta.KV(c.A, ctx, "vk_oauth:"+cb["state"], jx.M(nil))
-	c.A.KVDelete(ctx, "vk_oauth:"+cb["state"])
+	if c.U==nil||c.Guest||c.SID==""{return vkRedirect(c,"error")}
+	hash:=sha256.Sum256([]byte(c.SID))
+	var raw []byte
+	if err:=c.A.DB.Pool.QueryRow(ctx,`DELETE FROM kv WHERE key=$1 AND expires_at>$2 AND value->>'uid'=$3 AND value->>'session'=$4 RETURNING value`,"vk_oauth:"+cb["state"],now(),c.U.ID,b64url(hash[:])).Scan(&raw);err!=nil{return vkRedirect(c,"error")}
+	saved:=jx.Unmarshal(raw)
 	if saved == nil || cb["code"] == "" || cb["device_id"] == "" || !c.A.VKOAuthConfigured() {
 		return vkRedirect(c, "error")
 	}

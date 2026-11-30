@@ -31,7 +31,7 @@ func (a *App) GuestBudget(ctx context.Context, kind, individual string, perHour,
 		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE key=$1),count(*) FILTER (WHERE key=$2)
 			FROM login_failures WHERE key IN ($1,$2) AND at>$3`, prefix+individual, prefix+"global", now()-3600).Scan(&local,&global); err != nil { return err }
 		if local >= perHour || global >= totalHour {
-			return &Error{Status:429, Msg:"Лимит гостевого режима. Войдите или попробуйте позже."}
+			return &Error{Status:429, Msg:"Слишком много запросов. Попробуйте позже."}
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO login_failures(key,at) VALUES ($1,$3),($2,$3)`, prefix+individual, prefix+"global", now())
 		return err
@@ -42,7 +42,7 @@ func (a *App) GuestStart(ctx context.Context, ip string) (string,error) {
 	if err := a.GuestBudget(ctx,"start",ip,4,120); err != nil { return "",err }
 	uid,token := randHex(16),randHex(32)
 	err := a.DB.Tx(ctx, func(tx pgx.Tx) error {
-		if _,err := tx.Exec(ctx,`INSERT INTO users(id,created_at,last_seen,guest_expires_at) VALUES($1,$2,$2,$3)`,uid,now(),now()+86400); err != nil { return err }
+		if _,err := tx.Exec(ctx,`INSERT INTO users(id,created_at,last_seen,guest_expires_at) VALUES($1,$2,$2,$3)`,uid,now(),now()+30*86400); err != nil { return err }
 		_,err := tx.Exec(ctx,`INSERT INTO sessions(token_hash,user_id,created_at,last_seen) VALUES($1,$2,$3,$3)`,sha256Hex(token),uid,now())
 		return err
 	})

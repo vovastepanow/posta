@@ -868,10 +868,6 @@ export async function composePostFromItem(item, { scheduledTs = 0, channel = '',
     logPostCheck(item.post_check);
     if (recordMediaIncomplete(item)) throw new Error('Сначала восстановите все вложения и текст записи.');
     await refreshPublishTargets();
-    if (!allTargets().length && !guestPreview()) {
-        log('Подключите ресурс в «Личном кабинете» → «Соцсети».');
-        return openAccountSection('social');
-    }
     // В редакторе — тот текст, который видно сейчас (перевод или оригинал после «Показать оригинал»)
     const shownNow = item === state.item && state.shownText !== undefined ? state.shownText : item.text;
     // Import the entire source, including article blocks and links.
@@ -881,7 +877,7 @@ export async function composePostFromItem(item, { scheduledTs = 0, channel = '',
     const sourceUrl = newsSourceUrl(item);
     const sourceText = original && !NO_TEXT.includes(original) ? original : '';
     // Цель канала: первый канал — tg:main (как в telegramTargets), остальные — tg:<id>
-    const preview = guestPreview() && !allTargets().length;
+    const preview = !allTargets().length;
     const targets=preview ? [guestTarget()] : allTargets();
     const picked=preview ? [targets[0].value] : editorDestinationSelection(targets,channels.length?channels:(channel?[channel]:[]),state.channels[0]?.id);
     openPostEditor({
@@ -890,7 +886,11 @@ export async function composePostFromItem(item, { scheduledTs = 0, channel = '',
         media: imported.media, hashtags: item.hashtags || [],
         ai: preview ? undefined : captionTools(), newsUrl: sourceUrl || '',
         onSubmit: async (post, onProgress) => {
-            if (preview) throw new Error("Для публикации войдите и подключите свой ресурс.");
+            if (preview) {
+                if (guestPreview()) document.querySelector("[data-profile-auth]")?.click();
+                else openAccountSection("social");
+                throw new Error("Для публикации подключите свой ресурс.");
+            }
             // Ссылку на источник новости не стираем молча: без неё — вопрос, по умолчанию «Да»
             const payloads=post.payloads?Object.values(post.payloads):[post];
             const missing=payloads.filter(p=>payloadAllowsSourceLink(p)&&!String(p.text||'').includes(sourceUrl));

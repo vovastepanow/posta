@@ -23,17 +23,22 @@ func (a *App) CompleteSocialLogin(ctx context.Context, uid, sid, provider, id, n
  if err!=nil || num<=0 { return "",Bad("Некорректный ID.") }
  var identity any=id
  if provider=="telegram" { identity=num }
+ isOwner:=a.IsOwner(ctx,uid)
+ registration:=a.TBool("registration")
  token:=randHex(32)
  err=a.DB.Tx(ctx,func(tx pgx.Tx)error{
   if _,err:=tx.Exec(ctx,`SELECT pg_advisory_xact_lock(hashtextextended($1,0))`,provider+":"+id);err!=nil{return err}
   var identified bool
   if err:=tx.QueryRow(ctx,`SELECT login IS NOT NULL OR telegram_id IS NOT NULL OR vk_id IS NOT NULL FROM users WHERE id=$1 FOR UPDATE`,uid).Scan(&identified);err!=nil{return err}
+  var active bool
+  if err:=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1 AND user_id=$2)`,sha256Hex(sid),uid).Scan(&active);err!=nil{return err}
+  if !active{return Bad("Сессия входа истекла.")}
   var owner string
   err:=tx.QueryRow(ctx,"SELECT id FROM users WHERE "+column+"=$1",identity).Scan(&owner)
   if err!=nil && !errors.Is(err,pgx.ErrNoRows){return err}
-  if owner!="" && owner!=uid && (identified || a.IsOwner(ctx,uid)){return Conflict("Этот аккаунт уже привязан к другому профилю.")}
+  if owner!="" && owner!=uid && (identified || isOwner){return Conflict("Этот аккаунт уже привязан к другому профилю.")}
   if owner=="" {
-   if !identified && (!a.TBool("registration") || a.IsOwner(ctx,uid)){return Bad("Регистрация отключена.")}
+   if !identified && (!registration || isOwner){return Bad("Регистрация отключена.")}
    var tagErr error
    if provider=="telegram" {
     tag,err:=tx.Exec(ctx,`UPDATE users SET telegram_id=$1,tg_username=$2,tg_name=$3,guest_expires_at=0 WHERE id=$4 AND (telegram_id IS NULL OR telegram_id=$1)`,identity,username,name,uid)
