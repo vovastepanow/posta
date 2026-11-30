@@ -4,6 +4,9 @@ import (
  "crypto"
  "crypto/rand"
  "crypto/rsa"
+ "crypto/ecdsa"
+ "crypto/ed25519"
+ "crypto/elliptic"
  "crypto/sha256"
  "context"
  "fmt"
@@ -43,6 +46,65 @@ func TestTelegramOIDCJWT(t *testing.T){
  if _,err:=verifyTelegramJWT(good,"12345",nil,n);err==nil{t.Fatal("unsigned trust accepted")}
 }
 
+// Use the real production Client ID (>32-bit), alternate provider claim
+// encodings, and each supported signature algorithm, without external traffic.
+func TestTelegramJWTProviderFormats(t *testing.T) {
+ const clientID="9281145501"
+ const stamp int64=1800000000
+ rsaKey,err:=rsa.GenerateKey(rand.Reader,2048);if err!=nil{t.Fatal(err)}
+ ecKey,err:=ecdsa.GenerateKey(elliptic.P256(),rand.Reader);if err!=nil{t.Fatal(err)}
+ edPub,edKey,err:=ed25519.GenerateKey(rand.Reader);if err!=nil{t.Fatal(err)}
+ keys:=[]tgKey{
+  {Kty:"RSA",Alg:"RS256",Kid:"rsa",N:b64url(rsaKey.N.Bytes()),E:b64url([]byte{1,0,1})},
+  {Kty:"EC",Alg:"ES256",Kid:"ec",Crv:"P-256",X:b64url(ecKey.X.FillBytes(make([]byte,32))),Y:b64url(ecKey.Y.FillBytes(make([]byte,32)))},
+  {Kty:"OKP",Alg:"EdDSA",Kid:"ed",Crv:"Ed25519",X:b64url(edPub)},
+ }
+ sign:=func(alg,kid string,claims map[string]any) string{
+  t.Helper()
+  head,_:=json.Marshal(map[string]string{"alg":alg,"kid":kid})
+  body,_:=json.Marshal(claims)
+  input:=b64url(head)+"."+b64url(body)
+  digest:=sha256.Sum256([]byte(input))
+  var sig []byte
+  switch alg{
+  case "RS256":
+   sig,err=rsa.SignPKCS1v15(rand.Reader,rsaKey,crypto.SHA256,digest[:])
+  case "ES256":
+   r,s,e:=ecdsa.Sign(rand.Reader,ecKey,digest[:]);err=e
+   if e==nil{sig=append(r.FillBytes(make([]byte,32)),s.FillBytes(make([]byte,32))...)}
+  case "EdDSA":sig=ed25519.Sign(edKey,[]byte(input))
+  }
+  if err!=nil{t.Fatal(err)}
+  return input+"."+b64url(sig)
+ }
+ base:=func()map[string]any{return map[string]any{"iss":tgIssuer,"aud":clientID,"sub":"1234123412341234123","id":"9876543210","iat":stamp-10,"exp":stamp+300,"nonce":"server-nonce"}}
+ for _,tc:=range []struct{name,alg,kid string;aud,uid any}{
+  {"official","RS256","rsa",clientID,int64(9876543210)},
+  {"numeric audience","RS256","rsa",int64(9281145501),"9876543210"},
+  {"array audience","RS256","rsa",[]string{clientID},"9876543210"},
+  {"EC signature","ES256","ec",clientID,"9876543210"},
+  {"Ed25519 signature","EdDSA","ed",clientID,"9876543210"},
+  {"optional key id","RS256","",clientID,"9876543210"},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   c:=base();c["aud"]=tc.aud;c["id"]=tc.uid
+   got,e:=verifyTelegramJWT(sign(tc.alg,tc.kid,c),clientID,keys,stamp)
+   if e!=nil||got.ID!=9876543210||got.Nonce!="server-nonce"{t.Fatalf("valid provider format: %+v %v",got,e)}
+  })
+ }
+ for _,tc:=range []struct{name,field string;value any}{
+  {"wrong audience","aud","123"},{"multiple audiences","aud",[]string{clientID,"other"}},
+  {"fractional ID","id",1.5},{"missing ID","id",nil},{"invalid issuer","iss","https://example.com"},
+  {"expired","exp",stamp-1},{"future issue time","iat",stamp+600},{"missing subject","sub",nil},
+ }{
+  t.Run(tc.name,func(t *testing.T){
+   c:=base();c[tc.field]=tc.value
+   if _,e:=verifyTelegramJWT(sign("RS256","rsa",c),clientID,keys,stamp);e==nil{t.Fatal("invalid provider claims accepted")}
+  })
+ }
+ if _,e:=verifyTelegramJWT(sign("RS256","ec",base()),clientID,keys,stamp);e==nil{t.Fatal("mismatched key accepted")}
+}
+
 func TestTelegramWidgetCompletesVerifiedSessionPostgres(t *testing.T) {
  dsn:=os.Getenv("POSTA_TEST_PG")
  if dsn=="" {t.Skip("POSTA_TEST_PG not set")}
@@ -69,7 +131,7 @@ func TestTelegramWidgetCompletesVerifiedSessionPostgres(t *testing.T) {
  keys:=[]tgKey{{Kty:"RSA",Alg:"RS256",Kid:"test",N:b64url(key.N.Bytes()),E:b64url([]byte{1,0,1})}}
  timestamp:=now()
  header,_:=json.Marshal(map[string]string{"alg":"RS256","kid":"test"})
- payload,_:=json.Marshal(map[string]any{"iss":tgIssuer,"aud":cfg.ClientID,"sub":"12345","id":timestamp*1000000+123,"iat":timestamp,"exp":timestamp+300,"nonce":cfg.Nonce,"name":"Test Telegram"})
+ payload,_:=json.Marshal(map[string]any{"iss":tgIssuer,"aud":json.Number(cfg.ClientID),"sub":"12345","id":fmt.Sprint(timestamp*1000000+123),"iat":timestamp,"exp":timestamp+300,"nonce":cfg.Nonce,"name":"Test Telegram"})
  unsigned:=b64url(header)+"."+b64url(payload);digest:=sha256.Sum256([]byte(unsigned))
  signature,err:=rsa.SignPKCS1v15(rand.Reader,key,crypto.SHA256,digest[:]);if err!=nil{t.Fatal(err)}
  token:=unsigned+"."+b64url(signature)

@@ -4,6 +4,9 @@ import (
  "context"
  "crypto"
  "crypto/rsa"
+ "crypto/ecdsa"
+ "crypto/ed25519"
+ "crypto/elliptic"
  "crypto/sha256"
  "encoding/base64"
  "encoding/json"
@@ -126,7 +129,7 @@ type tgClaims struct{
  Name string `json:"name"`
  Username string `json:"preferred_username"`
 }
-type tgKey struct{Kty,Alg,Kid,N,E string}
+type tgKey struct{Kty,Alg,Kid,N,E,Crv,X,Y,Use string}
 func verifyTelegramID(ctx context.Context,token,id string)(tgClaims,error){
  var keys struct{Keys []tgKey `json:"keys"`}
  req,err:=http.NewRequestWithContext(ctx,"GET",tgIssuer+"/.well-known/jwks.json",nil)
@@ -134,32 +137,95 @@ func verifyTelegramID(ctx context.Context,token,id string)(tgClaims,error){
  if err=oidcJSON(req,&keys);err!=nil{return tgClaims{},errors.New("сервер не получил открытые ключи Telegram")}
  return verifyTelegramJWT(token,id,keys.Keys,time.Now().Unix())
 }
+// Telegram's SDK may encode identifiers as either JSON strings or integers.
+// Decode without float64 so IDs larger than JavaScript's safe integer remain exact.
+func telegramPositiveInt(raw json.RawMessage) (int64, error) {
+ var n json.Number
+ if err:=json.Unmarshal(raw,&n);err!=nil{return 0,errors.New("ожидался числовой идентификатор")}
+ v,err:=n.Int64()
+ if err!=nil||v<=0{return 0,errors.New("ожидался положительный целый идентификатор")}
+ return v,nil
+}
+
+func telegramAudienceMatches(raw json.RawMessage, clientID string) bool {
+ var items []json.RawMessage
+ if len(raw)>0&&raw[0]=='['{
+  if json.Unmarshal(raw,&items)!=nil||len(items)!=1{return false}
+ }else{items=[]json.RawMessage{raw}}
+ n,err:=telegramPositiveInt(items[0])
+ return err==nil&&strconv.FormatInt(n,10)==clientID
+}
+
+// Only algorithms backed by Telegram's published, matching public keys are
+// accepted. In particular no symmetric or unsigned token is ever accepted.
+func telegramSignatureOK(k tgKey,alg string, signingInput, sig []byte) bool {
+ if k.Alg!=""&&k.Alg!=alg{return false}
+ if k.Use!=""&&k.Use!="sig"{return false}
+ decode:=base64.RawURLEncoding.DecodeString
+ digest:=sha256.Sum256(signingInput)
+ switch alg {
+ case "RS256":
+  if k.Kty!="RSA"{return false}
+  n,e1:=decode(k.N);ex,e2:=decode(k.E)
+  if e1!=nil||e2!=nil||len(n)<256||len(n)>1024||len(ex)>4||len(ex)==0{return false}
+  exponent:=0;for _,v:=range ex{exponent=exponent*256+int(v)}
+  if exponent<3||exponent%2==0{return false}
+  return rsa.VerifyPKCS1v15(&rsa.PublicKey{N:new(big.Int).SetBytes(n),E:exponent},crypto.SHA256,digest[:],sig)==nil
+ case "ES256":
+  if k.Kty!="EC"||k.Crv!="P-256"||len(sig)!=64{return false}
+  x,e1:=decode(k.X);y,e2:=decode(k.Y)
+  if e1!=nil||e2!=nil||len(x)!=32||len(y)!=32{return false}
+  curve:=elliptic.P256()
+  X,Y:=new(big.Int).SetBytes(x),new(big.Int).SetBytes(y)
+  if !curve.IsOnCurve(X,Y){return false}
+  return ecdsa.Verify(&ecdsa.PublicKey{Curve:curve,X:X,Y:Y},digest[:],new(big.Int).SetBytes(sig[:32]),new(big.Int).SetBytes(sig[32:]))
+ case "EdDSA":
+  if k.Kty!="OKP"||k.Crv!="Ed25519"{return false}
+  key,err:=decode(k.X)
+  return err==nil&&len(key)==ed25519.PublicKeySize&&len(sig)==ed25519.SignatureSize&&ed25519.Verify(ed25519.PublicKey(key),signingInput,sig)
+ default:return false
+ }
+}
+
 func verifyTelegramJWT(token,id string,keys []tgKey,now int64)(tgClaims,error){
  var claims tgClaims
- bad:=errors.New("некорректный JWT")
  parts:=strings.Split(token,".")
- if len(parts)!=3||len(token)>32768{return claims,bad}
+ if len(parts)!=3||len(token)>32768{return claims,errors.New("неверная структура JWT")}
  decode:=base64.RawURLEncoding.DecodeString
- head,err:=decode(parts[0]);if err!=nil{return claims,bad}
- var header struct{Alg,Kid string}
- if json.Unmarshal(head,&header)!=nil||header.Alg!="RS256"||header.Kid==""{return claims,bad}
- sig,err:=decode(parts[2]);if err!=nil{return claims,bad}
- digest:=sha256.Sum256([]byte(parts[0]+"."+parts[1]))
+ head,err:=decode(parts[0]);if err!=nil{return claims,errors.New("неверная кодировка заголовка JWT")}
+ var header struct{Alg,Kid string;Crit []string}
+ if json.Unmarshal(head,&header)!=nil||len(header.Crit)>0{return claims,errors.New("неверный заголовок JWT")}
+ switch header.Alg{case "RS256","ES256","EdDSA":default:return claims,errors.New("неподдерживаемый алгоритм подписи Telegram")}
+ sig,err:=decode(parts[2]);if err!=nil{return claims,errors.New("неверная кодировка подписи JWT")}
  verified:=false
  for _,k:=range keys{
-  if k.Kid!=header.Kid||k.Kty!="RSA"||k.Alg!="RS256"{continue}
-  n,e1:=decode(k.N);ex,e2:=decode(k.E)
-  if e1!=nil||e2!=nil||len(n)<256||len(n)>1024||len(ex)>4||len(ex)==0{continue}
-  exponent:=0;for _,v:=range ex{exponent=exponent*256+int(v)}
-  if exponent<3||exponent%2==0{continue}
-  if rsa.VerifyPKCS1v15(&rsa.PublicKey{N:new(big.Int).SetBytes(n),E:exponent},crypto.SHA256,digest[:],sig)==nil{verified=true;break}
+  if header.Kid!=""&&k.Kid!=header.Kid{continue}
+  if telegramSignatureOK(k,header.Alg,[]byte(parts[0]+"."+parts[1]),sig){verified=true;break}
  }
- if !verified{return claims,errors.New("не совпала подпись RS256")}
- payload,err:=decode(parts[1]);if err!=nil||json.Unmarshal(payload,&claims)!=nil{return claims,bad}
- var aud string
- if json.Unmarshal(claims.Aud,&aud)!=nil{var a []string;if json.Unmarshal(claims.Aud,&a)!=nil||len(a)!=1{return claims,bad};aud=a[0]}
- if claims.Iss!=tgIssuer||aud!=id{return claims,errors.New("не совпал издатель или Client ID")}
- if claims.Sub==""||claims.ID<=0{return claims,errors.New("нет подтверждённого ID пользователя")}
- if claims.Exp<=now||claims.Iat<=0||claims.Iat>now+60||claims.Iat<now-600{return claims,errors.New("срок действия токена или время сервера неверны")}
- return claims,nil
+ if !verified{return claims,errors.New("не совпала криптографическая подпись Telegram")}
+ payload,err:=decode(parts[1]);if err!=nil{return claims,errors.New("неверная кодировка данных JWT")}
+ // Keep raw numeric claims separate from the normalized identity.
+ var wire struct{
+  Iss string `json:"iss"`
+  Aud json.RawMessage `json:"aud"`
+  Sub json.RawMessage `json:"sub"`
+  Nonce string `json:"nonce"`
+  Exp json.RawMessage `json:"exp"`
+  Iat json.RawMessage `json:"iat"`
+  ID json.RawMessage `json:"id"`
+  Name string `json:"name"`
+  Username string `json:"preferred_username"`
+ }
+ if json.Unmarshal(payload,&wire)!=nil{return claims,errors.New("неверный формат полей JWT")}
+ if wire.Iss!=tgIssuer||!telegramAudienceMatches(wire.Aud,id){return claims,errors.New("не совпал издатель или Client ID")}
+ var sub string
+ if json.Unmarshal(wire.Sub,&sub)!=nil{
+  var n json.Number
+  if json.Unmarshal(wire.Sub,&n)==nil{sub=n.String()}
+ }
+ uid,err:=telegramPositiveInt(wire.ID)
+ if err!=nil||strings.TrimSpace(sub)==""{return claims,errors.New("нет подтверждённого ID пользователя")}
+ exp,e1:=telegramPositiveInt(wire.Exp);iat,e2:=telegramPositiveInt(wire.Iat)
+ if e1!=nil||e2!=nil||exp<=now||iat>now+60||iat<now-600||iat>=exp{return claims,errors.New("срок действия токена или время сервера неверны")}
+ return tgClaims{Iss:wire.Iss,Aud:wire.Aud,Sub:sub,Nonce:wire.Nonce,Exp:exp,Iat:iat,ID:uid,Name:wire.Name,Username:wire.Username},nil
 }
