@@ -859,7 +859,7 @@ try{
     await publicPage.route('**/js/editor.js*',route=>route.abort());
     // Stub only external provider SDKs; assert the real UI initializes them.
     await publicPage.route('https://oauth.telegram.org/js/telegram-login.js*',route=>route.fulfill({contentType:'text/javascript',body:'window.Telegram={Login:{auth:(opts,cb)=>{window.tgOptions=opts;cb({id_token:"test-token"});}}};'}));
-    await publicPage.route('https://unpkg.com/@vkid/sdk@2.6.1/dist-sdk/umd/index.js',route=>route.fulfill({contentType:'text/javascript',body:'window.VKIDSDK={Config:{init:o=>window.vkOptions=o},ConfigAuthMode:{Redirect:1},WidgetEvents:{ERROR:"error"},OneTap:class{render({container}){const b=document.createElement("button");b.textContent="Войти через VK ID";container.append(b);return this}on(){return this}destroy(){}}};'}));
+    await publicPage.route('https://cdn.jsdelivr.net/npm/@vkid/sdk@2.6.1/dist-sdk/umd/index.js',route=>route.fulfill({contentType:'text/javascript',body:'window.VKIDSDK={Config:{init:o=>window.vkOptions=o},ConfigAuthMode:{Redirect:1},WidgetEvents:{ERROR:"error"},OneTap:class{render({container}){const b=document.createElement("button");b.textContent="Войти через VK ID";container.append(b);return this}on(){return this}destroy(){}}};'}));
     await publicPage.route('**/index.php?action=telegram_widget_prepare',route=>route.fulfill({json:{client_id:'12345',nonce:'test-nonce'}}));
     await publicPage.route('**/index.php?action=vk_login_prepare',route=>route.fulfill({json:{app:'12345',redirect_url:'https://posta.rocks/auth/vk/callback',state:'test-state',code_challenge:'test-challenge'}}));
     await publicPage.goto(baseURL+'/public-test');
@@ -903,6 +903,34 @@ try{
     assert.equal(await modal.isVisible(),false);
     assert.deepEqual(publicErrors,[]);
     await publicPage.close();
+    // A blocked CDN must not disable VK login, nor must slow Telegram block it.
+    const slowAuthPage = await browser.newPage({viewport:{width:360,height:800}});
+    const slowAuthErrors = [];
+    slowAuthPage.on('pageerror', err => slowAuthErrors.push(err.message));
+    await slowAuthPage.route('https://oauth.telegram.org/js/telegram-login.js*', async route => {
+        await new Promise(resolve => setTimeout(resolve, 2200));
+        await route.fulfill({contentType:'text/javascript',body:'window.Telegram={Login:{auth(){}}};'});
+    });
+    await slowAuthPage.route('https://cdn.jsdelivr.net/npm/@vkid/sdk@2.6.1/dist-sdk/umd/index.js',route=>route.abort());
+    await slowAuthPage.route('https://unpkg.com/@vkid/sdk@2.6.1/dist-sdk/umd/index.js',route=>route.abort());
+    await slowAuthPage.route('**/index.php?action=telegram_widget_prepare',route=>route.fulfill({json:{client_id:'12345',nonce:'test-nonce'}}));
+    let vkPrepareCount = 0;
+    await slowAuthPage.route('**/index.php?action=vk_login_prepare',route=>{
+        vkPrepareCount++;
+        return route.fulfill({json:{app:'12345',redirect_url:'https://posta.rocks/auth/vk/callback',state:'test-state',code_challenge:'test-challenge',url:'https://id.vk.ru/authorize?state=test-state'}});
+    });
+    await slowAuthPage.route('https://id.vk.ru/authorize?*',route=>route.fulfill({contentType:'text/html',body:'<p>VK authorization</p>'}));
+    await slowAuthPage.goto(baseURL+'/public-test');
+    await slowAuthPage.getByRole('button',{name:'Войти или зарегистрироваться'}).click();
+    const direct = slowAuthPage.getByRole('button',{name:'Войти через VK без виджета'});
+    await direct.waitFor({state:'visible',timeout:2000});
+    assert.equal(await slowAuthPage.getByRole('button',{name:'Войти через Telegram',exact:true}).count(),0);
+    await slowAuthPage.waitForFunction(()=>document.querySelector('[data-provider=vk] .auth-vk-direct')&&!document.querySelector('[data-provider=vk] .auth-vk-widget'));
+    await direct.click();
+    await slowAuthPage.waitForURL('https://id.vk.ru/authorize?state=test-state');
+    assert.ok(vkPrepareCount>=2);
+    assert.deepEqual(slowAuthErrors,[]);
+    await slowAuthPage.close();
     // Simulate a proxy/browser serving a cached content.js without the new
     // named export. A guest must still be able to boot the application.
     const bootPage=await browser.newPage({viewport:{width:1280,height:800}});

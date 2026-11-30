@@ -21,7 +21,7 @@ async function openAuth() {
     body.textContent='Загрузка…';
     dialog.showModal();
     try {
-        const [module,auth]=await Promise.all([import('./auth-dialog.js?v=widgets-1'),authRequest('auth_status')]);
+        const [module,auth]=await Promise.all([import('./auth-dialog.js?v=fast-widgets-2'),authRequest('auth_status')]);
         authModule=module;
         if(!dialog.open || generation!==modalGeneration) return;
         body.replaceChildren(authModule.renderAuth({...auth,no_profile:true}));

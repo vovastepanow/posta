@@ -77,38 +77,64 @@ function registerForm() {
     return form;
 }
 
-// Official provider SDKs are loaded only when the login dialog is opened.
-const sdkCache=new Map();
-let widgetGeneration=0;
+// Load independent SDKs concurrently, but serialize session-creating requests.
+const sdkCache = new Map();
+let widgetGeneration = 0;
 let vkInstance;
-function loadSDK(url,read){
-    if(read())return Promise.resolve(read());
-    if(!sdkCache.has(url)){
-        const promise=new Promise((resolve,reject)=>{
-            const script=document.createElement('script');
-            const timeout=setTimeout(()=>{script.remove();reject(new Error('Не удалось загрузить виджет.'));},12000);
-            script.src=url;script.async=true;
-            script.onload=()=>{clearTimeout(timeout);const sdk=read();if(sdk)resolve(sdk);else reject(new Error('SDK недоступен.'));};
-            script.onerror=()=>{clearTimeout(timeout);script.remove();reject(new Error('Не удалось загрузить виджет.'));};
+let prepareQueue = Promise.resolve();
+function prepare(action) {
+    const next = prepareQueue.then(() => api(action, {body:null}));
+    prepareQueue = next.catch(() => {});
+    return next;
+}
+function loadSDK(url, read, timeoutMs = 6000) {
+    if (read()) return Promise.resolve(read());
+    if (!sdkCache.has(url)) {
+        const promise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            const fail = () => {
+                clearTimeout(timeout);
+                script.onload = script.onerror = null;
+                script.remove();
+                reject(new Error('Не удалось загрузить виджет.'));
+            };
+            const timeout = setTimeout(fail, timeoutMs);
+            script.src = url;
+            script.async = true;
+            script.onload = () => {
+                const sdk = read();
+                if (!sdk) return fail();
+                clearTimeout(timeout);
+                resolve(sdk);
+            };
+            script.onerror = fail;
             document.head.append(script);
-        }).catch(error=>{sdkCache.delete(url);throw error;});
-        sdkCache.set(url,promise);
+        }).catch(error => { sdkCache.delete(url); throw error; });
+        sdkCache.set(url, promise);
     }
     return sdkCache.get(url);
 }
-const currentWidget=(host,generation)=>host.isConnected&&generation===widgetGeneration;
-function widgetFailure(host,name,error){
-    if(host.isConnected)host.replaceChildren(el('p',{className:'auth-tg-caption',textContent:name+': '+error.message}),el('button',{type:'button',className:'account-secondary',textContent:'Повторить',onclick:()=>{const mount=name==='Telegram'?mountTelegram:mountVK;mount(host,widgetGeneration).catch(err=>widgetFailure(host,name,err));}}));
+const telegramSDK = () => loadSDK('https://oauth.telegram.org/js/telegram-login.js?3', () => window.Telegram?.Login);
+const vkSDK = () => loadSDK('https://cdn.jsdelivr.net/npm/@vkid/sdk@2.6.1/dist-sdk/umd/index.js', () => window.VKIDSDK, 3500)
+    .catch(() => loadSDK('https://unpkg.com/@vkid/sdk@2.6.1/dist-sdk/umd/index.js', () => window.VKIDSDK, 3500));
+const currentWidget = (host, generation) => host.isConnected && generation === widgetGeneration;
+function widgetFailure(host, name, error, generation) {
+    if (!currentWidget(host, generation)) return;
+    host.replaceChildren(el('p', {className:'auth-tg-caption', textContent:name+': '+error.message}),
+        el('button', {type:'button', className:'account-secondary', textContent:'Повторить', onclick:() => {
+            if (!currentWidget(host, generation)) return;
+            host.textContent = 'Загрузка '+name+'…';
+            mountTelegram(host, generation).catch(err => widgetFailure(host, name, err, generation));
+        }}));
 }
-function providerHost(name,configured){
-    const host=el('div',{className:'auth-provider-host','ariaLabel':name});
-    host.textContent=configured?'Загрузка '+name+'…':name+' временно недоступен';
+function providerHost(name, configured) {
+    const host = el('div', {className:'auth-provider-host', ariaLabel:name});
+    host.textContent = configured ? 'Загрузка '+name+'…' : name+' временно недоступен';
     return host;
 }
-async function mountTelegram(host,generation){
-    const config=await api('telegram_widget_prepare',{body:null});
-    const sdk=await loadSDK('https://oauth.telegram.org/js/telegram-login.js?3',()=>window.Telegram?.Login);
-    if(!currentWidget(host,generation))return;
+async function mountTelegram(host, generation) {
+    const [config, sdk] = await Promise.all([prepare('telegram_widget_prepare'), telegramSDK()]);
+    if (!currentWidget(host, generation)) return;
     // The documented SDK opens Telegram's own authorization popup.
     // No browser-side user data is accepted as identity.
     const button=el('button',{type:'button',className:'tg-auth-button auth-telegram-button',textContent:'Войти через Telegram'});
@@ -122,34 +148,64 @@ async function mountTelegram(host,generation){
         try{
             await api('telegram_widget_finish',{body:{id_token:data.id_token,nonce:config.nonce}});
             location.reload();
-        }catch(error){authStatus(error.message);host.replaceChildren(el('button',{type:'button',className:'account-secondary',textContent:'Повторить вход через Telegram',onclick:()=>mountTelegram(host,generation).catch(err=>widgetFailure(host,'Telegram',err))}));}
+        }catch(error){authStatus(error.message);host.replaceChildren(el('button',{type:'button',className:'account-secondary',textContent:'Повторить вход через Telegram',onclick:()=>mountTelegram(host,generation).catch(err=>widgetFailure(host,'Telegram',err,generation))}));}
         finally{busyLogin=false;button.disabled=false;}
     };
     button.onclick=()=>sdk.auth({client_id:Number(config.client_id),scope:['profile'],lang:'ru',nonce:config.nonce},complete);
 }
-async function mountVK(host,generation){
-    const config=await api('vk_login_prepare',{body:null});
-    const sdk=await loadSDK('https://unpkg.com/@vkid/sdk@2.6.1/dist-sdk/umd/index.js',()=>window.VKIDSDK);
-    if(!currentWidget(host,generation))return;
-    host.replaceChildren();
-    sdk.Config.init({app:Number(config.app),redirectUrl:config.redirect_url,state:config.state,codeChallenge:config.code_challenge,mode:sdk.ConfigAuthMode.Redirect,scope:''});
-    vkInstance=new sdk.OneTap();
-    vkInstance.render({container:host}).on(sdk.WidgetEvents.ERROR,()=>authStatus('Не удалось войти через VK ID. Попробуйте ещё раз.'));
+
+// Server supplies a fresh PKCE state and authorization URL even if both CDNs
+// are blocked. Never bypass callback verification or accept a client identity.
+function vkDirectButton(host, generation, secondary = false) {
+    const button = el('button', {type:'button', className:secondary?'auth-vk-direct-link':'auth-vk-direct',
+        textContent:secondary?'Открыть VK ID напрямую':'Войти через VK без виджета'});
+    button.onclick = async () => {
+        if (button.disabled || !currentWidget(host, generation)) return;
+        button.disabled = true;
+        try {
+            const config = await prepare('vk_login_prepare');
+            if (!currentWidget(host, generation)) return;
+            const url = new URL(config.url);
+            if (url.protocol !== 'https:' || !['id.vk.ru','id.vk.com'].includes(url.hostname) || url.username || url.password)
+                throw new Error('Некорректный адрес VK ID.');
+            location.assign(url.href);
+        } catch (error) { authStatus(error.message); }
+        finally { button.disabled = false; }
+    };
+    return button;
 }
-function socialWidgets(auth){
-    const telegram=providerHost('Telegram',auth.tg_configured);
-    const vk=providerHost('VK ID',auth.vk_configured);
-    telegram.dataset.provider='telegram';vk.dataset.provider='vk';
-    const group=el('div',{className:'auth-provider-widgets'},!auth.telegram?telegram:null,!auth.vk?vk:null);
-    const generation=++widgetGeneration;
-    // Sequential preparation prevents two temporary browser sessions racing.
-    queueMicrotask(async()=>{
-        if(auth.tg_configured&&!auth.telegram&&currentWidget(telegram,generation)){
-            try{await mountTelegram(telegram,generation);}catch(error){widgetFailure(telegram,'Telegram',error);}
-        }
-        if(auth.vk_configured&&!auth.vk&&currentWidget(vk,generation)){
-            try{await mountVK(vk,generation);}catch(error){widgetFailure(vk,'VK ID',error);}
-        }
+async function mountVK(host, generation) {
+    // Offer a functional OAuth entry immediately, without waiting on a CDN.
+    const fallback = vkDirectButton(host, generation);
+    host.replaceChildren(fallback);
+    try {
+        const [config, sdk] = await Promise.all([prepare('vk_login_prepare'), vkSDK()]);
+        if (!currentWidget(host, generation) || fallback.disabled) return;
+        const widget = el('div', {className:'auth-vk-widget'});
+        host.replaceChildren(widget, vkDirectButton(host, generation, true));
+        sdk.Config.init({app:Number(config.app),redirectUrl:config.redirect_url,state:config.state,codeChallenge:config.code_challenge,
+            mode:sdk.ConfigAuthMode.Redirect,responseMode:sdk.ConfigResponseMode?.Redirect,scope:''});
+        vkInstance = new sdk.OneTap();
+        vkInstance.render({container:widget}).on(sdk.WidgetEvents.ERROR, () => {
+            if (!currentWidget(host, generation)) return;
+            host.replaceChildren(vkDirectButton(host, generation));
+        });
+    } catch (error) {
+        if (currentWidget(host, generation) && !fallback.disabled) host.replaceChildren(vkDirectButton(host, generation));
+    }
+}
+function socialWidgets(auth) {
+    const telegram = providerHost('Telegram', auth.tg_configured);
+    const vk = providerHost('VK ID', auth.vk_configured);
+    telegram.dataset.provider = 'telegram';
+    vk.dataset.provider = 'vk';
+    const group = el('div', {className:'auth-provider-widgets'}, !auth.telegram?telegram:null, !auth.vk?vk:null);
+    const generation = ++widgetGeneration;
+    queueMicrotask(() => {
+        if (auth.tg_configured && !auth.telegram && currentWidget(telegram, generation))
+            mountTelegram(telegram, generation).catch(error => widgetFailure(telegram, 'Telegram', error, generation));
+        if (auth.vk_configured && !auth.vk && currentWidget(vk, generation))
+            mountVK(vk, generation);
     });
     return group;
 }
