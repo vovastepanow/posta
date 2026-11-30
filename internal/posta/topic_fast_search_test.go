@@ -148,3 +148,11 @@ func TestCollectorTopicSearchPlanWithoutNativeSearch(t *testing.T) {
 		t.Fatalf("index-only collection introduced an exclusion as a search term: %+v", plan)
 	}
 }
+
+func TestOrdinaryPostSearchUsesExplicitSubjectWithoutModel(t *testing.T) {
+	query := "Робототехника + C++ ? без рекламы"
+	got := ordinaryPostSearchCandidates(query, nil)
+	if len(got) == 0 || got[0] != query || !slices.Contains(got, "Робототехника") || !slices.Contains(got, "C++") || slices.Contains(got, "без рекламы") {
+		t.Fatalf("ordinary search lost subject or searched exclusion alone: %v", got)
+	}
+}

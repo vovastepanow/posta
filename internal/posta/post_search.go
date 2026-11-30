@@ -376,7 +376,18 @@ var spacesAllRe = regexp.MustCompile(`\s+`)
 // only from a profile built for this exact intent, not historical entities.
 func (u *U) PostSearchCandidates(topic string) []string {
 	intent := collectorRetrievalQuery(topic, u.CurrentQuery(), true)
-	return literalPostSearchCandidates(intent, u.TopicProfileForPrompts(intent))
+	return ordinaryPostSearchCandidates(intent, u.TopicProfileForPrompts(intent))
+}
+
+func ordinaryPostSearchCandidates(intent string, profile *TopicProfile) []string {
+	// Preserve the literal intent first, but also search the explicit subject
+	// when there is no generated profile. Exclusions remain admission rules.
+	p := &TopicProfile{}
+	if profile != nil {
+		p.Queries = append(p.Queries, profile.Queries...)
+	}
+	p.Queries = append(p.Queries, queryPlanFallbackForMode(intent, true).RU...)
+	return literalPostSearchCandidates(intent, p)
 }
 
 func literalPostSearchCandidates(intent string, profile *TopicProfile) []string {
@@ -403,7 +414,7 @@ func literalPostSearchCandidates(intent string, profile *TopicProfile) []string 
 
 func (u *U) postSearchQueries(topic string) []string {
 	qs := u.PostSearchCandidates(topic)
-	pass, _ := KVUpdate(u.App, u.Ctx, "post_search:pass:"+repeatDigest(literalIntentKey(collectorRetrievalQuery(topic, u.CurrentQuery(), true))), 0, func(n int, _ bool) *int { n++; return &n })
+	pass, _ := KVUpdate(u.App, u.Ctx, "post_search:pass:v2:"+repeatDigest(u.ID+"\x00"+literalIntentKey(collectorRetrievalQuery(topic, u.CurrentQuery(), true))), 0, func(n int, _ bool) *int { n++; return &n })
 	r := DiscoveryRotate(qs, pass-1)
 	return r[:min(len(r), u.TInt("post_search_queries"))]
 }
@@ -803,31 +814,50 @@ type PostSearchResult struct {
 	Queries []string
 }
 
-// PostSearchCollect — все поиски постов за проход в пределах бюджета: YouTube, Telegram и VK по каждому запросу.
+// Select only enabled built-in routes. Ordinary collection no longer
+// serializes Telegram and VK behind slow YouTube date extraction.
+func ordinaryPostSearchBackends(enabled func(string) bool, memes bool) []SearchBackend {
+	var selected []SearchBackend
+	for _, b := range searchBackends() {
+		switch b.Name {
+		case "YouTube", "Telegram", "VK":
+		default:
+			continue
+		}
+		if !enabled(b.Tunable) {
+			continue
+		}
+		b.Terms = func(p QueryPlan) []string { return p.RU }
+		if b.Name == "YouTube" && memes {
+			b.Search = func(u *U, q string, _ int) ([]jx.M, bool, error) {
+				return u.postSearchYouTube(q, PostSearchLimit, true), false, nil
+			}
+		}
+		selected = append(selected, b)
+	}
+	return selected
+}
+
+// PostSearchCollect uses one deadline for all independent built-in routes.
 func (u *U) PostSearchCollect(topic string) PostSearchResult {
-	deadline := time.Now().Add(postSearchSeconds * time.Second)
 	res := PostSearchResult{By: map[string][]jx.M{PlatformTelegram: {}, PlatformRSS: {}, PlatformVK: {}}, Done: map[string]int{"youtube": 0, "telegram": 0, "vk": 0}}
+	backends := ordinaryPostSearchBackends(u.TBool, !u.openProfilesEnabled() && TopicNorm(topic) == TopicNorm(config.DefaultTopic))
+	if len(backends) == 0 || !u.Alive() {
+		return res
+	}
 	res.Queries = u.postSearchQueries(topic)
-	for _, q := range res.Queries {
-		if time.Now().After(deadline) || !u.Alive() {
-			break
-		}
-		res.Done["youtube"]++
-		res.By[PlatformRSS] = append(res.By[PlatformRSS], u.postSearchYouTube(q, PostSearchLimit, !u.openProfilesEnabled() && TopicNorm(topic) == TopicNorm(config.DefaultTopic))...)
-		if time.Now().After(deadline) {
-			break
-		}
-		res.Done["telegram"]++
-		res.By[PlatformTelegram] = append(res.By[PlatformTelegram], u.PostSearchTelegram(q, PostSearchLimit)...)
-		if time.Now().After(deadline) {
-			break
-		}
-		res.Done["vk"]++
-		res.By[PlatformVK] = append(res.By[PlatformVK], u.PostSearchVK(q, PostSearchLimit)...)
+	got, _, _, completed := u.searchEngineRunBackendsWithLimit(QueryPlan{RU: res.Queries}, 0, postSearchSeconds*time.Second, backends, len(res.Queries),
+		func(worker *U, b SearchBackend, q string, page int) ([]jx.M, string) {
+			// Each built-in adapter already manages its own cache and quota.
+			posts, _, err := b.Search(worker, q, page)
+			return posts, searchBackendResultStatus(b.Name, posts, err)
+		})
+	for name, n := range completed {
+		res.Done[strings.ToLower(name)] = n
 	}
 	// Native search candidates still undergo the full collector judgment.
 	// Keep a bounded fallback even if their text uses different wording.
-	res.By = rankQuerySearch(res.By, QueryPlan{RU: res.Queries}, u.TInt("content_max_age"),
+	res.By = rankQuerySearch(got, QueryPlan{RU: res.Queries}, u.TInt("content_max_age"),
 		func(item jx.M) bool { return u.UAItemBlocked(item) != "" }, true)
 	return res
 }

@@ -27,7 +27,11 @@ const searchPageRotate = 5
 
 // Deduplicate before rotation. The native adapters receive at most two
 // distinct queries, even if both language lists contain the same phrase.
-func nativeSearchTerms(list []string, off int) []string {
+func nativeSearchTerms(list []string, off int, limit ...int) []string {
+	n := 2
+	if len(limit) > 0 {
+		n = max(0, limit[0])
+	}
 	var distinct []string
 	seen := map[string]bool{}
 	for _, raw := range list {
@@ -39,7 +43,7 @@ func nativeSearchTerms(list []string, off int) []string {
 		}
 	}
 	terms := DiscoveryRotate(distinct, off)
-	return terms[:min(len(terms), 2)]
+	return terms[:min(len(terms), n)]
 }
 
 // searchBackends — все площадки поиска по запросу. Встроенные поиски оборачиваются тем же интерфейсом.
@@ -171,13 +175,20 @@ func (u *U) searchEngineRunObserved(plan QueryPlan, off int, budget time.Duratio
 }
 
 func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duration, backends []SearchBackend, call func(*U, SearchBackend, string, int) ([]jx.M, string)) (map[string][]jx.M, map[string]int, map[string]string) {
+	got, counts, statuses, _ := u.searchEngineRunBackendsWithLimit(plan, off, budget, backends, 2, call)
+	return got, counts, statuses
+}
+
+// Ordinary and explicit collection share the same cancellable backend runner.
+// Preserve the configured ordinary per-platform query limit.
+func (u *U) searchEngineRunBackendsWithLimit(plan QueryPlan, off int, budget time.Duration, backends []SearchBackend, limit int, call func(*U, SearchBackend, string, int) ([]jx.M, string)) (map[string][]jx.M, map[string]int, map[string]string, map[string]int) {
 	ctx, cancel := context.WithTimeout(u.Ctx, budget)
 	defer cancel()
 	groups := map[string][]SearchBackend{}
 	planned := map[string]int{}
 	var order []string
 	for _, b := range backends {
-		planned[b.Name] += len(nativeSearchTerms(b.Terms(plan), off))
+		planned[b.Name] += len(nativeSearchTerms(b.Terms(plan), off, limit))
 		// YouTube, news and vc/dtf share a result category, not a rate limit.
 		// Run them independently so a slow YouTube lookup cannot starve RSS.
 		group := b.Platform
@@ -193,7 +204,11 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 		plat, name, status string
 		posts              []jx.M
 	}
-	results := make(chan result, len(backends)*2+1)
+	capacity := 1
+	for _, n := range planned {
+		capacity += n
+	}
+	results := make(chan result, capacity)
 	var wg sync.WaitGroup
 	for _, plat := range order {
 		wg.Add(1)
@@ -202,7 +217,7 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 			worker := u.App.User(ctx, u.ID, u.log)
 			worker.run = u.run
 			for _, b := range list {
-				terms := nativeSearchTerms(b.Terms(plan), off)
+				terms := nativeSearchTerms(b.Terms(plan), off, limit)
 				page := 1
 				if b.Paged {
 					page = 1 + off%searchPageRotate
@@ -277,7 +292,7 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 		u.Log("Поиск: истёк общий бюджет; оставшиеся запросы отменены.")
 	}
 	u.Log("%s", searchCountsLine(plan, counts))
-	return got, counts, statuses
+	return got, counts, statuses, completed
 }
 
 // searchCountsLine — строка по площадкам для журнала прохода.

@@ -130,3 +130,23 @@ func TestAuthenticatedSearchCachesIsolateOwnersAtBothLayers(t *testing.T) {
 		t.Fatal("anonymous public search needlessly lost shared cache")
 	}
 }
+
+func TestOrdinarySearchIndependentRoutesAndConfiguredLimit(t *testing.T) {
+	backends := ordinaryPostSearchBackends(func(key string) bool { return key != "search_vk" }, false)
+	if len(backends) != 2 || backends[0].Name != "Telegram" || backends[1].Name != "YouTube" {
+		t.Fatalf("disabled route included: %v", len(backends))
+	}
+	u := (&App{}).User(context.Background(), "", nil)
+	queries := []string{"one", "two", "three", "four"}
+	got, _, statuses, completed := u.searchEngineRunBackendsWithLimit(QueryPlan{RU: queries}, 0, 100*time.Millisecond, backends, len(queries),
+		func(worker *U, b SearchBackend, q string, _ int) ([]jx.M, string) {
+			if b.Name == "YouTube" {
+				<-worker.Ctx.Done()
+				return nil, "unavailable"
+			}
+			return []jx.M{{"text": q}}, "ok"
+		})
+	if len(got[PlatformTelegram]) != 4 || completed["Telegram"] != 4 || statuses["Telegram"] != "ok" || statuses["YouTube"] != "unavailable" {
+		t.Fatalf("slow backend starved ordinary search: %v %v %v", got, statuses, completed)
+	}
+}
