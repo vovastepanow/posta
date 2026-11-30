@@ -108,12 +108,15 @@ func (a *App) HTTPGetStatus(raw string, timeout time.Duration, headers map[strin
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, resp.StatusCode, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, (64<<20)+1))
 	if err != nil {
 		return nil, resp.StatusCode, err
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, resp.StatusCode, fmt.Errorf("HTTP %d", resp.StatusCode)
+	if len(body) > 64<<20 {
+		return nil, resp.StatusCode, proxycore.ErrResponseTooLarge
 	}
 	return body, resp.StatusCode, nil
 }
@@ -155,8 +158,14 @@ func (a *App) HTTPPost(raw string, body []byte, contentType string, headers map[
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
-	return b, resp.StatusCode, err
+	b, err := io.ReadAll(io.LimitReader(resp.Body, (32<<20)+1))
+	if len(b) > 32<<20 {
+		return nil, resp.StatusCode, proxycore.ErrResponseTooLarge
+	}
+	if err != nil {
+		return nil, resp.StatusCode, err
+	}
+	return b, resp.StatusCode, nil
 }
 
 // HTTPPostJSON — POST JSON и разбор ответа в dest.
@@ -464,6 +473,13 @@ func (a *App) fetchPublicContext(parent context.Context, raw string, o FetchOpts
 	r.Status, r.Type = resp.StatusCode, strings.ToLower(resp.Header.Get("Content-Type"))
 	r.Location, r.LastModified = resp.Header.Get("Location"), resp.Header.Get("Last-Modified")
 	r.RetryAfter = resp.Header.Get("Retry-After")
+	// The caller needs redirect and retry headers, not the response bodies.
+	switch r.Status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther,
+		http.StatusTemporaryRedirect, http.StatusPermanentRedirect,
+		http.StatusNotModified, http.StatusTooManyRequests, http.StatusServiceUnavailable:
+		return r, nil
+	}
 	limited := io.LimitReader(resp.Body, o.MaxBytes+1)
 	var size int64
 	if o.Dest != "" {
