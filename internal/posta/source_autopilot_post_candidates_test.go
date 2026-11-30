@@ -186,3 +186,20 @@ func TestAutopilotAssessablePostCandidatesRotatesPostsWithinSource(t *testing.T)
 		t.Fatalf("stable listing starved later posts: %v", seen)
 	}
 }
+
+// Exclusions are applied before the bounded candidate window, not only
+// after selecting authors for expensive assessments.
+func TestAutopilotExcludedAuthorsDoNotOccupyDirectSlots(t *testing.T) {
+	at := time.Now().Unix()
+	posts := map[string][]jx.M{
+		PlatformTelegram: {
+			{"source_url": "https://t.me/blocked_digest", "url": "https://t.me/blocked_digest/1", "posted_at": at, "text": "Detailed public report"},
+			{"source_url": "https://t.me/allowed_digest", "url": "https://t.me/allowed_digest/1", "posted_at": at, "text": "Another public report"},
+		},
+	}
+	filtered := autopilotUnexcludedPosts(posts, map[string]bool{"telegram:blocked_digest": true})
+	got, _ := autopilotAssessablePostCandidates(filtered, at, 1, 0)
+	if len(got) != 1 || got[0].ID != "allowed_digest" || len(posts[PlatformTelegram]) != 2 {
+		t.Fatalf("excluded author took the review slot or input mutated: %v", got)
+	}
+}

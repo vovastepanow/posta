@@ -470,6 +470,45 @@ func (a *App) autopilotKnownSearchSources(ctx context.Context, job *autopilotJob
 	return known, rows.Err()
 }
 
+// Global profile exclusions must not consume index or direct-review slots.
+// Personal exclusions remain delivery policy, not shared discovery policy.
+func (a *App) autopilotSearchExclusions(ctx context.Context, job *autopilotJob) (map[string]bool, error) {
+	rows, err := a.DB.Pool.Query(ctx, `SELECT source_id FROM source_autopilot_overrides
+		WHERE scope=$1 AND topic_key=$2 AND owner_id='' AND decision='excluded'`, job.Scope, job.TopicKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	excluded := map[string]bool{}
+	for rows.Next() {
+		var source string
+		if err := rows.Scan(&source); err != nil {
+			return nil, err
+		}
+		excluded[source] = true
+	}
+	return excluded, rows.Err()
+}
+
+func autopilotUnexcludedPosts(posts map[string][]jx.M, excluded map[string]bool) map[string][]jx.M {
+	if len(excluded) == 0 {
+		return posts
+	}
+	out := map[string][]jx.M{}
+	for platform, items := range posts {
+		for _, post := range items {
+			author := PostSearchAuthor(post)
+			if author != nil {
+				if source, ok := autopilotCandidateID(*author); ok && excluded[source] {
+					continue
+				}
+			}
+			out[platform] = append(out[platform], post)
+		}
+	}
+	return out
+}
+
 // Rediscovered publishers still supply query attribution, but must not
 // satisfy the target for new sources and prevent later platforms from
 // being explored. The caller supplies topic-scoped known source IDs.
@@ -798,8 +837,12 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	}
 	stats["last_cached_feed_posts"] = cachedCount
 	job.Checkpoint = jx.Marshal(stats)
+	excluded, err := a.autopilotSearchExclusions(ctx, job)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	if !a.TopicIsRestricted(job.Topic) {
-		indexed := u.searchPublicInventory(job.Topic, func(string) bool { return true }, a.autopilotIndexVariants(job, query)...)
+		indexed := u.searchPublicInventory(job.Topic, func(source string) bool { return !excluded[source] }, a.autopilotIndexVariants(job, query)...)
 		for platform, items := range indexed {
 			posts[platform] = append(posts[platform], items...)
 		}
@@ -807,11 +850,12 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 	if ctx.Err() != nil {
 		return nil, nil, nil, ctx.Err()
 	}
-	return a.autopilotPrepareDirectCandidates(ctx, job, posts, query, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"))
+	return a.autopilotPrepareDirectCandidates(ctx, job, posts, query, limit, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn"), excluded)
 }
 
 // Shared staging logic for network discovery and cache-only backlog recovery.
-func (a *App) autopilotPrepareDirectCandidates(ctx context.Context, job *autopilotJob, posts map[string][]jx.M, query string, limit int, turn int64) ([]DiscoveryCandidate, []DiscoveryCandidate, []autopilotDirectCandidate, error) {
+func (a *App) autopilotPrepareDirectCandidates(ctx context.Context, job *autopilotJob, posts map[string][]jx.M, query string, limit int, turn int64, excluded map[string]bool) ([]DiscoveryCandidate, []DiscoveryCandidate, []autopilotDirectCandidate, error) {
+	posts = autopilotUnexcludedPosts(posts, excluded)
 	at := time.Now().Unix()
 	candidates, bySource := autopilotAssessablePostCandidates(posts, at, limit, turn)
 	nominations := autopilotPostSearchNominations(posts, query, at, min(8, limit), bySource)

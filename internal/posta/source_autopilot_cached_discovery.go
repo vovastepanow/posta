@@ -146,7 +146,11 @@ func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJo
 	if err := saveAutopilotCheckpoint(ctx, a.DB, job); err != nil {
 		return err
 	}
-	candidates, _, media, err := a.autopilotPrepareDirectCandidates(ctx, job, posts, job.Topic, autopilotDirectMaxPerRun*autopilotPostHintLimit, turn)
+	excluded, err := a.autopilotSearchExclusions(ctx, job)
+	if err != nil {
+		return err
+	}
+	candidates, _, media, err := a.autopilotPrepareDirectCandidates(ctx, job, posts, job.Topic, autopilotDirectMaxPerRun*autopilotPostHintLimit, turn, excluded)
 	if err != nil {
 		return err
 	}

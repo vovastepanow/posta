@@ -547,6 +547,10 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer d.Pool.Exec(context.Background(), `DELETE FROM source_autopilot_overrides WHERE scope=$1 AND topic_key=$2 AND source_id='telegram:citation_blocked' AND owner_id=''`, job.Scope, key)
+	excluded, err := a.autopilotSearchExclusions(ctx, job)
+	if err != nil || !excluded["telegram:citation_blocked"] || excluded[source] {
+		t.Fatalf("global discovery exclusions: %v %v", excluded, err)
+	}
 	for i := 0; i < 2; i++ {
 		if err := a.autopilotConsumeCitations(contextWithAutopilotLease(ctx, job), job); err != nil {
 			t.Fatal(err)
