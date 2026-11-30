@@ -1,0 +1,15 @@
+/* A small, passive build label shared by the app and public pages. */
+.server-version {
+    position: fixed;
+    right: max(12px, env(safe-area-inset-right));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    z-index: 20;
+    pointer-events: none;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--surface, #f5f1e6);
+    color: var(--muted, #777064);
+    font: 300 16px/1.3 system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}

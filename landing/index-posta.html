@@ -460,6 +460,8 @@ html.boom .giftbox .pb-in { animation: pbopen 2.2s both }
   .acts { grid-auto-flow: column }
 }
 </style>
+<link rel="stylesheet" href="../css/server-version.css?v=1">
+<script type="module" src="../js/server-version.js?v=1"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><pattern id="pm-dots" width="8" height="8" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.6" fill="#111" opacity=".22"/></pattern><radialGradient id="pm-glow"><stop offset="0" stop-color="#FFF6B0"/><stop offset=".55" stop-color="#FFDA1A" stop-opacity=".55"/><stop offset="1" stop-color="#FFDA1A" stop-opacity="0"/></radialGradient></defs><symbol id="i-ph" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M2 8.2C2 5.6 6.5 4 12 4s10 1.6 10 4.2v.9c0 .8-.6 1.4-1.4 1.4h-2.7c-.8 0-1.4-.6-1.4-1.4V8.4h-9v.7c0 .8-.6 1.4-1.4 1.4H3.4C2.6 10.5 2 9.9 2 9.1zM7.6 11h8.8l3.9 7.9c.4.9-.2 2.1-1.2 2.1H4.9c-1 0-1.6-1.2-1.2-2.1zM12 12.6a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 1 0 0-6.4zm0 2.1a1.1 1.1 0 1 1 0 2.2 1.1 1.1 0 1 1 0-2.2z"/></symbol></svg>
@@ -796,5 +798,6 @@ const tickCd = () => { const e = Math.floor((Date.now() - cdStart) / 1000); cds.
 tickCd(); setInterval(tickCd, 1000);
 document.querySelectorAll('.send').forEach(b => b.addEventListener('click', () => { b.textContent = '✓ В канале'; b.classList.add('sent'); }));
 </script>
+<span class="server-version" data-server-version aria-label="Версия сервера">Версия: …</span>
 </body>
 </html>

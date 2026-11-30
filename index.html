@@ -32,6 +32,8 @@
 <link rel="stylesheet" data-app-style="css/home.css?v=owner-panels-1" media="not all">
 <script type="module" src="js/public-entry.js?v=auth-dialog-3"></script>
 <script>setTimeout(() => document.getElementById('app-loading')?.classList.add('is-done'), 20000);</script>
+<link rel="stylesheet" href="css/server-version.css?v=1">
+<script type="module" src="js/server-version.js?v=1"></script>
 </head>
 <body>
 <div id="app-loading" class="app-loading" role="status" aria-label="Загрузка приложения"><span class="spinner spinner-lg"></span><span class="app-loading-text">Загрузка…</span></div>
@@ -955,5 +957,6 @@
   </div>
 
 
+<span class="server-version" data-server-version aria-label="Версия сервера">Версия: …</span>
 </body>
 </html>

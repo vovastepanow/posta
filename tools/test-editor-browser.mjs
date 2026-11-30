@@ -9,6 +9,10 @@ const server=createServer(async(req,res)=>{
     try{
         const p=new URL(req.url,'http://localhost').pathname;
         if(p==='/'){res.setHeader('Content-Type','text/html; charset=utf-8');return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css?v=style-split-1"><link rel="stylesheet" href="/css/app-dialogs.css?v=style-split-1"><link rel="stylesheet" href="/css/app-calendar.css?v=style-split-1"><link rel="stylesheet" href="/css/app-components.css?v=style-split-1"></head><body></body></html>');}
+        if(p==='/server-version'){
+            res.setHeader('Content-Type','application/json');
+            return res.end(JSON.stringify({revision:'069f80b'}));
+        }
         if(p==='/public-test'){
             res.setHeader('Content-Type','text/html; charset=utf-8');
             return res.end(await readFile(path.join(root,'index.html'),'utf8'));
@@ -851,6 +855,8 @@ try{
     await publicPage.goto(baseURL+'/public-test');
     await publicPage.getByRole('button',{name:'Открыть Posta без регистрации'}).waitFor({state:'visible'});
     await publicPage.waitForFunction(()=>!document.getElementById('guest-enter').disabled);
+    await publicPage.locator('[data-server-version]').filter({hasText:'Версия: 069f80b'}).waitFor({state:'visible'});
+    assert.equal(await publicPage.locator('[data-server-version]').evaluate(e=>getComputedStyle(e).fontSize),'16px');
     assert.ok(await publicPage.locator('#public-auth h1').isVisible());
     assert.equal(await publicPage.locator('.studio.is-app').isVisible(),false);
     assert.ok(!publicRequests.some(p=>/\/(main|editor|calendar|account)\.js$/.test(p)),JSON.stringify(publicRequests));
@@ -900,6 +906,7 @@ try{
     await bootPage.goto(baseURL+'/public-test');
     await bootPage.waitForFunction(()=>document.querySelector('.studio.is-app')?.hidden===false && document.querySelector('#public-auth')?.hidden===true && (!document.getElementById('app-loading') || document.getElementById('app-loading').classList.contains('is-done')),null,{timeout:10000});
     assert.ok(staleModuleServed);
+    await bootPage.locator('[data-server-version]').filter({hasText:'Версия: 069f80b'}).waitFor({state:'visible'});
     assert.equal(await bootPage.locator('#console-mini').isVisible(),false);
     assert.equal(await bootPage.locator('#live-panel').isVisible(),false);
     assert.equal(await bootPage.locator('[data-tab="rejected-tab"]').isVisible(),false);
