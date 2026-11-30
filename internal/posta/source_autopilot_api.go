@@ -859,8 +859,9 @@ func (u *U) SourceAutopilotDemandSave(topic, mode string, rate, horizon float64)
 	// active mode must not bypass a real worker backoff.
 	var previousMode string
 	var wasPaused bool
-	previousErr := u.DB.Pool.QueryRow(u.Ctx, `SELECT mode,paused FROM source_autopilot_demands
-		WHERE user_id=$1 AND topic_key=$2`, u.ID, autopilotTopicKey(topic)).Scan(&previousMode, &wasPaused)
+	var previousRate, previousHorizon float64
+	previousErr := u.DB.Pool.QueryRow(u.Ctx, `SELECT mode,paused,posts_per_day,horizon_days FROM source_autopilot_demands
+		WHERE user_id=$1 AND topic_key=$2`, u.ID, autopilotTopicKey(topic)).Scan(&previousMode, &wasPaused, &previousRate, &previousHorizon)
 	if previousErr != nil && !errors.Is(previousErr, pgx.ErrNoRows) {
 		return previousErr
 	}
@@ -871,9 +872,19 @@ func (u *U) SourceAutopilotDemandSave(topic, mode string, rate, horizon float64)
 		}
 		return err
 	}
-	if mode == "off" || (mode == "auto" && rate == 0) || (previousErr == nil && previousMode == mode && !wasPaused) {
+	if mode == "off" || (mode == "auto" && rate == 0) {
 		return nil
 	}
+	increased := mode == "auto" && (rate > previousRate || rate*horizon > previousRate*previousHorizon)
+	if previousErr == nil && previousMode == mode && !wasPaused && !increased {
+		return nil
+	}
+	return u.wakeHealthyAutopilotDemand(topic, mode)
+}
+
+// A newly active or increased demand should use already prepared content
+// promptly, without erasing a failed worker's real backoff.
+func (u *U) wakeHealthyAutopilotDemand(topic, mode string) error {
 	scope, kind, setting := autopilotModeRoute(mode)
 	// Respect a persisted administrator disable; the response explicitly
 	// exposes that switch so users see why no job was started.
@@ -928,12 +939,28 @@ func (u *U) SourceAutopilotRequest(topic string) error {
 }
 
 func (u *U) SourceAutopilotPause(topic string, paused bool) error {
-	tag, err := u.DB.Pool.Exec(u.Ctx, `UPDATE source_autopilot_demands SET paused=$3,updated_at=$4 WHERE user_id=$1 AND topic_key=$2 AND mode<>'off'`, u.ID, autopilotTopicKey(topic), paused, now())
+	key := autopilotTopicKey(topic)
+	var mode string
+	var rate float64
+	err := u.DB.Pool.QueryRow(u.Ctx, `UPDATE source_autopilot_demands SET paused=$3,updated_at=$4
+		WHERE user_id=$1 AND topic_key=$2 AND mode<>'off' AND paused<>$3
+		RETURNING mode,posts_per_day`, u.ID, key, paused, now()).Scan(&mode, &rate)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var exists bool
+		if err := u.DB.Pool.QueryRow(u.Ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_demands
+			WHERE user_id=$1 AND topic_key=$2 AND mode<>'off')`, u.ID, key).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			return NotFound("Включённая тема автопилота не найдена.")
+		}
+		return nil // repeated pause/resume is idempotent
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return NotFound("Включённая тема автопилота не найдена.")
+	if !paused && (mode != "auto" || rate > 0) {
+		return u.wakeHealthyAutopilotDemand(topic, mode)
 	}
 	return nil
 }

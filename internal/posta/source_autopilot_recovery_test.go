@@ -165,4 +165,27 @@ func TestAutopilotRecoversStaleFailuresWithoutBypassingQuotaPostgres(t *testing.
 	if got := next(); got > time.Now().Add(2*time.Minute).Unix() {
 		t.Fatalf("newly active demand left sleeping: %d", got)
 	}
+	u := a.User(ctx, owner, nil)
+	change(true, "")
+	if err := u.SourceAutopilotDemandSave(topic, "auto", 5, 3); err != nil || next() != future {
+		t.Fatalf("unchanged demand awakened healthy job: %v", err)
+	}
+	if err := u.SourceAutopilotDemandSave(topic, "auto", 5, 6); err != nil || next() > time.Now().Add(2*time.Minute).Unix() {
+		t.Fatalf("increased reserve did not wake healthy job: %v", err)
+	}
+	change(true, errAutopilotBudgetExhausted.Error())
+	if err := u.SourceAutopilotDemandSave(topic, "auto", 6, 6); err != nil || next() != future {
+		t.Fatalf("increased reserve bypassed quota backoff: %v", err)
+	}
+	change(true, "")
+	if err := u.SourceAutopilotPause(topic, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.SourceAutopilotPause(topic, false); err != nil || next() > time.Now().Add(2*time.Minute).Unix() {
+		t.Fatalf("resumed demand left sleeping: %v", err)
+	}
+	change(true, "")
+	if err := u.SourceAutopilotPause(topic, false); err != nil || next() != future {
+		t.Fatalf("repeated resume awakened healthy job: %v", err)
+	}
 }
