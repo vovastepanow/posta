@@ -20,7 +20,7 @@ branch="$(git branch --show-current)"
 case "$branch" in main|development) ;; *) fail "Expected main or development." ;; esac
 # Switching before this shared updater is installed would strand the old
 # cron script on a branch it does not understand.
-git show HEAD:deploy/auto-update.sh | grep -q 'deployment_branch "' || fail "First let the normal main updater deploy the branch-aware updater."
+git show HEAD:deploy/auto-update.sh | grep 'deployment_branch "' >/dev/null || fail "First let the normal main updater deploy the branch-aware updater."
 [ "$(cat "$HOME/.posta-auto-update-deployed" 2>/dev/null || true)" = "$current" ] || fail "Current revision is not confirmed deployed; let the normal updater finish."
 git fetch --quiet origin refs/heads/development:refs/remotes/origin/development
 git merge-base --is-ancestor "$current" refs/remotes/origin/development || fail "Local revision is not an ancestor of development; manual review required."
