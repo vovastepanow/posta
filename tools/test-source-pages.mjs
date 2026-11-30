@@ -15,7 +15,7 @@ const controller = new AbortController();
 await assert.rejects(collectSourcePages(async () => { controller.abort(); return { sources: [] }; }, { signal: controller.signal }), { name: 'AbortError' });
 console.log('Source pagination checks passed.');
 
-import { autopilotSourceIdentity, autopilotExportSafeValue, autopilotExportSourcesForTopic } from '../js/source-autopilot-model.js';
+import { autopilotSourceIdentity, autopilotExportSafeValue, autopilotExportSourcesForTopic, autopilotDiagnosticReport } from '../js/source-autopilot-model.js';
 assert.equal(autopilotSourceIdentity('telegram:sample_channel').url, 'https://t.me/sample_channel');
 assert.equal(autopilotSourceIdentity('vk:invalid/name').url, '');
 assert.equal(autopilotSourceIdentity('rss:https://api.vc.ru/feed?subsitesids=123').display, 'Раздел vc.ru · #123');
@@ -30,3 +30,13 @@ assert.equal(exported.counts.active, 2);
 assert.equal(exported.with_post_evidence, 1);
 assert.equal(exported.without_post_evidence, 1);
 console.log('Autopilot source identity and export snapshot checks passed');
+
+const diagnostic = JSON.parse(autopilotDiagnosticReport({ topics: [
+    { topic:'new', last_unique_source_candidates:3, last_new_source_candidates:2, last_known_source_candidates:1, last_search_source_ids:['private-identity'] },
+    { topic:'historical', last_source_candidates:5 },
+] }));
+assert.equal(diagnostic.topics[0].last_unique_source_candidates, 3);
+assert.equal(diagnostic.topics[0].last_new_source_candidates, 2);
+assert.equal(diagnostic.topics[0].last_known_source_candidates, 1);
+assert.equal(diagnostic.topics[0].last_search_source_ids, undefined);
+assert.equal(diagnostic.topics[1].last_new_source_candidates, undefined);

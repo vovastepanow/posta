@@ -68,3 +68,19 @@ func TestSearchBackendResultStatus(t *testing.T) {
 		t.Fatal("missing posts array is not a valid empty result")
 	}
 }
+
+func TestAutopilotDiscoveryIdentitiesCountNovelUniquePublishers(t *testing.T) {
+	candidates := []DiscoveryCandidate{
+		{Platform: PlatformTelegram, ID: "KnownChannel"},
+		{Platform: PlatformTelegram, ID: "knownchannel"},
+		{Platform: PlatformTelegram, ID: "NewChannel"},
+		{Platform: PlatformVK, ID: "NewChannel"},
+		{Platform: PlatformTelegram, ID: "invalid/bot"},
+		{Platform: PlatformVK, ID: "newchannel"},
+	}
+	ids, novel := autopilotDiscoveryIdentities(candidates, map[string]bool{"telegram:knownchannel": true})
+	want := []string{"telegram:knownchannel", "telegram:newchannel", "vk:newchannel"}
+	if !jx.Equal(ids, want) || novel != 2 {
+		t.Fatalf("identities=%v new=%d, want %v and 2", ids, novel, want)
+	}
+}

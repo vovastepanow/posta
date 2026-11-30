@@ -123,7 +123,11 @@ function renderAutopilot(data, force = false) {
             copy.addEventListener('click', () => copyAutopilotSection(topic, state, copy));
             return el('div', { className: 'autopilot-metric-group' }, metric, copy);
         };
-        const found = Number(topic.last_source_candidates || 0);
+        const hasIdentityCounts = Number.isFinite(topic.last_unique_source_candidates);
+        const found = Number((hasIdentityCounts ? topic.last_unique_source_candidates : topic.last_source_candidates) || 0);
+        const discoveryCounts = hasIdentityCounts
+            ? ' · ' + number(topic.last_new_source_candidates) + ' новых, ' + number(topic.last_known_source_candidates) + ' уже известных'
+            : '';
         const totalChecked = Number(topic.direct_reviewed_total || 0);
         const failure = failureNames[topic.failure];
         const staleError = failure ? el('p', { className: 'autopilot-alert', textContent:
@@ -141,7 +145,7 @@ function renderAutopilot(data, force = false) {
                 sourceStat('Отклонено', sourcesRejected, 'Проверенные отрицательные решения', 'rejected')),
             el('div', { className: 'autopilot-pipeline', 'aria-label': 'Этапы подбора источников' },
                 phase('1. Поиск', topic.last_search_at ? number(found) + ' кандидатов' : 'Нет данных',
-                    topic.last_search_at ? 'Последний поиск: ' + dateTime(topic.last_search_at) +
+                    topic.last_search_at ? 'Последний поиск: ' + dateTime(topic.last_search_at) + discoveryCounts +
                         ' · площадки: ' + number(topic.last_backends_ok) + ' с результатами, ' +
                         number(topic.last_backends_empty) + ' пустых, ' + number(topic.last_backends_unavailable) + ' недоступны · ' + number(topic.last_cached_feed_posts) + ' постов из ранее прочитанных лент'
                         : 'Поиск ещё не проводился', activePhase === 'search' ? 'active' : topic.last_search_at ? 'done' : 'waiting'),

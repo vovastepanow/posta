@@ -145,6 +145,8 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	var searchErr error
 	var sourceSearchCount, directSourceCount, enabledBackends int
 	var lastSearchSourceIDs []string
+	var newSourceCount int
+	var sourceIdentityCountsAvailable bool
 	var statuses map[string]string
 	directAttempted := false
 	searchOutcome := "not_started"
@@ -226,16 +228,8 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 				candidates = append(candidates, candidate)
 			}
 		}
-		seenSources := map[string]bool{}
-		lastSearchSourceIDs = []string{}
-		for _, candidate := range candidates {
-			id, ok := autopilotCandidateID(candidate)
-			if !ok || seenSources[id] {
-				continue
-			}
-			seenSources[id] = true
-			lastSearchSourceIDs = append(lastSearchSourceIDs, id)
-		}
+		lastSearchSourceIDs, newSourceCount = autopilotDiscoveryIdentities(candidates, known)
+		sourceIdentityCountsAvailable = true
 		// The other discovery path can still provide candidates when the
 		// model or a public-post backend is unavailable. Preserve the error
 		// for the worker diagnostics rather than treating it as a mismatch.
@@ -271,6 +265,16 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	autopilotRecordDiscoveryMetrics(job, sourceSearchCount, directSourceCount, enabledBackends, searchOutcome, time.Now().Unix(), statuses)
 	metrics := jx.Unmarshal(job.Checkpoint)
 	metrics["last_search_source_ids"] = lastSearchSourceIDs
+	if sourceIdentityCountsAvailable {
+		metrics["last_unique_source_candidates"] = len(lastSearchSourceIDs)
+		metrics["last_new_source_candidates"] = newSourceCount
+		metrics["last_known_source_candidates"] = len(lastSearchSourceIDs) - newSourceCount
+	} else {
+		// An unsuccessful snapshot cannot be reported as zero new sources.
+		delete(metrics, "last_unique_source_candidates")
+		delete(metrics, "last_new_source_candidates")
+		delete(metrics, "last_known_source_candidates")
+	}
 	job.Checkpoint = jx.Marshal(metrics)
 	if checkpointErr := saveAutopilotCheckpoint(ctx, a.DB, job); checkpointErr != nil {
 		return checkpointErr
@@ -355,6 +359,27 @@ func autopilotDiscoveryOutcome(backends, sourceCount, directCount int, observed,
 		return "unavailable"
 	}
 	return "empty"
+}
+
+// Count unique validated publisher identities across all search paths,
+// rather than raw backend hits. Novelty is relative to the pre-search
+// registry and exclusions of this exact topic, not approval or admission.
+func autopilotDiscoveryIdentities(candidates []DiscoveryCandidate, known map[string]bool) ([]string, int) {
+	ids := []string{}
+	seen := map[string]bool{}
+	novel := 0
+	for _, candidate := range candidates {
+		id, ok := autopilotCandidateID(candidate)
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+		if !known[id] {
+			novel++
+		}
+	}
+	return ids, novel
 }
 
 func autopilotRecordDiscoveryMetrics(job *autopilotJob, sourceCount, directCount, backends int, outcome string, at int64, statuses map[string]string) {
