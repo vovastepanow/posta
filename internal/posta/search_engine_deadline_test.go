@@ -150,3 +150,18 @@ func TestOrdinarySearchIndependentRoutesAndConfiguredLimit(t *testing.T) {
 		t.Fatalf("slow backend starved ordinary search: %v %v %v", got, statuses, completed)
 	}
 }
+
+func TestOrdinarySearchBackendPanicDoesNotStopOtherRoutes(t *testing.T) {
+	u := (&App{}).User(context.Background(), "", func(string) {})
+	terms := func(QueryPlan) []string { return []string{"one"} }
+	backends := []SearchBackend{{Name: "broken", Platform: "broken", Terms: terms}, {Name: "working", Platform: "working", Terms: terms}}
+	got, _, statuses, _ := u.searchEngineRunBackendsWithLimit(QueryPlan{}, 0, time.Second, backends, 1, func(_ *U, b SearchBackend, _ string, _ int) ([]jx.M, string) {
+		if b.Name == "broken" {
+			panic("test parser failure")
+		}
+		return []jx.M{{"text": "found"}}, "ok"
+	})
+	if len(got["working"]) != 1 || statuses["working"] != "ok" || statuses["broken"] != "unavailable" {
+		t.Fatalf("backend failure was not isolated: %v %v", got, statuses)
+	}
+}

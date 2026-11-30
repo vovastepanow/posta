@@ -264,6 +264,14 @@ func (a *App) autopilotAssessDirectPostsWith(ctx context.Context, job *autopilot
 		if a.KVGet(ctx, autopilotDirectSeenKey(job.TopicKey, source, postHash, revision), &assessed) && assessed {
 			continue
 		}
+		// The same complete text and exact intent may already have a
+		// feed verdict. Only completed negatives are reused here; a
+		// positive without a saved result still needs repair/assessment.
+		if exists, eligible, err := a.autopilotCachedPostEvidence(ctx, job, source, postHash, post); err != nil {
+			return err
+		} else if exists && !eligible {
+			continue
+		}
 		posts = append(posts, post)
 		texts = append(texts, AnalysisText(post))
 		sources = append(sources, source)

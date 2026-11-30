@@ -181,6 +181,16 @@ func (u *U) searchEngineRunBackends(plan QueryPlan, off int, budget time.Duratio
 
 // Ordinary and explicit collection share the same cancellable backend runner.
 // Preserve the configured ordinary per-platform query limit.
+func callSearchBackendSafely(worker *U, b SearchBackend, q string, page int, call func(*U, SearchBackend, string, int) ([]jx.M, string)) (posts []jx.M, status string) {
+	defer func() {
+		if r := recover(); r != nil {
+			worker.Log("Поиск «%s»: %s — ошибка, пропускаю: %v", q, b.Name, r)
+			posts, status = nil, "unavailable"
+		}
+	}()
+	return call(worker, b, q, page)
+}
+
 func (u *U) searchEngineRunBackendsWithLimit(plan QueryPlan, off int, budget time.Duration, backends []SearchBackend, limit int, call func(*U, SearchBackend, string, int) ([]jx.M, string)) (map[string][]jx.M, map[string]int, map[string]string, map[string]int) {
 	ctx, cancel := context.WithTimeout(u.Ctx, budget)
 	defer cancel()
@@ -226,7 +236,7 @@ func (u *U) searchEngineRunBackendsWithLimit(plan QueryPlan, off int, budget tim
 					if ctx.Err() != nil {
 						return
 					}
-					posts, status := call(worker, b, q, page)
+					posts, status := callSearchBackendSafely(worker, b, q, page, call)
 					if ctx.Err() != nil {
 						return
 					}

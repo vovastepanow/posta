@@ -187,6 +187,42 @@ func autopilotRotateMediaReview(posts []jx.M, pass int) []jx.M {
 	return rotated
 }
 
+// Before allocating an image/video attempt, skip already assessed media
+// that needs neither a new verdict nor local file recovery. A cache miss or
+// obsolete revision must still reach the bounded assessment/repair path.
+func (a *App) autopilotCachedMediaReview(ctx context.Context, job *autopilotJob, source string, post jx.M) (bool, bool, error) {
+	hash := repeatDigest(CandidatePostKey(post))
+	exists, eligible, err := a.autopilotCachedPostEvidence(ctx, job, source, hash, post)
+	if err != nil || !exists {
+		return false, false, err
+	}
+	if !eligible || job.Scope != autopilotAutoScope {
+		return true, eligible, nil
+	}
+	var raw, proof []byte
+	err = a.DB.Pool.QueryRow(ctx, `SELECT r.post,r.analysis FROM source_autopilot_content_results r
+		WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4 AND policy_version=$5
+		AND input_revision=posta_autopilot_input_revision($6::jsonb)
+		AND assessed_at >= `+autopilotFullRecheckEpochSQL+` AND `+autopilotCurrentContentRevisionSQL,
+		job.Scope, job.TopicKey, source, hash, TopicProfileVersion, jx.Marshal(post)).Scan(&raw, &proof)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	saved, analysis := jx.Unmarshal(raw), jx.Unmarshal(proof)
+	if !PostItemHasMedia(saved) || !autopilotSavedMediaReady(saved, analysis, a.MediaExisting) ||
+		(PostItemHasVideo(saved) && a.MediaExisting(jx.Str(saved, "image_local")) == "") {
+		return false, false, nil
+	}
+	if album, _ := completePostAlbum(post); len(album) > 1 &&
+		jx.Str(analysis, "album_input_key") != autopilotAlbumInputKey(post, album) {
+		return false, false, nil
+	}
+	return true, true, nil
+}
+
 // assessAutopilotPublicPosts records completed public analyses. A video
 // remains unknown unless both its storyboard and full classification succeed.
 func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob, source string, posts []jx.M) error {
@@ -235,6 +271,15 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			entry["outcome"] = "reused_direct_assessment"
 			entry["cached_eligible"] = true
 			continue
+		}
+		if PostItemHasMedia(post) {
+			if cached, eligible, err := a.autopilotCachedMediaReview(ctx, job, source, post); err != nil {
+				return err
+			} else if cached {
+				entry["outcome"] = "already_assessed"
+				entry["cached_eligible"] = eligible
+				continue
+			}
 		}
 		if album, _ := completePostAlbum(post); len(album) > 1 {
 			entry["outcome"] = "complete_album_deferred"

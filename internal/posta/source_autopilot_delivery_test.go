@@ -210,6 +210,28 @@ func TestAutopilotDeliversContentPerOwnerPostgres(t *testing.T) {
 	if handled, err := a.refreshAutopilotMedia(contextWithAutopilotLease(ctx, job), job, source, repeatDigest(CandidatePostKey(verifiedPost)), verifiedPost, false); err != nil || !handled {
 		t.Fatalf("existing immutable cache was not reused: %v %v", handled, err)
 	}
+	mediaHash := repeatDigest(CandidatePostKey(verifiedPost))
+	evidence := autopilotPostEvidence{InputSnapshot: verifiedPost, PostHash: mediaHash, ContentHash: "image:" + hex.EncodeToString(sum[:]), PublishedAt: at.Unix(), ObservedAt: at.Unix(), Relevant: true, Eligible: true}
+	if err := recordAutopilotPostEvidence(ctx, d, job, source, evidence); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Pool.Exec(ctx, "DELETE FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4", job.Scope, key, source, mediaHash)
+	if cached, eligible, err := a.autopilotCachedMediaReview(ctx, job, source, verifiedPost); err != nil || !cached || !eligible {
+		t.Fatalf("ready media used an assessment slot: %v %v %v", cached, eligible, err)
+	}
+	changed := jx.Merge(verifiedPost, jx.M{"text": "different editorial input"})
+	if cached, _, err := a.autopilotCachedMediaReview(ctx, job, source, changed); err != nil || cached {
+		t.Fatalf("changed media revision incorrectly cached: %v %v", cached, err)
+	}
+	if _, err := d.Pool.Exec(ctx, "UPDATE source_autopilot_content_results SET post=post||'{\"image_local\":\"/media/missing-test.png\"}'::jsonb WHERE scope=$1 AND topic_key=$2 AND post_hash=$3", job.Scope, key, mediaHash); err != nil {
+		t.Fatal(err)
+	}
+	if cached, _, err := a.autopilotCachedMediaReview(ctx, job, source, verifiedPost); err != nil || cached {
+		t.Fatalf("missing media did not retain its repair slot: %v %v", cached, err)
+	}
+	if _, err := d.Pool.Exec(ctx, "DELETE FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4", job.Scope, key, source, mediaHash); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = d.Pool.Exec(ctx, `DELETE FROM source_autopilot_content_results WHERE scope=$1 AND topic_key=$2 AND post_hash=$3`, job.Scope, key, repeatDigest(CandidatePostKey(verifiedPost))); err != nil {
 		t.Fatal(err)
 	}

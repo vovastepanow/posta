@@ -174,7 +174,15 @@ func TestAutopilotDirectDeliversWithoutApprovedSourcePostgres(t *testing.T) {
 	analysis := jx.M{"advertising": false, "relevance": 95, "topic_match": true, "model": "test", "description": "Содержательная публикация", "why_relevant": "Соответствует теме", "tags": []any{}}
 	defer a.KVDelete(context.Background(), autopilotPostHintKey(key, source))
 	defer a.KVDelete(context.Background(), autopilotDirectSeenKey(key, source, repeatDigest(CandidatePostKey(post))))
-	if err := a.autopilotStagePublicPosts(ctx, job, source, []jx.M{post}); err != nil {
+	negative := jx.Merge(post, jx.M{"url": "https://t.me/marketing_digest/1336", "text": "Пост не имеет отношения к запросу."})
+	negativeHash := repeatDigest(CandidatePostKey(negative))
+	defer d.Pool.Exec(ctx, "DELETE FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND post_hash=$4", job.Scope, key, source, negativeHash)
+	if err := recordAutopilotPostEvidence(ctx, d, job, source, autopilotPostEvidence{
+		InputSnapshot: negative, PostHash: negativeHash, PublishedAt: jx.Int(negative, "posted_at"), ObservedAt: now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.autopilotStagePublicPosts(ctx, job, source, []jx.M{negative, post}); err != nil {
 		t.Fatal(err)
 	}
 	modelCalls := 0
