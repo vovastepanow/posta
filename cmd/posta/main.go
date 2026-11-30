@@ -36,7 +36,7 @@ const usage = `posta — сервер и служебные команды Posta
   import-sqlite <файл> <id владельца> перенести данные из прежней базы SQLite в пустой Postgres
   seed-rss                           добавить проверенные тематические RSS-ленты
   user-password <id|логин> [логин]   новый пароль профиля (печатается); с логином — заодно задать логин
-  owner <id> [--remove]              владелец: админка, радар, бета-соцсети (без id — список)
+  owner <id|логин> [--remove]              владелец: админка, радар, бета-соцсети (без id — список)
   login-bot <токен> <имя бота>       бот входа через Telegram
   login-bot-from-channel <id>        бот входа — токен бота первого канала профиля
   adult-allow <id> on|off            18+ для профиля
@@ -251,6 +251,15 @@ func command(ctx context.Context, cfg config.Server, args []string) error {
 			return nil
 		}
 		uid, remove := args[1], flag(args, "--remove")
+		if !posta.IsValidUserID(uid) {
+			login, err := posta.CredentialsLoginNormalize(uid)
+			if err != nil {
+				return err
+			}
+			if err := a.DB.Pool.QueryRow(ctx, `SELECT id FROM users WHERE login = $1`, login).Scan(&uid); err != nil {
+				return errors.New("нет профиля с таким логином")
+			}
+		}
 		if !a.UserExists(ctx, uid) {
 			return errors.New("нет такого пользователя")
 		}

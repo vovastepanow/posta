@@ -1,0 +1,15 @@
+# Public accounts (posta.rocks)
+
+Set `POSTA_PUBLIC_URL=https://posta.rocks` in the server configuration and terminate TLS at the reverse proxy. Forward the original Host and append the actual client IP to X-Forwarded-For; do not serve the checkout or private data directly. The Go service should listen only on loopback. Existing `admin:owners` user IDs retain administrator rights; a new account is never promoted automatically.
+
+The registration switch is in Administration → Users. New registrations are enabled by default, but an explicitly stored disabled setting remains respected. The public application requires a registered identity, not merely an anonymous session. Password registration uses the existing users and sessions tables; passwords are bcrypt hashes and cookies contain random tokens only. Sessions expire after 30 days or 14 days of inactivity. Telegram/VK remain optional, dependent on server configuration.
+
+## Owner setup (server operator only)
+
+From the application directory, using the same environment and database as the running service:
+
+- `bin/posta owner` lists existing owner IDs.
+- For an existing owner with no usable password, `bin/posta user-password <owner-id> <login>` sets a new generated password; keep it private and change it in the account screen. Do not send it over chat.
+- If no owner exists, register your own account, then run `bin/posta owner <login>` locally on the server to grant rights. No public admin bootstrap or shared default password exists.
+
+Email/phone verification, email password recovery and MFA are not implemented. Until a verified recovery channel exists, password recovery requires the trusted server operator or a previously linked supported identity. The reverse proxy should also rate-limit public authentication endpoints and prevent direct access to private files.

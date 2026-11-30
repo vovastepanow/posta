@@ -3,7 +3,7 @@ import { $, DEBUG_MODE, api, el, initializeCore, log, show, startTabSession, swi
 import { initializeImageViewer } from './viewer.js';
 import { initializeContentTab, loadCurrentItem } from './content.js';
 import { initializeSourceTab } from './sources.js?v=source-tools-13';
-import { consumeReferralLink, consumeVkRedirectResult, initializeAccountTab, openAccountSection, openNewItemEditor } from './account.js';
+import { consumeReferralLink, consumeVkRedirectResult, initializeAccountTab, openAccountSection, openNewItemEditor, renderAuth } from './account.js';
 import { initializeTabs } from './tabs.js';
 import { loadProfileSummary, showPlan, showProfile } from './profile.js';
 import { initializeRadarTab } from './radar.js';
@@ -75,6 +75,28 @@ function initializeDebugMode() {
     $('debug-reset-button').onclick = () => api('debug_reset', { body: null }).then(() => loadCurrentItem()).catch(e => log(`Ошибка сброса демо: ${e.message}`));
 }
 
+async function requireAccount() {
+    const gate = $('public-auth');
+    const app = document.querySelector('.studio.is-app');
+    try {
+        const auth = await api('auth_status');
+        if (!auth.required || auth.logged_in) {
+            app.hidden = false;
+            gate.hidden = true;
+            return true;
+        }
+        $('public-auth-body').replaceChildren(renderAuth({ ...auth, no_profile: true }));
+    } catch (error) {
+        $('public-auth-body').replaceChildren(el('p', { role: 'alert', textContent: 'Не удалось проверить вход. ' + error.message }),
+            el('button', { className: 'primary-button', type: 'button', textContent: 'Повторить', onclick: () => location.reload() }));
+    }
+    app.hidden = true;
+    gate.hidden = false;
+    $('app-loading')?.remove();
+    return false;
+}
+
+if (await requireAccount()) {
 initializeCore();
 initializeImageViewer();
 initializeContentTab({ onAddItem: openNewItemEditor });
@@ -157,3 +179,6 @@ sessionReady.then(() => {
     loadCurrentItem();
     watchParser();
 }).catch(error => log(`Не удалось завершить запуск: ${error.message}`));
+
+import('./home.js?v=home-cleanup-2').catch(error => log(`Не удалось загрузить главную: ${error.message}`));
+}

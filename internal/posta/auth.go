@@ -56,7 +56,9 @@ var sessionRe = regexp.MustCompile(`^[a-f0-9]{64}$`)
 // SessionCreate — новая сессия: токен для куки (64 hex); в базе — только sha256.
 func (a *App) SessionCreate(ctx context.Context, uid string) (string, error) {
 	b := make([]byte, 32)
-	rand.Read(b)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
 	token := hex.EncodeToString(b)
 	err := a.DB.Tx(ctx, func(tx pgx.Tx) error {
 		if err := ensureUser(ctx, tx, uid); err != nil {
@@ -75,8 +77,12 @@ func (a *App) SessionUser(ctx context.Context, token string) string {
 	}
 	h := sha256Hex(token)
 	var uid string
-	var seen int64
-	if a.DB.Pool.QueryRow(ctx, `SELECT user_id, last_seen FROM sessions WHERE token_hash = $1`, h).Scan(&uid, &seen) != nil {
+	var seen, created int64
+	if a.DB.Pool.QueryRow(ctx, `SELECT user_id, last_seen, created_at FROM sessions WHERE token_hash = $1`, h).Scan(&uid, &seen, &created) != nil {
+		return ""
+	}
+	if now()-created >= 30*86400 || now()-seen >= 14*86400 {
+		a.SessionDelete(ctx, token)
 		return ""
 	}
 	if now()-seen >= config.SessionTouchSeconds {
@@ -270,10 +276,18 @@ func (a *App) LoginStatus(ctx context.Context, uid, sid, token string) (string, 
 			return "expired", "", nil
 		}
 		var owner string
-		db.Value(ctx, a.DB.Pool, &owner, `SELECT id FROM users WHERE telegram_id = $1`, *tgID)
-		if owner == "" {
-			a.DB.Pool.Exec(ctx, `UPDATE users SET telegram_id = $1 WHERE id = $2`, *tgID, uid)
+		err := a.DB.Pool.QueryRow(ctx, `SELECT id FROM users WHERE telegram_id = $1`, *tgID).Scan(&owner)
+		if errors.Is(err, pgx.ErrNoRows) {
+			if !a.TBool("registration") && !a.UserHasIdentity(ctx, uid) {
+				return "expired", "", nil
+			}
+			tag, updateErr := a.DB.Pool.Exec(ctx, `UPDATE users SET telegram_id = $1 WHERE id = $2 AND (telegram_id IS NULL OR telegram_id = $1)`, *tgID, uid)
+			if updateErr != nil || tag.RowsAffected() != 1 {
+				return "expired", "", updateErr
+			}
 			owner = uid
+		} else if err != nil {
+			return "expired", "", err
 		}
 		a.DB.Pool.Exec(ctx, `UPDATE users SET tg_username = $1, tg_name = $2 WHERE id = $3`, tgUser, tgName, owner)
 		newSID, err := a.LoginSwitch(ctx, uid, sid, owner)
@@ -377,6 +391,63 @@ func (a *App) loginFailureRecord(ctx context.Context, key, ip string) {
 	a.DB.Pool.Exec(ctx, `DELETE FROM login_failures WHERE at < $1`, now()-86400)
 }
 
+// CredentialsRegister creates a real account and its first session atomically.
+// A browser cannot nominate its user ID or obtain administrator rights.
+func (a *App) CredentialsRegister(ctx context.Context, login, password, ip string) (string, error) {
+	if !a.TBool("registration") {
+		return "", Bad("Регистрация новых пользователей закрыта.")
+	}
+	login, err := CredentialsLoginNormalize(login)
+	if err != nil {
+		return "", err
+	}
+	if runeLen(password) < 12 {
+		return "", Bad("Пароль должен содержать не менее 12 знаков.")
+	}
+	if err := credentialsPasswordCheck(password, login); err != nil {
+		return "", err
+	}
+	key := "register:ip:" + ip
+	// Persist the attempt even if the account insert subsequently fails.
+	err = a.DB.Tx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+			return err
+		}
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM login_failures WHERE key=$1 AND at>$2`, key, now()-3600).Scan(&count); err != nil {
+			return err
+		}
+		if count >= 10 {
+			return &Error{Status: 429, Msg: "Слишком много попыток регистрации. Повторите через час."}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO login_failures (key, at) VALUES ($1,$2)`, key, now())
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	uid, token := randHex(16), randHex(32)
+	err = a.DB.Tx(ctx, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `INSERT INTO users (id,created_at,last_seen,login,password_hash) VALUES ($1,$2,$2,$3,$4) ON CONFLICT (login) DO NOTHING`, uid, now(), login, string(hash))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return Conflict("Этот логин уже занят. Войдите или выберите другой.")
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO sessions (token_hash,user_id,created_at,last_seen) VALUES ($1,$2,$3,$3)`, sha256Hex(token), uid, now())
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
 // CredentialsSet — задать или сменить логин и пароль; если пароль уже был — нужен текущий. Остальные сессии закрываются.
 func (a *App) CredentialsSet(ctx context.Context, uid, sid, login, password, current, ip string) (string, error) {
 	var hash string
@@ -412,10 +483,14 @@ func (a *App) CredentialsSet(ctx context.Context, uid, sid, login, password, cur
 		keep = sha256Hex(sid)
 	}
 	return login, a.DB.Tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE users SET login = $1, password_hash = $2 WHERE id = $3`, login, string(newHash), uid); err != nil {
+		tag, err := tx.Exec(ctx, `UPDATE users SET login = $1, password_hash = $2 WHERE id = $3 AND password_hash = $4`, login, string(newHash), uid, hash)
+		if err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, uid, keep)
+		if tag.RowsAffected() != 1 {
+			return Conflict("Учётные данные уже изменились. Повторите действие.")
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, uid, keep)
 		return err
 	})
 }

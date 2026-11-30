@@ -26,6 +26,7 @@ func init() {
 			r = jx.M{"logged_in": false, "telegram": false, "login": "", "has_password": false, "sessions": 0, "tg_configured": bot != nil, "vk_configured": c.A.VKOAuthConfigured()}
 		}
 		r["configured"], r["bot"], r["registration"] = bot != nil, jx.Str(bot, "username"), c.A.TBool("registration")
+		r["required"] = publicAuthRequired(c.A.Cfg, c.R)
 		return r, nil
 	})
 	post("password_login", func(c *Ctx) (any, error) {
@@ -37,6 +38,18 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
+		c.setSessionCookie(sid)
+		return ok(nil), nil
+	})
+	post("password_register", func(c *Ctx) (any, error) {
+		if c.U != nil && c.A.UserHasIdentity(c.R.Context(), c.U.ID) {
+			return nil, fail(409, "Вы уже вошли. Сначала выйдите из профиля.")
+		}
+		sid, err := c.A.CredentialsRegister(c.R.Context(), c.Str("login"), c.Str("password"), clientIP(c.R))
+		if err != nil {
+			return nil, err
+		}
+		c.A.SessionDelete(c.R.Context(), c.SID)
 		c.setSessionCookie(sid)
 		return ok(nil), nil
 	})
@@ -374,9 +387,7 @@ func init() {
 }
 
 func (c *Ctx) setSessionCookie(token string) {
-	secure := c.R.TLS != nil || strings.EqualFold(c.R.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(c.W, &http.Cookie{Name: config.SessionCookie, Value: token, Path: strings.TrimRight(c.A.Cfg.BasePath, "/") + "/", MaxAge: config.UserCookieDays * 86400,
-		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
+	New(c.A).setSession(c, token)
 	c.SID = token
 }
 
@@ -393,7 +404,7 @@ func logout(c *Ctx, all bool) (any, error) {
 		c.A.SessionDelete(ctx, c.SID)
 	}
 	http.SetCookie(c.W, &http.Cookie{Name: config.SessionCookie, Value: "", Path: strings.TrimRight(c.A.Cfg.BasePath, "/") + "/", MaxAge: -1})
-	if c.A.TBool("registration") {
+	if !publicAuthRequired(c.A.Cfg, c.R) && c.A.TBool("registration") {
 		if t, err := c.A.SessionCreate(ctx, randUID()); err == nil {
 			c.setSessionCookie(t)
 		}

@@ -21,13 +21,19 @@
 <link rel="stylesheet" href="css/app-calendar.css?v=style-split-1">
 <link rel="stylesheet" href="css/app-components.css?v=style-split-1">
 <link rel="stylesheet" href="css/home.css?v=home-cleanup-2">
-<script type="module" src="js/main.js?v=content-pool-2"></script>
-<script type="module" src="js/home.js?v=home-cleanup-2"></script>
+<script type="module" src="js/main.js?v=public-auth-1"></script>
 <script>setTimeout(() => document.getElementById('app-loading')?.classList.add('is-done'), 20000);</script>
 </head>
 <body>
 <div id="app-loading" class="app-loading" role="status" aria-label="Загрузка приложения"><span class="spinner spinner-lg"></span><span class="app-loading-text">Загрузка…</span></div>
-<div class="studio is-app">
+<main id="public-auth" class="public-auth" hidden>
+  <div class="public-auth-card">
+    <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>
+    <p class="public-auth-tagline">Контент для ваших соцсетей</p>
+    <div id="public-auth-body"></div>
+  </div>
+</main>
+<div class="studio is-app" hidden>
   <aside class="side">
     <a class="brand" href="#home">
       <span class="brand-logo" aria-label="Posta">posta<sup>,–</sup></span>

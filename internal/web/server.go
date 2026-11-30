@@ -81,7 +81,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api", s.api)
 	mux.HandleFunc("/delivery-media/", s.A.ServeDeliveryMedia)
 	mux.HandleFunc("/max-bot/webhook", s.maxBotWebhook)
-	if cfg.Dev {
+	if cfg.Dev && !strings.HasPrefix(strings.ToLower(cfg.PublicURL), "https://") {
 		// режим разработки: войти в браузере без кук (headless-проверки) — только на 127.0.0.1
 		mux.HandleFunc("/dev-login", func(w http.ResponseWriter, r *http.Request) {
 			if !localNoAuthRequest(r) {
@@ -159,7 +159,7 @@ func staticSite(root string) http.Handler {
 			}
 		}
 		top := strings.SplitN(strings.TrimPrefix(clean, "/"), "/", 2)[0]
-		if contains([]string{"data", "users", "lib", "handlers", "tools", "internal", "cmd", "docs", "media_cache", "vendor"}, top) || !staticExt[strings.ToLower(filepath.Ext(clean))] {
+		if (clean != "/index.html" && !contains([]string{"js", "css", "img", "fonts", "landing"}, top)) || !staticExt[strings.ToLower(filepath.Ext(clean))] {
 			http.NotFound(w, r)
 			return
 		}
@@ -196,7 +196,10 @@ func (s *Server) cachedMedia() http.Handler {
 		}
 		ctx := r.Context()
 		uid := s.A.SessionUser(ctx, cookie(r, config.SessionCookie))
-		if uid == "" && localNoAuthRequest(r) && s.A.IsOwner(ctx, s.A.Cfg.LocalNoAuthOwner) {
+		if uid != "" && publicAuthRequired(s.A.Cfg, r) && !s.A.UserHasIdentity(ctx, uid) {
+			uid = ""
+		}
+		if uid == "" && !publicAuthRequired(s.A.Cfg, r) && s.A.IsOwner(ctx, s.A.Cfg.LocalNoAuthOwner) {
 			uid = s.A.Cfg.LocalNoAuthOwner
 		}
 		if uid == "" || !s.A.CachedMediaAllowed(ctx, uid, name) {
@@ -264,7 +267,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 }
 
 // authActions — работают без профиля: вход и проверка, что за браузер.
-var authActions = map[string]bool{"auth_status": true, "password_login": true, "login_start": true, "login_status": true, "radar_access": true,
+var authActions = map[string]bool{"auth_status": true, "password_login": true, "password_register": true, "login_start": true, "login_status": true, "radar_access": true,
 	"network_oauth_callback": true, "vk_oauth_callback": true, "vk_login_prepare": true}
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
@@ -327,7 +330,7 @@ func (s *Server) finish(c *Ctx, fn func() (any, error)) {
 		msg := err.Error()
 		if status == 500 {
 			log.Printf("API %s: %v", c.Action, err)
-			msg = "Внутренняя ошибка сервера: " + msg
+			msg = "Внутренняя ошибка сервера."
 		}
 		writeError(c.W, status, msg)
 		return
@@ -347,9 +350,22 @@ func (s *Server) bindUser(c *Ctx) error {
 	ctx := c.R.Context()
 	sid := cookie(c.R, config.SessionCookie)
 	legacy := cookie(c.R, config.UserCookie)
-	res, err := s.A.SessionResolve(ctx, sid, legacy)
-	if err != nil {
-		return err
+	public := publicAuthRequired(s.A.Cfg, c.R)
+	var res posta.Resolved
+	if public {
+		// Never trust the legacy user-ID cookie on an internet-facing request.
+		res = posta.Resolved{UID: s.A.SessionUser(ctx, sid), DropLegacy: legacy != ""}
+		if res.UID != "" && !s.A.UserHasIdentity(ctx, res.UID) && !contains([]string{"login_start", "login_status", "vk_login_prepare", "vk_oauth_callback"}, c.Action) {
+			res.UID = ""
+		}
+	} else if s.A.Cfg.LocalNoAuthOwner != "" && s.A.IsOwner(ctx, s.A.Cfg.LocalNoAuthOwner) && s.A.SessionUser(ctx, sid) == "" {
+		res.UID = s.A.Cfg.LocalNoAuthOwner
+	} else {
+		var err error
+		res, err = s.A.SessionResolve(ctx, sid, legacy)
+		if err != nil {
+			return err
+		}
 	}
 	c.SID = sid
 	if res.NewSID != "" {
@@ -359,15 +375,15 @@ func (s *Server) bindUser(c *Ctx) error {
 	if res.DropLegacy {
 		http.SetCookie(c.W, &http.Cookie{Name: config.UserCookie, Value: "", Path: s.cookiePath(), MaxAge: -1})
 	}
-	if res.UID == "" && s.A.Cfg.LocalNoAuthOwner != "" && localNoAuthRequest(c.R) && s.A.IsOwner(ctx, s.A.Cfg.LocalNoAuthOwner) {
-		res.UID = s.A.Cfg.LocalNoAuthOwner
-	}
 	if res.UID == "" {
 		if !authActions[c.Action] {
-			return fail(401, "Войдите: логин и пароль или Telegram. Новые профили на этом сайте сейчас не создаются.")
+			return fail(401, "Войдите в Posta, чтобы продолжить.")
 		}
 		if c.Action == "login_start" || c.Action == "vk_login_prepare" {
-			// вход через Telegram ведёт запрос от временного профиля; пустой профиль удалит сборка мусора
+			if (c.Action == "login_start" && s.A.TelegramLoginBot(ctx) == nil) || (c.Action == "vk_login_prepare" && !s.A.VKOAuthConfigured()) {
+				return fail(400, "Этот способ входа не настроен.")
+			}
+			// Temporary profile is restricted to the identity handshake.
 			uid := randUID()
 			t, err := s.A.SessionCreate(ctx, uid)
 			if err != nil {
@@ -382,6 +398,11 @@ func (s *Server) bindUser(c *Ctx) error {
 		c.U = s.A.User(ctx, res.UID, nil)
 	}
 	return nil
+}
+
+// A configured public HTTPS deployment disables local bypasses even behind a proxy.
+func publicAuthRequired(cfg config.Server, r *http.Request) bool {
+	return strings.HasPrefix(strings.ToLower(cfg.PublicURL), "https://") || !localNoAuthRequest(r)
 }
 
 // Only a loopback client using a loopback host may use the temporary mode.
@@ -418,8 +439,8 @@ func isLoopbackIP(s string) bool {
 func (s *Server) cookiePath() string { return strings.TrimRight(s.A.Cfg.BasePath, "/") + "/" }
 
 func (s *Server) setSession(c *Ctx, token string) {
-	secure := c.R.TLS != nil || strings.EqualFold(c.R.Header.Get("X-Forwarded-Proto"), "https")
-	http.SetCookie(c.W, &http.Cookie{Name: config.SessionCookie, Value: token, Path: s.cookiePath(), MaxAge: config.UserCookieDays * 86400,
+	secure := publicAuthRequired(s.A.Cfg, c.R) || c.R.TLS != nil || strings.EqualFold(c.R.Header.Get("X-Forwarded-Proto"), "https")
+	http.SetCookie(c.W, &http.Cookie{Name: config.SessionCookie, Value: token, Path: s.cookiePath(), MaxAge: 30 * 86400,
 		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
 }
 
@@ -437,7 +458,11 @@ func clientIP(r *http.Request) string {
 	}
 	// за обратным прокси на этой же машине — адрес клиента из заголовка прокси
 	if (host == "127.0.0.1" || host == "::1") && r.Header.Get("X-Forwarded-For") != "" {
-		return strings.TrimSpace(strings.Split(r.Header.Get("X-Forwarded-For"), ",")[0])
+		chain := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
+		// The nearest trusted reverse proxy appends its peer at the end.
+		if candidate := net.ParseIP(strings.TrimSpace(chain[len(chain)-1])); candidate != nil {
+			return candidate.String()
+		}
 	}
 	return host
 }

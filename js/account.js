@@ -132,6 +132,24 @@ function passwordLoginForm() {
     return form;
 }
 
+function registerForm() {
+    const login = authField('Логин', { name: 'username', autocomplete: 'username', placeholder: 'Ник или адрес почты', maxLength: 254 });
+    const password = authField('Пароль', { type: 'password', autocomplete: 'new-password', minLength: 12, placeholder: 'От 12 знаков' });
+    const confirm = authField('Повторите пароль', { type: 'password', autocomplete: 'new-password', minLength: 12 });
+    const form = el('form', { className: 'telegram-form auth-form' }, login, password, confirm,
+        el('p', { className: 'account-muted', textContent: 'Сохраните пароль в менеджере паролей. Почта и телефон пока не подтверждаются и не используются для восстановления.' }),
+        el('button', { type: 'submit', className: 'primary-button', textContent: 'Зарегистрироваться' }));
+    form.addEventListener('submit', e => {
+        e.preventDefault();
+        if (password.lastChild.value !== confirm.lastChild.value) return authStatus('Пароли не совпадают.');
+        busy(e.submitter, 'auth-status', async () => {
+            await api('password_register', { body: { login: login.lastChild.value, password: password.lastChild.value } });
+            location.reload();
+        });
+    });
+    return form;
+}
+
 /** Вход через Telegram: ссылка на бота, затем раз в 2 с спрашиваем, подтвердил ли человек вход (не дольше 10 минут). */
 function telegramLoginButton(label) {
     const button = el('button', { type: 'button', className: 'account-secondary', textContent: label });
@@ -187,14 +205,26 @@ function vkLoginWidget() {
 }
 
 /** Блок «Вход» в карточке профиля. Не вошёл — создать вход или войти; вошёл — способы входа, смена пароля, выход. */
-function renderAuth(auth) {
+export function renderAuth(auth) {
     loginPoll.stop();
     const status = el('p', { id: 'auth-status', className: 'account-muted', role: 'status' });
     if (!auth.logged_in && auth.no_profile) {
-        return el('div', { className: 'auth-box' }, el('h4', { textContent: 'Вход' }),
-            auth.vk_configured ? vkLoginWidget() : null, passwordLoginForm(),
-            auth.tg_configured ? telegramLoginButton('Войти через Telegram') : null,
-            el('p', { className: 'account-muted', textContent: 'Регистрация новых профилей сейчас отключена.' }), status);
+        const panel = el('div', { className: 'public-auth-form' });
+        const title = el('h2', { textContent: 'Вход в Posta' });
+        const toggle = el('button', { type: 'button', className: 'account-secondary', textContent: 'Создать аккаунт' });
+        let registering = false;
+        const render = () => {
+            title.textContent = registering ? 'Создайте аккаунт' : 'Вход в Posta';
+            toggle.textContent = registering ? 'Уже есть аккаунт? Войти' : 'Создать аккаунт';
+            status.textContent = '';
+            panel.replaceChildren(registering ? registerForm() : passwordLoginForm());
+        };
+        toggle.onclick = () => { registering = !registering; render(); };
+        render();
+        return el('div', { className: 'auth-box public-auth-box' }, title, panel,
+            auth.registration ? toggle : el('p', { className: 'account-muted', textContent: 'Регистрация новых профилей сейчас отключена.' }),
+            auth.tg_configured ? telegramLoginButton('Продолжить через Telegram') : null,
+            auth.vk_configured ? vkLoginWidget() : null, status);
     }
     if (!auth.logged_in) {
         return el('div', { className: 'auth-box' },

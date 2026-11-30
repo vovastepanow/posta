@@ -145,3 +145,17 @@ button, input, select { font: inherit; color: inherit; }
 .side-resources-list span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-resource-badge { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--surface-2, #333); color: var(--muted); font-size: 10px; font-weight: 700; }
 @media (max-width: 760px) { .side-resources { display: none; } }
+
+/* Public account entry: the application itself stays hidden until authentication. */
+.studio.is-app[hidden], .public-auth[hidden] { display: none !important; }
+.public-auth { min-height: 100dvh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; background: #f5f1e6; color: #24221d; }
+.public-auth-card { width: min(100%, 440px); background: #fffdf6; border: 1px solid #e1d9c6; border-radius: 22px; padding: clamp(24px, 5vw, 40px); box-sizing: border-box; box-shadow: 0 16px 64px #493b2110; }
+.public-auth-card .brand-logo { font-size: 46px; }
+.public-auth-tagline { margin: 4px 0 26px; color: #777064; }
+.public-auth-box { display: grid; gap: 12px; }
+.public-auth-box h2 { margin: 0 0 8px; font-size: 25px; }
+.public-auth-box form { display: grid; gap: 12px; }
+.public-auth-box label { display: grid; gap: 5px; }
+.public-auth-box input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 10px 12px; border: 1px solid #cfc6b4; border-radius: 9px; background: #fff; color: #24221d; font: inherit; }
+.public-auth-box button { min-height: 42px; }
+.public-auth-box #auth-status { min-height: 1.4em; overflow-wrap: anywhere; }
