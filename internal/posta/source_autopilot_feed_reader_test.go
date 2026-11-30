@@ -211,3 +211,48 @@ func TestBBCSportListingCannotClaimNonSportArticle(t *testing.T) {
 	markAutopilotEditorialListing(feed,feed,[]jx.M{p})
 	if jx.Str(p,"public_rss_listing")!="" {t.Fatal("unrelated BBC article attributed to sport feed")}
 }
+
+func TestAutopilotLemmyListingRequiresExactCommunityEvidence(t *testing.T) {
+	const feed = "https://lemmy.world/feeds/c/cats.xml"
+	const community = "https://lemmy.world/c/cats"
+	const post = "https://lemmy.world/post/123"
+	item := func(link, category, guid string) string {
+		return "<item><title>A local community post</title><link>" + link + "</link><guid isPermaLink=\"true\">" + guid + "</guid><category domain=\"" + category + "\">Cats</category><description>Substantive public content</description></item>"
+	}
+	body := func(root, entries string) []byte {
+		return []byte("<rss version=\"2.0\"><channel><title>Cats</title><link>" + root + "</link>" + entries + "</channel></rss>")
+	}
+	for _, tc := range []struct {
+		name, root, entries string
+		want bool
+	}{
+		{"verified", community, item(post, community, post), true},
+		{"other root", "https://lemmy.world/c/dogs", item(post, community, post), false},
+		{"other category", community, item(post, "https://lemmy.world/c/dogs", post), false},
+		{"foreign category", community, item(post, "https://other.example/c/cats", post), false},
+		{"foreign link", community, item("https://other.example/post/123", community, "https://other.example/post/123"), false},
+		{"nonpost link", community, item("https://lemmy.world/c/dogs", community, "https://lemmy.world/c/dogs"), false},
+		{"different guid", community, item(post, community, "https://lemmy.world/post/124"), false},
+		{"conflicting duplicate", community, item(post, community, post)+item(post, "https://lemmy.world/c/dogs", post), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := FetchResultURL{URL: feed, FetchResult: FetchResult{OK: true, Status: 200, Bytes: body(tc.root, tc.entries)}}
+			posts, reason := autopilotParseReviewListing(PlatformRSS, feed, feed, res)
+			if reason != "" || len(posts) == 0 {
+				t.Fatalf("unexpected parsing failure: %s %v", reason, posts)
+			}
+			for _, p := range posts {
+				if got := autopilotPostMatchesSource("rss:"+feed, p); got != tc.want {
+					t.Fatalf("matched=%v want=%v post=%v", got, tc.want, p)
+				}
+				if autopilotPostMatchesSource("rss:https://lemmy.world/feeds/c/dogs.xml", p) {
+					t.Fatal("foreign community admitted")
+				}
+			}
+			raw, err := RSSParse(res.Bytes, 20, "", feed, true, true, 0)
+			if err != nil || len(raw) == 0 || jx.Str(raw[0], "public_lemmy_listing") != "" || PostSearchAuthor(raw[0]) != nil {
+				t.Fatalf("raw parser acquired provenance: %v %v", raw, err)
+			}
+		})
+	}
+}

@@ -671,6 +671,12 @@ var (
 
 // PostSearchAuthor — автор поста по адресу источника; nil — не понять.
 func PostSearchAuthor(p jx.M) *DiscoveryCandidate {
+	if feed := jx.Str(p, "public_lemmy_listing"); feed != "" {
+		if autopilotLemmyListingIdentity(feed, p) {
+			return &DiscoveryCandidate{Platform: PlatformRSS, ID: feed}
+		}
+		return nil
+	}
 	if feed := jx.Str(p, "public_rss_listing"); feed != "" && autopilotEditorialFeedIdentity(feed, p) {
 		return &DiscoveryCandidate{Platform: PlatformRSS, ID: feed}
 	}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -230,6 +231,89 @@ func editorialFeedCanonicalLink(feed,raw string) string {
 	return u.String()
 }
 
+// Local Lemmy community feeds identify the community in the channel link
+// and in each item's category domain. Do not infer identity from the host
+// alone, from description links, or from raw search/aggregation feeds.
+func autopilotLemmyCommunity(feed string) string {
+	u, err := url.Parse(feed)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
+		u.Port() != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
+		return ""
+	}
+	name, ok := strings.CutPrefix(u.Path, "/feeds/c/")
+	if !ok || !strings.HasSuffix(name, ".xml") {
+		return ""
+	}
+	name = strings.TrimSuffix(name, ".xml")
+	if len(name) < 1 || len(name) > 64 {
+		return ""
+	}
+	for _, c := range name {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') {
+			return ""
+		}
+	}
+	return "https://" + u.Host + "/c/" + name
+}
+
+func autopilotLemmyPostURL(feed, raw string) bool {
+	f, err := url.Parse(feed)
+	u, linkErr := url.Parse(raw)
+	if err != nil || linkErr != nil || u.Scheme != "https" || u.Host != f.Host ||
+		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.RawPath != "" {
+		return false
+	}
+	id, ok := strings.CutPrefix(u.Path, "/post/")
+	n, err := strconv.ParseUint(id, 10, 64)
+	return ok && err == nil && n > 0 && strconv.FormatUint(n, 10) == id
+}
+
+func autopilotLemmyListingIdentity(feed string, post jx.M) bool {
+	return jx.Str(post, "public_lemmy_listing") == feed &&
+		autopilotLemmyCommunity(feed) != "" &&
+		sharedSourceEligible(PlatformRSS, jx.M{"id": feed}) &&
+		autopilotLemmyPostURL(feed, jx.Str(post, "url"))
+}
+
+// Only the verified fetched document may supply listing provenance.
+// The local community actor, item category and permalink must agree;
+// federated actor aliases and unsupported shapes remain unverified.
+func markAutopilotLemmyListing(feed, final string, doc *xnode, posts []jx.M) {
+	community := autopilotLemmyCommunity(feed)
+	if community == "" || feed != final || doc == nil || doc.N != "rss" {
+		return
+	}
+	source, ok := autopilotPublicRSSID(feed)
+	if !ok || source != "rss:"+feed {
+		return
+	}
+	channel := doc.kid("channel")
+	if channel == nil || len(channel.kids("link")) != 1 ||
+		strings.TrimSpace(channel.kid("link").text()) != community {
+		return
+	}
+	verified := map[string]bool{}
+	items := channel.kids("item")
+	for _, item := range items[:min(len(items), rssMaxItems)] {
+		raw := rssItemLink(item, feed)
+		cats := item.kids("category")
+		guid := item.kid("guid")
+		valid := autopilotLemmyPostURL(feed, raw) && len(cats) == 1 && cats[0].A["domain"] == community &&
+			len(item.kids("link")) == 1 && len(item.kids("guid")) == 1 && guid != nil &&
+			!strings.EqualFold(strings.TrimSpace(guid.A["isPermaLink"]), "false") &&
+			strings.TrimSpace(guid.text()) == raw
+		if earlier, exists := verified[raw]; exists {
+			valid = valid && earlier
+		}
+		verified[raw] = valid
+	}
+	for _, post := range posts {
+		if verified[jx.Str(post, "url")] {
+			post["public_lemmy_listing"] = feed
+		}
+	}
+}
+
 func osnovaFeedLikeHost(host string) bool {
 	return host == "api.vc.ru" || host == "api.dtf.ru"
 }
@@ -302,6 +386,7 @@ func autopilotParseReviewListing(platform, id, feed string, res FetchResultURL) 
 		posts, err = rssParseLoadedDocument(doc, 20, "", res.URL, true, true, 0)
 		if err == nil {
 			markAutopilotEditorialListing(feed, res.URL, posts)
+			markAutopilotLemmyListing(feed, res.URL, doc, posts)
 		}
 	}
 	if err != nil {

@@ -198,6 +198,7 @@ func (u *U) RSSFetchPosts(feedURL string, count int, name string, keepNoImage, w
 	posts, err := rssParseLoadedDocument(doc, count, name, r.URL, keepNoImage, withText, 120)
 	if err == nil {
 		markAutopilotEditorialListing(feedURL, r.URL, posts)
+		markAutopilotLemmyListing(feedURL, r.URL, doc, posts)
 	}
 	return posts, err
 }
