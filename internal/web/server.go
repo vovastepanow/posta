@@ -347,10 +347,10 @@ func staticSite(root string) http.Handler {
 		}
 		if file, ok := publicPages[clean]; ok {
 			f, err := os.Open(filepath.Join(root, file))
-			if err != nil { http.NotFound(w, r); return }
+			if err != nil { siteNotFound(w, r); return }
 			defer f.Close()
 			st, err := f.Stat()
-			if err != nil || st.IsDir() { http.NotFound(w, r); return }
+			if err != nil || st.IsDir() { siteNotFound(w, r); return }
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
 			http.ServeContent(w, r, "page.html", st.ModTime(), f)
@@ -358,14 +358,14 @@ func staticSite(root string) http.Handler {
 		}
 		for _, part := range strings.Split(clean, "/") {
 			if strings.HasPrefix(part, ".") {
-				http.NotFound(w, r)
+				siteNotFound(w, r)
 				return
 			}
 		}
 		top := strings.SplitN(strings.TrimPrefix(clean, "/"), "/", 2)[0]
 		seoFile := clean == "/robots.txt" || clean == "/sitemap.xml"
 		if !seoFile && ((clean != "/index.html" && !contains([]string{"js", "css", "img", "fonts", "landing"}, top)) || !staticExt[strings.ToLower(filepath.Ext(clean))]) {
-			http.NotFound(w, r)
+			siteNotFound(w, r)
 			return
 		}
 		if top == "landing" {
@@ -386,7 +386,7 @@ func staticSite(root string) http.Handler {
 			// FileServer перенаправляет index.html на папку: отдаём сами
 			f, err := os.Open(filepath.Join(root, clean))
 			if err != nil {
-				http.NotFound(w, r)
+				siteNotFound(w, r)
 				return
 			}
 			defer f.Close()
@@ -394,6 +394,14 @@ func staticSite(root string) http.Handler {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			http.ServeContent(w, r, "index.html", st.ModTime(), f)
 			return
+		}
+		// FileServer normally returns plain-text 404s; use the branded
+		// document only for missing navigable pages, not for assets.
+		if wantsNotFoundPage(r) {
+			if _, err := os.Stat(filepath.Join(root, clean)); errors.Is(err, os.ErrNotExist) {
+				siteNotFound(w, r)
+				return
+			}
 		}
 		r2 := r.Clone(r.Context())
 		r2.URL.Path = clean
