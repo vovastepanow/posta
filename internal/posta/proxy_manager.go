@@ -68,6 +68,7 @@ type ProxyManager struct {
 
 func newProxyManager(a *App) *ProxyManager {
 	m := &ProxyManager{app:a, cooldown:make(map[string]time.Time)}
+	if a.Cfg.ProxyDirect {return m}
 	if strings.TrimSpace(a.Cfg.RUProxyURL)!="" {
 		var err error
 		m.env,err=parseProxyURL(a.Cfg.RUProxyURL)
@@ -84,6 +85,9 @@ func newProxyManager(a *App) *ProxyManager {
 	}
 	return m
 }
+
+// DirectMode is an environment policy, not a mutable proxy database setting.
+func (m *ProxyManager) DirectMode() bool {return m!=nil && m.app!=nil && m.app.Cfg.ProxyDirect}
 
 func parseProxyURL(raw string) (*url.URL,error) {
 	u,err:=url.Parse(strings.TrimSpace(raw))
@@ -238,7 +242,7 @@ func (m *ProxyManager) Delete(ctx context.Context,id string) error {
 func (m *ProxyManager) pool(ctx context.Context, scope string, roles ...proxycore.Role) ([]proxyEntry,error) {
 	role:=proxycore.Scraper
 	if len(roles)>0{role=roles[0]}
-	if m==nil || scope==""||role==proxycore.Direct{return nil,nil}
+	if m==nil || m.DirectMode() || scope==""||role==proxycore.Direct{return nil,nil}
 	m.mu.Lock();defer m.mu.Unlock()
 	if time.Since(m.loaded)>30*time.Second {
 		rows,err:=m.app.DB.Pool.Query(ctx,`SELECT id,url_enc,platforms,role,priority FROM proxies WHERE enabled ORDER BY priority,id`)
@@ -437,6 +441,7 @@ func (m *ProxyManager) Wrap(direct http.RoundTripper, addresses []string) http.R
 func (m *ProxyManager) WrapRole(direct http.RoundTripper,addresses []string,role proxycore.Role,platform string,strict bool)http.RoundTripper{
 	if direct==nil{direct=http.DefaultTransport}
 	if m==nil||role==proxycore.Direct{return direct}
+	if m.DirectMode(){strict=false}
 	return proxyRoundTripper{manager:m,direct:direct,addresses:addresses,role:role,platform:platform,strict:strict}
 }
 func proxyMediaResponse(r *http.Response)bool{
@@ -449,7 +454,7 @@ func (m *ProxyManager) roleClient(platform string,role proxycore.Role,strict boo
 	ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second);defer cancel()
 	if platform==""||!contains(proxyPlatforms,platform){return nil,Bad("Неизвестная площадка прокси.")}
 	pool,err:=m.pool(ctx,platform,role);if err!=nil{return nil,err}
-	if strict&&len(pool)==0{return nil,proxycore.ErrUnavailable}
+	if strict&&!m.DirectMode()&&len(pool)==0{return nil,proxycore.ErrUnavailable}
 	direct:=proxyPublicTransport()
 	return &http.Client{Timeout:30*time.Second,Transport:m.WrapRole(direct,nil,role,platform,strict),CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}},nil
 }
@@ -475,6 +480,7 @@ func(m *ProxyManager) MediaProxyURL(platform string)string{
 var _ proxycore.Manager=(*ProxyManager)(nil)
 
 func (m *ProxyManager) Check(ctx context.Context,id string) error {
+	if m.DirectMode(){return Bad("Прокси отключены в локальном окружении.")}
 	var enc string
 	if err:=m.app.DB.Pool.QueryRow(ctx,"SELECT url_enc FROM proxies WHERE id=$1",id).Scan(&enc);err!=nil{return Bad("Прокси не найден.")}
 	raw,ok:=m.app.Box.Decrypt(enc,"proxy:"+id)

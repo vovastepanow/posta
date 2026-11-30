@@ -33,3 +33,5 @@ review the diff and open a PR from development to main. Merge only tested
 changes. The production updater will still wait for main CI, not development CI.
 Keep development synchronized with main after releases (fast-forward when
 possible); never rewrite deployed history or edit an applied migration.
+
+Development binaries and checkouts use direct external networking, regardless of saved proxy rows or credentials. Localhost/POSTA_DEV also selects direct mode. Production keeps its configured scraper and media pools. POSTA_PROXY_MODE=direct explicitly disables proxy use. The loopback relay for external tools is retained as a public-address safety boundary; it does not connect to a paid upstream in development.

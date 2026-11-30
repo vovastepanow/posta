@@ -78,7 +78,7 @@ export async function loadProxies(){
     try{
         const data=await api('admin_proxies');
         if(seq!==version)return;
-        $('admin-proxy-env').textContent=data.env_configured?'Резервные шлюзы заданы на сервере (действуют только при пустой таблице).':'Резервные шлюзы не заданы.';
+        $('admin-proxy-env').textContent=data.direct_mode?'Локальный режим: внешние прокси не используются, даже если они сохранены в базе.':data.env_configured?'Резервные шлюзы заданы на сервере (действуют только при пустой таблице).':'Резервные шлюзы не заданы.';
         $('admin-proxy-list').replaceChildren(...(data.proxies.length?data.proxies.map(proxyCard):[el('p',{className:'account-muted',textContent:'Прокси пока не добавлены.'})]));
     }catch(error){if(seq===version)note(error.message);}
 }

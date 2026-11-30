@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,6 +26,7 @@ type Server struct {
 
 	OllamaURL       string
 	OpenRouterKey   string
+	ProxyDirect     bool // development/local: never use configured external proxies
 	RUProxyURL      string
 	RUScraperProxy string
 	GlobalScraperProxy string
@@ -96,6 +98,7 @@ func LoadServer() Server {
 		LocalNoAuthOwner: env("POSTA_LOCAL_NO_AUTH_OWNER", ""),
 		NetworkKeys:      map[string]string{},
 	}
+	s.ProxyDirect = deploymentUsesDirectNetwork(root, s.PublicURL, s.Dev, os.Getenv("POSTA_PROXY_MODE"))
 	if s.LocalNoAuthOwner == "" {
 		if b, err := os.ReadFile(filepath.Join(root, ".local-no-auth-owner")); err == nil {
 			s.LocalNoAuthOwner = strings.TrimSpace(string(b))
@@ -188,4 +191,28 @@ func loadEnvFile(path string) {
 			os.Setenv(key, val)
 		}
 	}
+}
+
+// DeploymentBranch is stamped by the updater. The checkout marker also covers
+// the first deployment of a new updater by an older running script.
+var DeploymentBranch string
+
+func deploymentUsesDirectNetwork(root, publicURL string, dev bool, mode string) bool {
+	if dev || DeploymentBranch == "development" {
+		return true
+	}
+	if raw, err := os.ReadFile(filepath.Join(root, ".git", "HEAD")); err == nil &&
+		strings.TrimSpace(string(raw)) == "ref: refs/heads/development" {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(mode), "direct") {
+		return true
+	}
+	u, err := url.Parse(publicURL)
+	if err != nil || u.Hostname() == "" {
+		return true
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "localhost" || host == "127.0.0.1" || host == "::1" ||
+		strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local")
 }

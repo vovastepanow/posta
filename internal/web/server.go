@@ -91,7 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/server-version", publicServerVersion(revision))
 	// Temporary one-time provisioning. Never create a replacement private key
 	// when the encrypted bundle is already committed.
-	if cfg.PublicURL == "https://posta.rocks" && !cfg.Dev && proxyImportExternalDataDir(cfg.Root, cfg.DataDir) {
+	if cfg.PublicURL == "https://posta.rocks" && !cfg.Dev && !cfg.ProxyDirect && proxyImportExternalDataDir(cfg.Root, cfg.DataDir) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		imported, err := s.importEncryptedProxies(ctx)
 		cancel()

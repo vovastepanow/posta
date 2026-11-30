@@ -183,7 +183,7 @@ mkdir -p "$TMPDIR" "$GOCACHE"
 log "Deploying $branch: ${current:0:8} -> ${target:0:8}"
 git merge --ff-only --quiet "$target"
 [ "$(git rev-parse HEAD)" = "$target" ] || fail "Working copy changed during pull."
-go build -buildvcs=true -p 2 -o bin/posta.new ./cmd/posta
+go build -buildvcs=true -ldflags "-X posta/internal/config.DeploymentBranch=$branch" -p 2 -o bin/posta.new ./cmd/posta
 health_target="$target"
 
 # Preserve last executable; only non-migration releases may auto-roll back.

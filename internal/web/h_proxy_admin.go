@@ -21,7 +21,7 @@ func init(){
 	get("admin_proxies",proxyAdmin(func(c *Ctx)(any,error){
 		list,err:=c.A.Proxies.List(c.R.Context())
 		if err!=nil{return nil,err}
-		return jx.M{"proxies":list,"env_configured":c.A.Cfg.RUProxyURL!=""||c.A.Cfg.RUScraperProxy!=""||c.A.Cfg.GlobalScraperProxy!=""||c.A.Cfg.RUMediaProxy!=""||c.A.Cfg.GlobalMediaProxy!=""},nil
+		return jx.M{"proxies":list,"direct_mode":c.A.Proxies.DirectMode(),"env_configured":c.A.Cfg.RUProxyURL!=""||c.A.Cfg.RUScraperProxy!=""||c.A.Cfg.GlobalScraperProxy!=""||c.A.Cfg.RUMediaProxy!=""||c.A.Cfg.GlobalMediaProxy!=""},nil
 	}))
 	post("admin_proxy_import",proxyAdmin(func(c *Ctx)(any,error){
 		role:=proxycore.Role(c.Str("role"));if role==""{role=proxycore.Scraper}
