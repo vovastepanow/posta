@@ -60,3 +60,17 @@ if legacy_deployment_matches '{ path=/srv/posta/bin/posta ; }' /srv/posta/bin/po
     echo "stale microsecond process accepted" >&2
     exit 1
 fi
+
+# Both environments use the same updater. Unset means production; a plain
+# local config persists across cron and an explicit override is validated.
+unset POSTA_DEPLOY_BRANCH
+branch_config="$tmp/branch"
+[ "$(deployment_branch "$branch_config")" = main ]
+printf 'development\n' > "$branch_config"
+[ "$(deployment_branch "$branch_config")" = development ]
+[ "$(POSTA_DEPLOY_BRANCH=main deployment_branch "$branch_config")" = main ]
+printf 'feature/unsafe\n' > "$branch_config"
+if deployment_branch "$branch_config" || POSTA_DEPLOY_BRANCH=unknown deployment_branch "$branch_config"; then
+    echo "invalid deployment branch accepted" >&2
+    exit 1
+fi

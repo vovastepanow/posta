@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Poll GitHub for a CI-green main and deploy it on the Posta host.
+# Poll GitHub for a CI-green deployment branch (main by default).
 # Run as the owner of /var/www/html/posta, never as root.
 set -Eeuo pipefail
 
@@ -30,7 +30,10 @@ flock -n 9 || { log "Another deployment is running; skip."; exit 0; }
 [ "$(git remote get-url origin)" = "git@github.com:$REPO.git" ] ||
 fail "Unexpected origin URL. Check it manually."
 
-[ "$(git branch --show-current)" = main ] || fail "Expected branch main."
+# Source the matching helper beside this script (also used by bootstrap).
+source "$SCRIPT_DIR/auto-update-state.sh"
+branch="$(deployment_branch "$HOME/.posta-auto-update-branch")" || fail "Invalid deployment branch; use main or development."
+[ "$(git branch --show-current)" = "$branch" ] || fail "Expected branch $branch; refusing to switch automatically."
 git diff --quiet && git diff --cached --quiet || fail "Tracked local changes present; refusing to overwrite."
 
 # Research workloads are manual-only. Never launch training or benchmarking
@@ -60,9 +63,6 @@ deployed="$(cat "$deployed_file" 2>/dev/null || true)"
 migration_pending="${HOME}/.posta-auto-update-migration-pending"
 health_url="${POSTA_UPDATE_HEALTH_URL:-http://127.0.0.1:8090/}"
 health_target="$current"
-# Source the matching helper beside this script, including a one-shot
-# bootstrap fetched from a verified CI commit into a temporary directory.
-source "$SCRIPT_DIR/auto-update-state.sh"
 migration_healthy() {
     local pid after headers code revision
     /usr/bin/systemctl is-active --quiet posta || return 1
@@ -116,16 +116,16 @@ if [ -e "$migration_pending" ]; then
     fi
 fi
 
-git fetch --quiet origin main
-main_tip="$(git rev-parse refs/remotes/origin/main)"
+git fetch --quiet origin "refs/heads/$branch:refs/remotes/origin/$branch"
+branch_tip="$(git rev-parse "refs/remotes/origin/$branch")"
 
 # No GitHub API request is necessary when the fetched tip is already deployed.
-if [ "$current" = "$main_tip" ] && [ "$deployed" = "$main_tip" ]; then exit 0; fi
+if [ "$current" = "$branch_tip" ] && [ "$deployed" = "$branch_tip" ]; then exit 0; fi
 
 # The newest commit is often still running CI, especially during rapid
-# development. Deploy the newest successful main-branch commit instead of
-# indefinitely skipping releases while main keeps advancing.
-api_path="repos/$REPO/actions/workflows/go-tests.yml/runs?branch=main&event=push&status=success&per_page=1"
+# development. Deploy the newest successful deployment-branch commit instead of
+# indefinitely skipping releases while the branch keeps advancing.
+api_path="repos/$REPO/actions/workflows/go-tests.yml/runs?branch=$branch&event=push&status=success&per_page=1"
 # Reuse the deployment user's GitHub CLI login or GH_TOKEN. Cron runs
 # under the same HOME; do not print tokens or store them in this repository.
 if command -v gh >/dev/null && GH_PROMPT_DISABLED=1 gh auth token --hostname github.com >/dev/null 2>&1; then
@@ -143,11 +143,11 @@ else
 fi
 target="$(printf '%s' "$ci_json" | grep -oE '"head_sha"[[:space:]]*:[[:space:]]*"[0-9a-f]{40}"' | head -n 1 | grep -oE '[0-9a-f]{40}' || true)"
 if [ -z "$target" ] || ! printf '%s' "$ci_json" | grep -Eq '"conclusion"[[:space:]]*:[[:space:]]*"success"'; then
-    log "No successful CI run for main; retry."
+    log "No successful CI run for $branch; retry."
     exit 0
 fi
-git cat-file -e "$target^{commit}" 2>/dev/null || fail "Green CI commit not available in fetched main."
-git merge-base --is-ancestor "$target" "$main_tip" || fail "Green CI commit is not an ancestor of main."
+git cat-file -e "$target^{commit}" 2>/dev/null || fail "Green CI commit not available in fetched $branch."
+git merge-base --is-ancestor "$target" "$branch_tip" || fail "Green CI commit is not an ancestor of $branch."
 if [ "$current" = "$target" ] && [ "$deployed" = "$target" ]; then exit 0; fi
 if ! git merge-base --is-ancestor "$current" "$target"; then
     log "Current checkout is ahead of latest green CI; waiting for newer tests."
@@ -180,7 +180,7 @@ export GOTMPDIR="$TMPDIR"
 export GOCACHE="${HOME}/.cache/go-build"
 mkdir -p "$TMPDIR" "$GOCACHE"
 
-log "Deploying ${current:0:8} -> ${target:0:8}"
+log "Deploying $branch: ${current:0:8} -> ${target:0:8}"
 git merge --ff-only --quiet "$target"
 [ "$(git rev-parse HEAD)" = "$target" ] || fail "Working copy changed during pull."
 go build -buildvcs=true -p 2 -o bin/posta.new ./cmd/posta

@@ -27,3 +27,20 @@ legacy_deployment_matches() {
     [[ "$started" =~ ^[0-9]+$ && "$changed" =~ ^[0-9]+$ ]] || return 1
     (( started > changed ))
 }
+
+# The persisted setting belongs to this deployment user, not the repository.
+# Read it as data, never source a user-writable shell file.
+deployment_branch() {
+    local config="$1" branch
+    if [ -n "${POSTA_DEPLOY_BRANCH:-}" ]; then
+        branch="$POSTA_DEPLOY_BRANCH"
+    elif [ -e "$config" ]; then
+        branch="$(cat -- "$config")" || return 1
+    else
+        branch=main
+    fi
+    case "$branch" in
+        main|development) printf '%s\n' "$branch" ;;
+        *) return 1 ;;
+    esac
+}

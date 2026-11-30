@@ -2,7 +2,7 @@ name: Public feed parser live smoke
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, development]
     paths:
       - 'internal/posta/rss*.go'
       - 'internal/posta/json_feed*.go'
