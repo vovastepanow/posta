@@ -40,11 +40,6 @@ func init(){
 		if err!=nil{return nil,err}
 		return ok(nil),nil
 	}))
-	post("admin_proxy_quota",proxyAdmin(func(c *Ctx)(any,error){
-		if _,ok:=c.In["limit_bytes"];!ok{return nil,fail(400,"Укажите лимит трафика.")}
-		if err:=c.A.Proxies.ConfigureQuota(c.R.Context(),c.Str("quota_key"),jx.Int(c.In,"limit_bytes"),[]string{proxyAdminID(c)});err!=nil{return nil,err}
-		return ok(nil),nil
-	}))
 	post("admin_proxy_delete",proxyAdmin(func(c *Ctx)(any,error){
 		if err:=c.A.Proxies.Delete(c.R.Context(),proxyAdminID(c));err!=nil{return nil,err}
 		return ok(nil),nil

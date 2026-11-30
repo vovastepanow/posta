@@ -33,9 +33,6 @@ type ProxyInfo struct {
 	Role proxycore.Role `json:"role"`
 	Priority int `json:"priority"`
 	BytesUsed int64 `json:"bytes_used"`
-	QuotaKey string `json:"quota_key,omitempty"`
-	QuotaLimitBytes int64 `json:"quota_limit_bytes"`
-	QuotaChargedBytes int64 `json:"quota_charged_bytes"`
 	RequestsCount int64 `json:"requests_count"`
 	ErrorsCount int64 `json:"errors_count"`
 	Endpoint string `json:"endpoint"`
@@ -161,7 +158,7 @@ func (m *ProxyManager) scope(raw *url.URL) string {
 	return scope
 }
 
-const proxyColumns = "id,name,endpoint,enabled,platforms,status,last_error,last_checked_at,latency_ms,external_ip,country,created_at,role,priority,bytes_used,requests_count,errors_count,COALESCE(quota_key,''),COALESCE((SELECT limit_bytes FROM proxy_traffic_quotas q WHERE q.quota_key=proxies.quota_key),0),COALESCE((SELECT charged_bytes FROM proxy_traffic_quotas q WHERE q.quota_key=proxies.quota_key),0)"
+const proxyColumns = "id,name,endpoint,enabled,platforms,status,last_error,last_checked_at,latency_ms,external_ip,country,created_at,role,priority,bytes_used,requests_count,errors_count"
 
 func (m *ProxyManager) List(ctx context.Context) ([]ProxyInfo,error) {
 	rows,err:=m.app.DB.Pool.Query(ctx,"SELECT "+proxyColumns+" FROM proxies ORDER BY created_at,id")
@@ -169,7 +166,7 @@ func (m *ProxyManager) List(ctx context.Context) ([]ProxyInfo,error) {
 	out:=[]ProxyInfo{}
 	for rows.Next(){
 		var p ProxyInfo
-		if err:=rows.Scan(&p.ID,&p.Name,&p.Endpoint,&p.Enabled,&p.Platforms,&p.Status,&p.LastError,&p.LastCheckedAt,&p.LatencyMS,&p.ExternalIP,&p.Country,&p.CreatedAt,&p.Role,&p.Priority,&p.BytesUsed,&p.RequestsCount,&p.ErrorsCount,&p.QuotaKey,&p.QuotaLimitBytes,&p.QuotaChargedBytes);err!=nil{return nil,err}
+		if err:=rows.Scan(&p.ID,&p.Name,&p.Endpoint,&p.Enabled,&p.Platforms,&p.Status,&p.LastError,&p.LastCheckedAt,&p.LatencyMS,&p.ExternalIP,&p.Country,&p.CreatedAt,&p.Role,&p.Priority,&p.BytesUsed,&p.RequestsCount,&p.ErrorsCount);err!=nil{return nil,err}
 		out=append(out,p)
 	}
 	return out,rows.Err()
@@ -244,12 +241,12 @@ func (m *ProxyManager) pool(ctx context.Context, scope string, roles ...proxycor
 	if m==nil || scope==""||role==proxycore.Direct{return nil,nil}
 	m.mu.Lock();defer m.mu.Unlock()
 	if time.Since(m.loaded)>30*time.Second {
-		rows,err:=m.app.DB.Pool.Query(ctx,`SELECT id,url_enc,platforms,role,priority,COALESCE(quota_key,'') FROM proxies WHERE enabled ORDER BY priority,id`)
+		rows,err:=m.app.DB.Pool.Query(ctx,`SELECT id,url_enc,platforms,role,priority FROM proxies WHERE enabled ORDER BY priority,id`)
 		if err!=nil{return nil,errors.New("не удалось загрузить настройки прокси")}
 		var next []proxyEntry
 		for rows.Next(){
 			var p proxyEntry;var enc string
-			if err=rows.Scan(&p.ID,&enc,&p.Platforms,&p.Role,&p.Priority,&p.QuotaKey);err!=nil{rows.Close();return nil,errors.New("не удалось прочитать настройки прокси")}
+			if err=rows.Scan(&p.ID,&enc,&p.Platforms,&p.Role,&p.Priority);err!=nil{rows.Close();return nil,errors.New("не удалось прочитать настройки прокси")}
 			raw,ok:=m.app.Box.Decrypt(enc,"proxy:"+p.ID)
 			if ok{p.address,_=parseProxyURL(raw)}
 			next=append(next,p)
@@ -354,8 +351,6 @@ func (m *ProxyManager) recovered(ctx context.Context,p proxyEntry,scope string,r
 	m.metric(p,proxycore.Delta{Status:"ok"})
 }
 
-type scraperTrafficBudgetKey struct{}
-
 type proxyRoundTripper struct{manager *ProxyManager;direct http.RoundTripper;addresses []string;role proxycore.Role;platform string;strict bool}
 func (t proxyRoundTripper) CloseIdleConnections() {
 	if c,ok:=t.direct.(interface{CloseIdleConnections()});ok{c.CloseIdleConnections()}
@@ -381,24 +376,8 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 	retry:=req.Method==http.MethodGet||req.Method==http.MethodHead
 	if req.Body!=nil && req.Body!=http.NoBody{retry=false}
 	limit:=1;if retry{limit=3}
-	var budget *proxycore.ByteBudget
-	limits := proxycore.ScraperResponseLimits(req.Context())
-	if t.role == proxycore.Scraper {
-		budget, _ = req.Context().Value(scraperTrafficBudgetKey{}).(*proxycore.ByteBudget)
-		if budget == nil {
-			budget = proxycore.NewByteBudget(limits.Tunnel)
-		}
-	}
-	var quotaErr error
-	blockedQuotas := make(map[string]bool)
 	for i:=0;i<limit;i++{
-		if budget != nil && budget.Remaining() == 0 {
-			return nil, proxycore.ErrTrafficLimit
-		}
 		p:=pool[i%len(pool)]
-		if p.QuotaKey != "" && blockedQuotas[p.QuotaKey] {
-			continue
-		}
 		if i>0 {
 			if _,leased:=req.Context().Value(autopilotLeaseContextKey{}).(*autopilotJob);leased {
 				gate,ok:=req.Context().Value(autopilotNetworkGateKey{}).(func(context.Context)error)
@@ -409,11 +388,7 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		if err:=req.Context().Err();err!=nil{return nil,err}
 		m.metric(p,proxycore.Delta{Requests:1})
 		if p.address==nil{m.failure(req.Context(),p,scope,"не удалось расшифровать адрес",t.role);continue}
-		quotaMax := proxyQuotaMax(t.role)
-		if budget != nil {
-			quotaMax = min(quotaMax, budget.Remaining())
-		}
-		transport:=m.proxyTrafficTransport(p,addresses,t.role,budget,quotaMax)
+		transport:=proxyPinnedTransport(p.address,addresses,m.count(p))
 		if !retry{transport.ResponseHeaderTimeout=0}
 		delegated=true
 		outgoing := req
@@ -422,14 +397,6 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		}
 		resp,e:=transport.RoundTrip(outgoing)
 		if e!=nil{
-			if errors.Is(e, errProxyQuotaExhausted) || errors.Is(e, errProxyQuotaUnavailable) {
-				quotaErr = e
-				blockedQuotas[p.QuotaKey] = true
-				continue
-			}
-			if budget != nil && (errors.Is(e, proxycore.ErrTrafficLimit) || budget.Remaining() == 0) {
-				return nil, proxycore.ErrTrafficLimit
-			}
 			m.failure(req.Context(),p,scope,"сетевая ошибка прокси",t.role)
 			if i+1==limit{return nil,errors.New("нет связи через прокси")}
 			continue
@@ -443,14 +410,11 @@ func (t proxyRoundTripper) RoundTrip(req *http.Request)(*http.Response,error){
 		if t.role==proxycore.Scraper && proxyMediaResponse(resp){resp.Body.Close();return nil,errors.New("медиа отклонено в контуре парсинга")}
 		if t.strict&&(resp.StatusCode==403||resp.StatusCode==429||resp.StatusCode==407){resp.Body.Close();return nil,proxycore.ErrUnavailable}
 		if t.role == proxycore.Scraper {
-			if err := proxycore.BoundScraperResponse(resp, limits); err != nil {
+			if err := proxycore.DecodeScraperResponse(resp); err != nil {
 				return nil, err
 			}
 		}
 		return resp,nil
-	}
-	if quotaErr != nil {
-		return nil, quotaErr
 	}
 	return nil,errors.New("нет доступного прокси")
 }
@@ -512,13 +476,10 @@ var _ proxycore.Manager=(*ProxyManager)(nil)
 
 func (m *ProxyManager) Check(ctx context.Context,id string) error {
 	var enc string
-	var entry proxyEntry
-	entry.ID = id
-	if err:=m.app.DB.Pool.QueryRow(ctx,"SELECT url_enc,role,COALESCE(quota_key,'') FROM proxies WHERE id=$1",id).Scan(&enc,&entry.Role,&entry.QuotaKey);err!=nil{return Bad("Прокси не найден.")}
+	if err:=m.app.DB.Pool.QueryRow(ctx,"SELECT url_enc FROM proxies WHERE id=$1",id).Scan(&enc);err!=nil{return Bad("Прокси не найден.")}
 	raw,ok:=m.app.Box.Decrypt(enc,"proxy:"+id)
 	if !ok{return Bad("Не удалось расшифровать прокси.")}
 	p,err:=parseProxyURL(raw);if err!=nil{return err}
-	entry.address = p
 	ctx,cancel:=context.WithTimeout(ctx,15*time.Second);defer cancel()
 	start:=time.Now()
 	status,reason,ip,country:="error","проверка прокси не удалась","",""
@@ -526,7 +487,7 @@ func (m *ProxyManager) Check(ctx context.Context,id string) error {
 	_,addresses,e:=publicResolveAddresses(target,lookupPublicHost)
 	if e==nil{
 		m.metric(proxyEntry{ProxyInfo:ProxyInfo{ID:id}},proxycore.Delta{Requests:1})
-		client:=&http.Client{Transport:m.proxyTrafficTransport(entry,addresses,entry.Role,proxycore.NewByteBudget(256<<10),256<<10),CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+		client:=&http.Client{Transport:proxyPinnedTransport(p,addresses,m.count(proxyEntry{ProxyInfo:ProxyInfo{ID:id}})),CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
 		req,_:=http.NewRequestWithContext(ctx,http.MethodGet,target,nil)
 		if resp,e:=client.Do(req);e==nil{
 			var result struct{IP string;CountryCode string `json:"country"`}
@@ -534,8 +495,6 @@ func (m *ProxyManager) Check(ctx context.Context,id string) error {
 				status,reason,ip,country="ok","",result.IP,result.CountryCode
 			}
 			resp.Body.Close()
-		} else if errors.Is(e, errProxyQuotaExhausted) || errors.Is(e, errProxyQuotaUnavailable) {
-			reason = "лимит трафика недоступен"
 		}
 	}
 	// Persist even if the request's network timeout expired.

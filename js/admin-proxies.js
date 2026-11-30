@@ -62,22 +62,15 @@ function proxyCard(p){
     const form=el('form',{className:'proxy-editor'},el('label',{},el('span',{textContent:'Имя'}),name),role.box,el('label',{},el('span',{textContent:'Заменить адрес'}),secret),picker.box,save);
     form.onsubmit=e=>{e.preventDefault();perform(save,'admin_proxy_update',{id:p.id,name:name.value.trim(),enabled:p.enabled,platforms:picker.values(),...role.value(),url:secret.value});};
     const details=el('details',{},el('summary',{textContent:'Настроить'}),form);
-    const quotaKey=el('input',{type:'text',value:p.quota_key||'',placeholder:'например: residential',maxLength:64,pattern:'[a-z0-9][a-z0-9_-]{0,63}',required:true,readOnly:!!p.quota_key});
-    const quotaLimit=el('input',{type:'number',min:0,step:0.01,value:p.quota_key?String(p.quota_limit_bytes/1e9):'',placeholder:'9',required:true});
-    const quotaSave=el('button',{type:'submit',className:'secondary-button',textContent:'Сохранить общий лимит'});
-    const quotaForm=el('form',{className:'proxy-editor'},el('label',{},el('span',{textContent:'Группа трафика'}),quotaKey),el('label',{},el('span',{textContent:'Накопительный лимит, ГБ'}),quotaLimit),el('p',{className:'account-muted',textContent:'Одинаковая группа делит один бюджет между прокси. При пополнении увеличьте общий лимит; расход не сбрасывается.'}),quotaSave);
-    quotaForm.onsubmit=e=>{e.preventDefault();const limit=Math.round(Number(quotaLimit.value)*1e9);if(Number.isSafeInteger(limit)&&limit>=0)perform(quotaSave,'admin_proxy_quota',{id:p.id,quota_key:quotaKey.value.trim(),limit_bytes:limit});};
-    const quotaDetails=el('details',{},el('summary',{textContent:'Лимит трафика'}),quotaForm);
     return el('div',{className:'proxy-item'},
         el('div',{className:'proxy-item-head'},el('strong',{textContent:p.name}),el('span',{className:'proxy-state '+p.status,textContent:p.enabled?status:'Выключен'})),
         el('div',{className:'account-muted',textContent:p.endpoint}),
         el('div',{className:'account-muted',textContent:scopes}),
         el('div',{className:'proxy-usage'},el('strong',{textContent:roles.find(r=>r[0]===p.role)?.[1]||p.role}),el('span',{textContent:bytes(p.bytes_used)+' · '+(p.requests_count||0)+' запросов · '+(p.errors_count||0)+' ошибок'})),
-        p.quota_key?el('div',{className:'account-muted',textContent:'Общий пакет '+p.quota_key+': '+bytes(p.quota_charged_bytes)+' / '+bytes(p.quota_limit_bytes)+' (учтено и зарезервировано)'}):null,
         p.last_checked_at?el('div',{className:'account-muted',textContent:[p.external_ip,p.country,p.latency_ms+' мс','Проверка: '+new Date(p.last_checked_at*1000).toLocaleString('ru-RU')].filter(Boolean).join(' · ')}):null,
         p.last_error?el('div',{className:'account-muted',textContent:p.last_error}):null,
         el('div',{className:'proxy-actions'},check,toggle,remove),
-        details,quotaDetails
+        details
     );
 }
 export async function loadProxies(){

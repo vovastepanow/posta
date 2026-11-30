@@ -45,23 +45,12 @@ admin_proxy_check actions remain. REST aliases GET/POST /api/admin/proxies,
 PUT/PATCH/DELETE /api/admin/proxies/{id}, POST /api/admin/proxies/{id}/check
 share the same owner check and X-Posta mutation header.
 
-## Traffic limits
+## Compression and traffic accounting
 
-The metered scraper transport negotiates gzip, Brotli and Zstandard. It
-preserves the caller's decoded response size limit (up to 64 MiB), with
-1 MiB of encoded-body headroom and 8 MiB of tunnel headroom across retries.
-RSS and individual API callers retain their smaller existing limits.
-An external metadata downloader invocation shares a 64 MiB tunnel budget.
-These are upper bounds, not preallocated response buffers or target sizes.
-
-An owner can associate proxies with a shared cumulative prepaid traffic
-quota in Administration → Proxies → Traffic limit. The group is persisted in
-PostgreSQL. Each metered connection reserves a bounded allowance atomically,
-then returns unused bytes on close. A crashed process or failed refund keeps
-the reservation charged, favoring a conservative stop rather than an overrun.
-All proxies with the same group share the same limit. Increase the cumulative
-limit after buying more traffic; there is no automatic monthly reset. Provider
-handshakes and usage from outside Posta are not included, so reserve headroom
-against the provider's actual invoice. A quota-exhausted proxy is not treated
-as a failed network endpoint. Media proxies without a configured quota are
-not subject to these scraper limits.
+The scraper transport negotiates gzip, Brotli and Zstandard and streams
+decoded content without adding per-response, per-tunnel or downloader
+byte caps. The existing per-parser safety policies remain in force.
+Traffic counters are informational and do not enforce a prepaid package
+limit; the provider's actual allowance remains authoritative. Media uses
+the separate media pool. The application still closes unused retry bodies
+and does not route known media through the scraper pool.

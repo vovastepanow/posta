@@ -95,7 +95,7 @@ func (a *App) HTTPGetStatus(raw string, timeout time.Duration, headers map[strin
 	}
 	ctx, cancel := context.WithTimeout(a.ctxOrBg(), timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(proxycore.WithScraperResponseLimit(ctx, 64<<20), "GET", raw, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -141,7 +141,7 @@ func (a *App) HTTPPost(raw string, body []byte, contentType string, headers map[
 	}
 	ctx, cancel := context.WithTimeout(a.ctxOrBg(), timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(proxycore.WithScraperResponseLimit(ctx, 32<<20), "POST", raw, strings.NewReader(string(body)))
+	req, err := http.NewRequestWithContext(ctx, "POST", raw, strings.NewReader(string(body)))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -449,9 +449,6 @@ func (a *App) fetchPublicContext(parent context.Context, raw string, o FetchOpts
 	method := o.Method
 	if method == "" {
 		method = http.MethodGet
-	}
-	if role == proxycore.Scraper {
-		ctx = proxycore.WithScraperResponseLimit(ctx, o.MaxBytes)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), strings.NewReader(o.Body))
 	if err != nil {
