@@ -71,7 +71,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	// Existing trials get first access to the budget; broad search must not
 	// indefinitely starve their evaluation or projection after a restart.
 	if err := a.autopilotReviewShadowCandidates(ctx, job, 4); err != nil {
-		return err
+		return a.autopilotFinishReview(ctx, job, err)
 	}
 	if job.Scope == autopilotAutoScope {
 		if err := a.reconcileAutopilotProjections(ctx, job); err != nil {
@@ -121,10 +121,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 			if budgetErr := autopilotBudgetError(ctx); budgetErr != nil {
 				return errors.Join(cacheErr, budgetErr)
 			}
-			if err := a.autopilotReviewShadowCandidates(ctx, job, 30); err != nil {
-				return errors.Join(cacheErr, err)
-			}
-			return errors.Join(cacheErr, a.autopilotFinishBacklog(ctx, job))
+			return errors.Join(cacheErr, a.autopilotFinishReview(ctx, job, a.autopilotReviewShadowCandidates(ctx, job, 30)))
 		}
 	}
 	// An unavailable assessment is inconclusive for that source, not proof that
@@ -292,16 +289,31 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	if phaseErr := a.autopilotMarkPhase(ctx, job, "review"); phaseErr != nil {
 		return phaseErr
 	}
-	if reviewErr := a.autopilotReviewShadowCandidates(ctx, job, 8); reviewErr != nil {
-		return reviewErr
-	}
-	if deliveryErr := a.autopilotFinishBacklog(ctx, job); deliveryErr != nil {
-		return deliveryErr
+	if finishErr := a.autopilotFinishReview(ctx, job, a.autopilotReviewShadowCandidates(ctx, job, 8)); finishErr != nil {
+		return finishErr
 	}
 	if err != nil {
 		return err
 	}
 	return searchErr
+}
+
+// A later assessment failure must not strand earlier committed results until
+// the next quota window. Finishing is DB-only and retains all delivery guards.
+func finishAutopilotReview(ctx context.Context, reviewErr error, finish func() error) error {
+	if ctx.Err() != nil {
+		return errors.Join(reviewErr, ctx.Err())
+	}
+	if errors.Is(reviewErr, errAutopilotLeaseLost) {
+		return reviewErr
+	}
+	return errors.Join(reviewErr, finish())
+}
+
+func (a *App) autopilotFinishReview(ctx context.Context, job *autopilotJob, reviewErr error) error {
+	return finishAutopilotReview(ctx, reviewErr, func() error {
+		return a.autopilotFinishBacklog(ctx, job)
+	})
 }
 
 // The shadow backlog is only a review queue: catalog projections and

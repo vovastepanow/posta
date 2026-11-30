@@ -144,8 +144,10 @@ func TestAutopilotDeliversContentPerOwnerPostgres(t *testing.T) {
 	}); !errors.Is(err, errAutopilotSourceOverride) {
 		t.Fatalf("excluded owner bypassed transaction guard: %v", err)
 	}
-	if err = a.deliverAutopilotTopicContent(ctx, job); err != nil {
-		t.Fatal(err)
+	if err = finishAutopilotReview(ctx, errAutopilotBudgetExhausted, func() error {
+		return a.deliverAutopilotTopicContent(ctx, job)
+	}); !errors.Is(err, errAutopilotBudgetExhausted) {
+		t.Fatalf("delivery after budget exhaustion: %v", err)
 	}
 	if err = a.deliverAutopilotTopicContent(ctx, job); err != nil {
 		t.Fatal(err)
@@ -406,5 +408,44 @@ func TestAutopilotDeliversContentPerOwnerPostgres(t *testing.T) {
 	}
 	if _, err = a.cacheAutopilotMedia(ctx, job, source, hex.EncodeToString(sum[:]), pngBytes.Bytes(), false); !errors.Is(err, errAutopilotLeaseLost) {
 		t.Fatalf("revoked worker wrote media: %v", err)
+	}
+}
+
+// Delivery may continue after a review error, but never after losing the
+// lease or cancellation; the original failure remains visible to scheduling.
+func TestAutopilotFinishReviewPreservesFailureAndLease(t *testing.T) {
+	deliveryErr := errors.New("delivery failed")
+	for _, tc := range []struct {
+		name      string
+		reviewErr error
+		cancel    bool
+		wantCall  bool
+	}{
+		{"success", nil, false, true},
+		{"quota", errAutopilotBudgetExhausted, false, true},
+		{"lease", errAutopilotLeaseLost, false, false},
+		{"cancelled", nil, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			called := false
+			err := finishAutopilotReview(ctx, tc.reviewErr, func() error {
+				called = true
+				return deliveryErr
+			})
+			if called != tc.wantCall || errors.Is(err, deliveryErr) != tc.wantCall {
+				t.Fatalf("delivery called=%v, err=%v", called, err)
+			}
+			if tc.reviewErr != nil && !errors.Is(err, tc.reviewErr) {
+				t.Fatalf("lost review failure: %v", err)
+			}
+			if tc.cancel && !errors.Is(err, context.Canceled) {
+				t.Fatalf("lost cancellation: %v", err)
+			}
+		})
 	}
 }
