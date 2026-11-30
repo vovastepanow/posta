@@ -360,6 +360,27 @@ func (s *Server) importEncryptedProxies(ctx context.Context) (bool, error) {
 	if err := os.Remove(keyPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return false, errors.New("provisioning key cleanup incomplete")
 	}
+	// Verify only the newly provisioned entries, in the background, after
+	// successful import. Check stores health, IP and latency without secrets.
+	names := make(map[string]bool, len(rows))
+	for _, row := range rows {
+		names[row.Name] = true
+	}
+	s.A.Go("verify-imported-proxies", func(ctx context.Context) {
+		proxies, err := s.A.Proxies.List(ctx)
+		if err != nil {
+			log.Print("Provisioned proxy health checks unavailable")
+			return
+		}
+		for _, p := range proxies {
+			if !names[p.Name] || ctx.Err() != nil {
+				continue
+			}
+			if err := s.A.Proxies.Check(ctx, p.ID); err != nil {
+				log.Print("Provisioned proxy health check incomplete")
+			}
+		}
+	})
 	log.Print("Encrypted proxy provisioning completed")
 	return true, nil
 }
