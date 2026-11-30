@@ -670,7 +670,7 @@ func (a *App) AuthPublic(ctx context.Context, uid string) jx.M {
 		l = *login
 	}
 	return jx.M{"guest": a.GuestActive(ctx, uid) && !a.IsOwner(ctx, uid), "registration": a.TBool("registration"), "logged_in": tgID != nil || l != "" || vkID != nil, "vk": vkID != nil, "vk_configured": a.VKOAuthConfigured(), "telegram": tgID != nil, "tg_username": tgUser, "tg_name": tgName, "login": l, "has_password": hash != "",
-		"sessions": sessions, "tg_configured": a.TelegramLoginBot(ctx) != nil}
+		"sessions": sessions, "tg_configured": a.TelegramOIDCConfigured(ctx)}
 }
 
 // ---- Слияние профилей ----

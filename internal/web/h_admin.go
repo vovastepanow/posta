@@ -22,14 +22,13 @@ func init() {
 
 	get("admin_login_bot", func(c *Ctx) (any, error) {
 		if err := ownerOnly(c); err != nil { return nil, err }
-		bot := c.A.TelegramLoginBot(c.R.Context())
-		return jx.M{"configured":bot != nil,"username":jx.Str(bot,"username")}, nil
+		id,_ := c.A.TelegramOIDC(c.R.Context())
+		return jx.M{"configured":c.A.TelegramOIDCConfigured(c.R.Context()),"client_id":id,"redirect_uri":telegramCallbackURL(c)}, nil
 	})
 	post("admin_login_bot_save", func(c *Ctx) (any, error) {
 		if err := ownerOnly(c); err != nil { return nil, err }
-		username, err := c.A.ConfigureTelegramLoginBot(c.R.Context(), c.Str("token"))
-		if err != nil { return nil, err }
-		return jx.M{"configured":true,"username":username}, nil
+		if err := c.A.TelegramOIDCSave(c.R.Context(), c.Str("client_id"),c.Str("client_secret"));err!=nil{return nil,err}
+		return jx.M{"configured":c.A.TelegramOIDCConfigured(c.R.Context()),"client_id":c.Str("client_id"),"redirect_uri":telegramCallbackURL(c)}, nil
 	})
 
 	get("admin_users", func(c *Ctx) (any, error) {

@@ -376,7 +376,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 // authActions — работают без профиля: вход и проверка, что за браузер.
 var authActions = map[string]bool{"auth_status": true, "guest_start": true, "password_login": true, "password_register": true, "login_start": true, "login_status": true, "radar_access": true,
-	"network_oauth_callback": true, "vk_oauth_callback": true, "vk_login_prepare": true}
+	"network_oauth_callback": true, "vk_oauth_callback": true, "vk_login_prepare": true, "telegram_oidc_start": true, "telegram_oidc_callback": true}
 
 func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Robots-Tag", "noindex, nofollow")
@@ -478,7 +478,7 @@ func (s *Server) bindUser(c *Ctx) error {
 		if res.UID != "" && !s.A.UserHasIdentity(ctx, res.UID) {
 			if s.A.GuestActive(ctx, res.UID) && !s.A.IsOwner(ctx, res.UID) {
 				c.Guest = true
-			} else if !contains([]string{"login_start", "login_status", "vk_login_prepare", "vk_oauth_callback"}, c.Action) || s.A.IsOwner(ctx, res.UID) {
+			} else if !contains([]string{"login_start", "login_status", "vk_login_prepare", "vk_oauth_callback", "telegram_oidc_start", "telegram_oidc_callback"}, c.Action) || s.A.IsOwner(ctx, res.UID) {
 				res.UID = ""
 			}
 		}
@@ -503,8 +503,8 @@ func (s *Server) bindUser(c *Ctx) error {
 		if !authActions[c.Action] {
 			return fail(401, "Войдите в Posta, чтобы продолжить.")
 		}
-		if c.Action == "login_start" || c.Action == "vk_login_prepare" {
-			if (c.Action == "login_start" && s.A.TelegramLoginBot(ctx) == nil) || (c.Action == "vk_login_prepare" && !s.A.VKOAuthConfigured()) {
+		if c.Action == "login_start" || c.Action == "vk_login_prepare" || c.Action == "telegram_oidc_start" {
+			if (c.Action == "login_start" && s.A.TelegramLoginBot(ctx) == nil) || (c.Action == "vk_login_prepare" && !s.A.VKOAuthConfigured()) || (c.Action == "telegram_oidc_start" && !s.A.TelegramOIDCConfigured(ctx)) {
 				return fail(400, "Этот способ входа не настроен.")
 			}
 			if public {
@@ -542,10 +542,12 @@ var guestActions = map[string]bool{
 	"calendar": true, "telegram_queue": true, "networks_list": true, "billing_info": true,
 	"mirror_list": true, "api_token_status": true,
 	"hashtag_suggest": true, "hint_seen": true, "article_read": true,
+	"retry_item_video":true,"proposal_refetch":true,"analyze_image":true,"rss_source_title":true,"source_mute":true,"source_personal_pin":true,"add_topic_source":true,"remove_topic_source":true,"own_upload":true,"own_import_csv":true,"own_import_x":true,"own_import_yadisk":true,"best_posts":true,"best_posts_take":true,"translate_text":true,"video_fetch":true,"video_status":true,"telegram_video_fetch":true,"telegram_video_status":true,"adult_allow":true,"topic_reprofile":true,"topic_format_save":true,"ai_caption":true,"news_excerpt":true,"vk_oauth_status":true,"calendar_check":true,"referral_bind":true,
 }
 var guestLimitedActions = map[string]bool{
 	"save_topic": true, "save_second_topic": true, "save_query": true,
 	"refresh_content": true, "save_filters": true, "get_item_video": true, "article_read": true,
+	"retry_item_video":true,"proposal_refetch":true,"analyze_image":true,"rss_source_title":true,"add_topic_source":true,"own_upload":true,"own_import_csv":true,"own_import_x":true,"own_import_yadisk":true,"best_posts":true,"best_posts_take":true,"translate_text":true,"video_fetch":true,"telegram_video_fetch":true,"topic_reprofile":true,"ai_caption":true,"news_excerpt":true,
 }
 
 // A configured public HTTPS deployment disables local bypasses even behind a proxy.

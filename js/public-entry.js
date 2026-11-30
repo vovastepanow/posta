@@ -21,7 +21,7 @@ async function openAuth() {
     body.textContent='Загрузка…';
     dialog.showModal();
     try {
-        const [module,auth]=await Promise.all([import('./auth-dialog.js?v=1'),authRequest('auth_status')]);
+        const [module,auth]=await Promise.all([import('./auth-dialog.js?v=oidc-1'),authRequest('auth_status')]);
         authModule=module;
         if(!dialog.open || generation!==modalGeneration) return;
         body.replaceChildren(authModule.renderAuth({...auth,no_profile:true}));
@@ -99,7 +99,8 @@ async function start() {
             catch(error) { byId('guest-note').textContent=error.message; guest.disabled=false; }
         };
         signIn.onclick=()=>openAuth();
-        if (location.search.includes('vk=')) signIn.click();
+        const params=new URLSearchParams(location.search);
+        if(params.get('telegram')==='error'||params.get('vk')==='error'){note.textContent='Не удалось подтвердить вход через соцсеть. Попробуйте снова.'; signIn.click();}
     } catch(error) { failure(error); signIn.disabled=false; signIn.onclick=openAuth; }
 }
 start();

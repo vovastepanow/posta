@@ -78,32 +78,18 @@ function registerForm() {
 }
 
 /** Вход через Telegram: ссылка на бота, затем раз в 2 с спрашиваем, подтвердил ли человек вход (не дольше 10 минут). */
-function telegramLoginButton(label) {
-    const button = el('button', { type: 'button', className: 'auth-telegram-button' }, el('span',{className:'auth-telegram-icon',textContent:'➤',ariaHidden:'true'}), label);
-    button.onclick = () => busy(button, 'auth-status', async () => {
-        const attempt = loginPoll.begin();
-        const { url, token } = await api('login_start', { body: null });
-        if (!attempt.current()) return;
-        // Always provide a real link: asynchronous popup opening can be blocked.
-        const link = el('a', { href: url, target: '_blank', rel: 'noopener noreferrer', className: 'auth-telegram-button', textContent: 'Открыть Telegram' });
-        const cancel = el('button', { type: 'button', className: 'account-secondary', textContent: 'Отмена' });
-        const statusNode=$('auth-status');
-        if(!statusNode) { loginPoll.stop(); return; }
-        statusNode.replaceChildren(el('p', {textContent:'Откройте бота, нажмите «Старт» и «Подтвердить вход». Затем вернитесь сюда — вход завершится автоматически.'}), link, cancel);
-        const deadline = Date.now() + 600000;
-        const stop = text => { if (!attempt.current()) return; loginPoll.stop(); button.hidden = false; authStatus(text); };
-        cancel.onclick = () => stop('');
-        button.hidden = true;
-        attempt.run(async current => {
-            if (Date.now() > deadline) return stop('Время на вход вышло, попробуйте ещё раз.');
-            const d = await api('login_status', { params: { token } }).catch(() => null);
-            if (!current()) return;
-            if (d?.status === 'done') { loginPoll.stop(); location.reload(); }
-            else if (d?.status === 'expired') stop('Время на вход вышло, попробуйте ещё раз.');
-        });
+function providerButton(label,action,provider) {
+    const button=el('button',{type:'button',className:'auth-telegram-button auth-'+provider+'-button',textContent:label});
+    button.onclick=()=>busy(button,'auth-status',async()=>{
+        const data=await api(action,{body:null});
+        const url=new URL(data.url);
+        if(url.origin!==(provider==='vk'?'https://id.vk.ru':'https://oauth.telegram.org')) throw new Error('Некорректный адрес входа.');
+        location.assign(url.href);
     });
     return button;
 }
+function telegramLoginButton(label){return providerButton(label,'telegram_oidc_start','tg');}
+function vkLoginWidget(){return providerButton('Продолжить через VK ID','vk_login_prepare','vk');}
 
 function logoutButton(label, action, question) {
     const button = el('button', { type: 'button', className: 'account-secondary', textContent: label });
@@ -111,29 +97,6 @@ function logoutButton(label, action, question) {
     return button;
 }
 
-let vkSDKPromise;
-function vkLoginWidget() {
-    const container = el('div', { className: 'vk-login-widget' });
-    (async () => {
-        try {
-            const config = await api('vk_login_prepare', { body: null });
-            if (!vkSDKPromise) vkSDKPromise = new Promise((resolve, reject) => {
-                const script = document.createElement('script');
-                script.src = 'https://unpkg.com/@vkid/sdk@2/dist-sdk/umd/index.js';
-                script.onload = () => window.VKIDSDK ? resolve(window.VKIDSDK) : reject(new Error('VK ID SDK не загрузился.'));
-                script.onerror = () => reject(new Error('Не удалось загрузить виджет VK ID.'));
-                document.head.append(script);
-            });
-            const vk = await vkSDKPromise;
-            vk.Config.init({ app: Number(config.app), redirectUrl: config.redirect_url, state: config.state,
-                codeChallenge: config.code_challenge, mode: vk.ConfigAuthMode.Redirect });
-            new vk.OneTap().render({ container }).on(vk.WidgetEvents.ERROR, () => authStatus('Не удалось запустить вход через VK. Попробуйте ещё раз.'));
-        } catch (error) { authStatus(error.message); }
-    })();
-    return container;
-}
-
-/** Блок «Вход» в карточке профиля. Не вошёл — создать вход или войти; вошёл — способы входа, смена пароля, выход. */
 export function renderAuth(auth) {
     loginPoll.stop();
     const status = el('p', { id: 'auth-status', className: 'account-muted', role: 'status' });
@@ -143,8 +106,8 @@ export function renderAuth(auth) {
         const description = el('p', {className:'account-muted',textContent:'Сохраняйте подборки и публикуйте контент'});
         const toggle = el('button', { type: 'button', className: 'auth-switch', textContent: 'Создать аккаунт' });
         const telegram = telegramLoginButton('Продолжить через Telegram');
-        if (!auth.tg_configured) { telegram.disabled=true; telegram.title='Бот авторизации ещё не настроен'; }
-        const vk = auth.vk_configured ? el('button',{type:'button',className:'auth-switch auth-vk-alternative',textContent:'Войти через VK ID',onclick: e=>e.currentTarget.replaceWith(vkLoginWidget())}) : null;
+        if (!auth.tg_configured) { telegram.disabled=true; telegram.title='Telegram Login пока не настроен'; }
+        const vk=vkLoginWidget(); vk.disabled=!auth.vk_configured; if(vk.disabled)vk.title='VK ID пока не настроен';
         let registering = false;
         const render = () => {
             loginPoll.stop();
@@ -158,9 +121,9 @@ export function renderAuth(auth) {
         toggle.onclick = () => { registering = !registering; render(); };
         render();
         return el('div', { className: 'auth-box public-auth-box' }, title, description,
-            telegram, el('p',{className:'auth-tg-caption',textContent:!auth.tg_configured?'Вход через Telegram пока не настроен.':auth.registration?'При первом входе аккаунт создаётся автоматически':'Вход через Telegram доступен существующим пользователям.'}),
+            telegram, vk, el('p',{className:'auth-tg-caption',textContent:!auth.tg_configured?'Вход через Telegram пока не настроен.':auth.registration?'При первом входе аккаунт создаётся автоматически':'Вход через Telegram доступен существующим пользователям.'}),
             el('div',{className:'auth-divider',textContent:'или по логину и паролю'}), panel,
-            auth.registration ? toggle : el('p', { className: 'account-muted', textContent: 'Регистрация новых профилей сейчас отключена.' }), vk, status);
+            auth.registration ? toggle : el('p', { className: 'account-muted', textContent: 'Регистрация новых профилей сейчас отключена.' }), status);
     }
     const tg = auth.telegram ? `${auth.tg_name}${auth.tg_username ? ` (@${auth.tg_username})` : ''}`.trim() || 'привязан' : '';
     const change = el('details', { className: 'auth-change' }, el('summary', { textContent: 'Сменить логин или пароль' }), credentialsForm(auth));

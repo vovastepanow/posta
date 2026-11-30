@@ -19,7 +19,7 @@ let adminCurrent = 'control';
 let vkMessage = '';
 const qrPoll = createPoller();
 // Login lives in an independent module; re-export for older cached entrypoints.
-export { renderAuth, cancelAuthPolling } from './auth-dialog.js?v=1';
+export { renderAuth, cancelAuthPolling } from './auth-dialog.js?v=oidc-1';
 let telegramUserConnected = false;
 let telegramAccountLoaded = false;
 let telegramAuthDone = null;
@@ -79,10 +79,11 @@ export function initializeAdminTab() {
     if(botForm) botForm.onsubmit=async e=>{
         e.preventDefault();
         const field=$('admin-login-bot-token');
-        const token=field.value.trim();
+        const client_secret=field.value.trim();
+        const client_id=$('admin-login-client-id').value.trim();
         field.value='';
         await busy(e.submitter,'admin-login-bot-note',async()=>{
-            const data=await api('admin_login_bot_save',{body:{token}});
+            const data=await api('admin_login_bot_save',{body:{client_id,client_secret}});
             renderLoginBot(data);
         });
     };
@@ -101,7 +102,8 @@ export function initializeAdminTab() {
 }
 
 function renderLoginBot(data) {
-    status('admin-login-bot-note',data.configured?'Вход через Telegram подключён: @'+data.username:'Бот входа пока не подключён.');
+    $('admin-login-client-id').value=data.client_id||'';
+    status('admin-login-bot-note',(data.configured?'Telegram Login настроен.':'Telegram Login не настроен.')+' Redirect URI: '+data.redirect_uri);
 }
 async function loadLoginBot() {
     if(!$('admin-login-bot-note')) return;

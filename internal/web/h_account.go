@@ -18,14 +18,14 @@ import (
 func init() {
 	get("account_info", accountInfo)
 	get("auth_status", func(c *Ctx) (any, error) {
-		bot := c.A.TelegramLoginBot(c.R.Context())
+		configured := c.A.TelegramOIDCConfigured(c.R.Context())
 		var r jx.M
 		if c.U != nil {
 			r = c.A.AuthPublic(c.R.Context(), c.U.ID)
 		} else {
-			r = jx.M{"logged_in": false, "telegram": false, "login": "", "has_password": false, "sessions": 0, "tg_configured": bot != nil, "vk_configured": c.A.VKOAuthConfigured()}
+			r = jx.M{"logged_in": false, "telegram": false, "login": "", "has_password": false, "sessions": 0, "tg_configured": configured, "vk_configured": c.A.VKOAuthConfigured()}
 		}
-		r["configured"], r["bot"], r["registration"] = bot != nil, jx.Str(bot, "username"), c.A.TBool("registration")
+		r["tg_configured"], r["configured"], r["registration"] = configured, configured, c.A.TBool("registration")
 		r["required"] = publicAuthRequired(c.A.Cfg, c.R)
 		r["guest"] = c.Guest
 		r["owner"] = c.U != nil && !c.Guest && c.A.IsOwner(c.R.Context(), c.U.ID)

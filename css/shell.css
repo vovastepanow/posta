@@ -240,3 +240,6 @@ body:not(.is-owner) .owner-only { display:none !important; }
 #account-profile-body .auth-box, #account-profile-body > .account-muted,
 #account-profile-body > [data-open-auth] { display:none !important; }
 .profile-auth-actions { margin-top:12px; }
+
+.posta-auth-dialog .auth-vk-button{background:#0077ff;color:#fff;}
+.posta-auth-dialog .auth-vk-button:hover{background:#0064d9;}

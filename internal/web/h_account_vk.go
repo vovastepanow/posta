@@ -4,13 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"posta/internal/jx"
 	"posta/internal/posta"
@@ -59,7 +56,8 @@ func vkLoginPrepare(c *Ctx) (any, error) {
 		return nil, err
 	}
 	challenge := sha256.Sum256([]byte(verifier))
-	return jx.M{"app": c.A.Cfg.VKClientID, "redirect_url": c.A.VKOAuthRedirectURI(), "state": state, "code_challenge": b64url(challenge[:])}, nil
+	q := url.Values{"response_type":{"code"},"client_id":{c.A.Cfg.VKClientID},"redirect_uri":{c.A.VKOAuthRedirectURI()},"state":{state},"code_challenge":{b64url(challenge[:])},"code_challenge_method":{"S256"},"lang_id":{"0"}}
+	return jx.M{"url":"https://id.vk.ru/authorize?"+q.Encode(),"app": c.A.Cfg.VKClientID, "redirect_url": c.A.VKOAuthRedirectURI(), "state": state, "code_challenge": b64url(challenge[:])}, nil
 }
 
 func vkLoginCallback(c *Ctx, cb map[string]string) (any, error) {
@@ -80,22 +78,7 @@ func vkLoginCallback(c *Ctx, cb map[string]string) (any, error) {
 	if !regexp.MustCompile(`^[1-9][0-9]{0,19}$`).MatchString(vkID) {
 		return vkRedirect(c, "error")
 	}
-	var owner string
-	err = c.A.DB.Pool.QueryRow(ctx, `SELECT id FROM users WHERE vk_id = $1`, vkID).Scan(&owner)
-	if err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return vkRedirect(c, "error")
-		}
-		if !c.A.TBool("registration") && !c.A.UserHasIdentity(ctx, c.U.ID) {
-			return vkRedirect(c, "error")
-		}
-		tag, e := c.A.DB.Pool.Exec(ctx, `UPDATE users SET vk_id = $1 WHERE id = $2 AND (vk_id IS NULL OR vk_id = $1)`, vkID, c.U.ID)
-		if e != nil || tag.RowsAffected() != 1 {
-			return vkRedirect(c, "error")
-		}
-		owner = c.U.ID
-	}
-	sid, err := c.A.LoginSwitch(ctx, c.U.ID, c.SID, owner)
+	sid, err := c.A.CompleteSocialLogin(ctx,c.U.ID,c.SID,"vk",vkID,"","")
 	if err != nil {
 		return vkRedirect(c, "error")
 	}
