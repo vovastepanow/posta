@@ -533,6 +533,13 @@ func TestAutopilotLiveSearchLinkComparison(t *testing.T) {
 			candidates, status := doc.assess(tc.platform)
 			if response.OK && !doc.valid {
 				unknownSuccess++
+				body := strings.ToLower(string(response.Bytes))
+				final, _ := url.Parse(response.URL)
+				host, path := "", ""
+				if final != nil {
+					host, path = final.Host, final.Path
+				}
+				t.Logf("LIVE UNKNOWN: provider=%s host=%s path=%s bytes=%d captcha=%t challenge=%t robot=%t", provider, host, path, len(response.Bytes), strings.Contains(body, "captcha"), strings.Contains(body, "challenge"), strings.Contains(body, "robot"))
 			}
 			t.Logf("LIVE PROVIDER: query=%q provider=%s HTTP=%d cooldown=%t recognized=%t links=%d target_candidates=%d status=%s",
 				tc.query, provider, response.Status, response.Error == "search cooldown", doc.valid, len(doc.links), len(candidates), status)
