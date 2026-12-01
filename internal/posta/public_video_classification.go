@@ -2,6 +2,7 @@ package posta
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -111,6 +112,12 @@ func (u *U) classifyPublicVideoFile(path, caption string) ([]string, bool) {
 		u.classificationReason = "video_format_unsupported"
 		return nil, false
 	}
+	// Some ffmpeg versions decode a truncated fast-start MP4 without reporting
+	// an error. Check declared top-level box lengths before trusting decoding.
+	if mime == "video/mp4" && !completeMP4Boxes(video) {
+		u.classificationReason = "video_decode_incomplete"
+		return nil, false
+	}
 	if !u.publicVideoDecodesCompletely(path) {
 		u.classificationReason = "video_decode_incomplete"
 		return nil, false
@@ -169,16 +176,45 @@ func (u *U) classifyPublicVideoFile(path, caption string) ([]string, bool) {
 	return []string{}, false
 }
 
+func completeMP4Boxes(data []byte) bool {
+	for offset := 0; offset < len(data); {
+		remaining := len(data) - offset
+		if remaining < 8 {
+			return false
+		}
+		size := uint64(binary.BigEndian.Uint32(data[offset : offset+4]))
+		header := uint64(8)
+		if size == 1 {
+			if remaining < 16 {
+				return false
+			}
+			size = binary.BigEndian.Uint64(data[offset+8 : offset+16])
+			header = 16
+		} else if size == 0 {
+			return true // This box extends to the end of the file.
+		}
+		if size < header || size > uint64(remaining) {
+			return false
+		}
+		offset += int(size)
+	}
+	return true
+}
+
 // A valid container header and readable thumbnails do not prove that the
 // complete video is decodable. Refuse truncated/corrupt streams before
 // spending a model call; no remote protocol or partial decode is allowed.
 func (u *U) publicVideoDecodesCompletely(path string) bool {
- ffmpeg:=u.Cfg.FFmpeg
- if ffmpeg=="" {ffmpeg="ffmpeg"}
- ctx,cancel:=context.WithTimeout(u.Ctx,90*time.Second)
- defer cancel()
- if !acquireFFmpeg(ctx) {return false}
- defer releaseFFmpeg()
- err:=exec.CommandContext(ctx,ffmpeg,"-v","error","-xerror","-err_detect","explode","-protocol_whitelist","file,pipe","-threads","2","-i",path,"-map","0:v:0","-map","0:a?","-f","null","-").Run()
- return err==nil
+	ffmpeg := u.Cfg.FFmpeg
+	if ffmpeg == "" {
+		ffmpeg = "ffmpeg"
+	}
+	ctx, cancel := context.WithTimeout(u.Ctx, 90*time.Second)
+	defer cancel()
+	if !acquireFFmpeg(ctx) {
+		return false
+	}
+	defer releaseFFmpeg()
+	err := exec.CommandContext(ctx, ffmpeg, "-v", "error", "-xerror", "-err_detect", "explode", "-protocol_whitelist", "file,pipe", "-threads", "2", "-i", path, "-map", "0:v:0", "-map", "0:a?", "-f", "null", "-").Run()
+	return err == nil
 }

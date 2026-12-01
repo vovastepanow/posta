@@ -146,6 +146,11 @@ func (r *Router) provider(t Target) (Provider, error) {
 
 // Generate — запрос к модели роли; нельзя или не вышло — к резервной; 18+ и пустые цели — к локальной быстрой.
 func (r *Router) Generate(ctx context.Context, req *Request) (*Response, error) {
+	if freeOnly, _ := ctx.Value(freeOnlyContextKey{}).(bool); freeOnly && !req.FreeOnly {
+		copy := *req
+		copy.FreeOnly = true
+		req = &copy
+	}
 	// Classification sweeps must not burst into a shared free-provider pool.
 	if (req.Role == RoleClassify || req.Role == RoleClassifyVerify) && r.classificationSlots != nil {
 		select {

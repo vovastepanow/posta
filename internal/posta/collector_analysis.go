@@ -625,7 +625,28 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 			if mediaKey == "" {
 				mediaKey = page
 			}
-			rec["video_local"] = u.CacheDownloadedVideo(mediaKey, video.File)
+			readyFile := video.File
+			if direct == "" && page != "" {
+				// Only an accepted page video needs the larger playback copy.
+				// A failed upgrade leaves the already assessed file available.
+				dir, err := os.MkdirTemp("", "posta-accepted-video-")
+				if err == nil {
+					defer os.RemoveAll(dir)
+					readyFile = selectAcceptedVideoFile(video.File, YtdlpFormatFor(page), ytdlpAlternatePlaybackFormat(page), func(format string) (string, error) {
+						attemptDir, err := os.MkdirTemp(dir, "attempt-")
+						if err != nil {
+							return "", err
+						}
+						return u.YtdlpDownload(u.Ctx, page, format, attemptDir, config.TelegramUploadMaxBytes, nil)
+					}, func(path string) bool {
+						return u.publicVideoDecodesCompletely(path) && matchingVideoStoryboards(video, u.VideoStoryboard(path))
+					})
+					if readyFile == video.File {
+						u.Log("-> Не удалось загрузить видео в повышенном качестве; сохраняю версию для анализа.")
+					}
+				}
+			}
+			rec["video_local"] = u.CacheDownloadedVideo(mediaKey, readyFile)
 			if direct == "" && jx.Str(rec, "video_local") != "" {
 				// The video was already downloaded through yt-dlp for
 				// analysis. Do not enqueue the same download again.

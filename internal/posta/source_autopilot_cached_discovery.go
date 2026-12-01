@@ -117,6 +117,9 @@ func autopilotCachedListingCandidates(platform, id, source string, res FetchResu
 // it has already read, using the same limits and proof checks as search.
 // No extra external search, source nomination, or collection pass.
 func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJob) error {
+	if job != nil && IsPreparedTopic(job.Topic) {
+		return nil
+	}
 	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || a.LLM == nil {
 		return nil
 	}

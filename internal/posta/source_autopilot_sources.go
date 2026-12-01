@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"posta/internal/db"
+	"posta/internal/jx"
 )
 
 var errAutopilotSourceChanged = errors.New("autopilot source state changed")
@@ -57,7 +58,7 @@ func ensureAutopilotShadowDemand(ctx context.Context, tx pgx.Tx, job *autopilotJ
 	err := tx.QueryRow(ctx, `SELECT user_id FROM source_autopilot_demands WHERE topic_key=$1 AND mode=$2 AND NOT paused AND ($2<>'auto' OR posts_per_day>0) ORDER BY user_id LIMIT 1 FOR SHARE`, job.TopicKey, mode).Scan(&owner)
 	if errors.Is(err, pgx.ErrNoRows) && job.Kind == autopilotAutoKind && job.Scope == autopilotAutoScope {
 		// Ownerless warm jobs have an explicit public demand row, never a fake user.
-		err = tx.QueryRow(ctx,`SELECT topic_key FROM public_warm_profiles WHERE topic_key=$1 AND enabled FOR SHARE`,job.TopicKey).Scan(&owner)
+		err = tx.QueryRow(ctx, `SELECT topic_key FROM public_warm_profiles WHERE topic_key=$1 AND enabled FOR SHARE`, job.TopicKey).Scan(&owner)
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errAutopilotLeaseLost
@@ -89,6 +90,16 @@ func registerAutopilotCandidateWithEvidence(ctx context.Context, database *db.DB
 		}
 		if err := lockAutopilotSource(ctx, tx, job.Scope, job.TopicKey, sourceID); err != nil {
 			return err
+		}
+		// Only a publisher search can reactivate an unconfirmed source
+		// parked by the prepared-plan rebuild. An incidental post cannot.
+		if job.Scope == autopilotAutoScope && contains([]string{"directory", "post_corpus"}, jx.Str(jx.Unmarshal(evidence), "discovery_origin")) {
+			if _, err := tx.Exec(ctx, `UPDATE source_autopilot_sources s SET reason='discovered',next_check_at=$4,evidence=$5::jsonb
+				WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND state='candidate' AND reason='publisher_plan_rebuild'
+				AND NOT EXISTS(SELECT 1 FROM source_autopilot_overrides o WHERE o.scope=$1 AND o.topic_key=$2 AND o.source_id=$3 AND o.decision='excluded' AND o.owner_id='')`,
+				job.Scope, job.TopicKey, sourceID, at.Unix(), evidence); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, `WITH inserted AS (INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,reason,policy_version,first_seen_at,evidence)
 			SELECT $1,$2,$3,'candidate',$6,$4,$5,$7::jsonb WHERE NOT EXISTS (SELECT 1 FROM source_autopilot_overrides
@@ -124,6 +135,9 @@ func setAutopilotSourceOverride(ctx context.Context, database *db.DB, scope, own
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO source_autopilot_overrides(scope,owner_id,topic_key,source_id,decision,updated_at)
 			VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(scope,owner_id,topic_key,source_id) DO UPDATE SET decision=EXCLUDED.decision,updated_at=EXCLUDED.updated_at`, scope, owner, topic, source, decision, at.Unix())
+		if err == nil && owner == "" && decision == "pinned" {
+			_, err = tx.Exec(ctx, `UPDATE source_autopilot_sources SET reason='manual_publisher_review',next_check_at=$4 WHERE scope=$1 AND topic_key=$2 AND source_id=$3 AND state='candidate' AND reason='publisher_plan_rebuild'`, scope, topic, source, at.Unix())
+		}
 		return err
 	})
 }
@@ -223,7 +237,7 @@ func recordAutopilotSourceCheck(ctx context.Context, database *db.DB, job *autop
 }
 
 type autopilotReviewSourceRow struct {
-	id, state, resume                           string
+	id, state, resume, reason                   string
 	reaudit, pilot, probePositive, legacyActive bool
 	lane                                        int
 	freshRecheck, embedDeferred                 bool
@@ -236,7 +250,7 @@ func (a *App) autopilotDueReviewSources(ctx context.Context, job *autopilotJob, 
 	// evidence required to become active. Interleave by rank to reserve review
 	// capacity for each lane even when another lane has thousands of entries.
 	rows, err := a.DB.Pool.Query(ctx, `WITH due AS (
-		SELECT s.source_id,s.state,s.resume_state,s.checked_at,s.first_seen_at,
+		SELECT s.source_id,s.state,s.resume_state,s.reason,s.checked_at,s.first_seen_at,
 			CASE WHEN jsonb_typeof(s.evidence->'search_rank')='number'
 				THEN (s.evidence->>'search_rank')::numeric ELSE 1000000 END AS search_rank,
 			(s.evidence ? 'review_policy_v3_scheduled' AND NOT (s.evidence ? 'review_policy_v3_checked')) AS reaudit,
@@ -253,7 +267,7 @@ func (a *App) autopilotDueReviewSources(ctx context.Context, job *autopilotJob, 
 					WHERE d.scope=s.scope AND d.topic_key=s.topic_key AND d.source_id=s.source_id
 					AND d.policy_version=$5 AND d.published_at >= $6 AND d.assessed_at >= $6
 				) THEN 1
-				WHEN s.state='candidate' AND s.evidence->>'discovery_origin' IN ('citation','indexed_post') THEN 2
+				WHEN s.state='candidate' AND s.evidence->>'discovery_origin' IN ('citation','indexed_post','post_search') THEN 2
 				WHEN s.state='candidate' THEN 3
 				WHEN s.state='active' THEN 4
 				ELSE 5 END AS lane
@@ -264,12 +278,12 @@ func (a *App) autopilotDueReviewSources(ctx context.Context, job *autopilotJob, 
 			 (s.reason IN ('feed_unavailable','insufficient_fresh_samples') AND s.checked_at < $3-3600))))
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE (o.scope=$1 OR ($1='public:shadow' AND o.scope='public')) AND o.owner_id='' AND o.topic_key=$2 AND o.source_id=s.source_id AND o.decision='excluded')
 	), ranked AS (
-		SELECT source_id,state,resume_state,lane,reaudit,pilot,probe_positive,legacy_active,
+		SELECT source_id,state,resume_state,reason,lane,reaudit,pilot,probe_positive,legacy_active,
 			COALESCE(fresh_recheck,false) AS fresh_recheck,embed_deferred,
 			row_number() OVER (PARTITION BY lane ORDER BY fresh_recheck DESC NULLS LAST,probe_priority DESC,reaudit DESC,checked_at,first_seen_at,search_rank,source_id) AS lane_rank
 		FROM due
 	)
-	SELECT source_id,state,resume_state,reaudit,pilot,probe_positive,legacy_active,lane,fresh_recheck,embed_deferred FROM ranked
+	SELECT source_id,state,resume_state,reason,reaudit,pilot,probe_positive,legacy_active,lane,fresh_recheck,embed_deferred FROM ranked
 	ORDER BY lane_rank,lane LIMIT $4`, job.Scope, job.TopicKey, time.Now().Unix(), limit,
 		TopicProfileVersion, time.Now().Add(-autopilotDirectMaxAge).Unix())
 	if err != nil {
@@ -279,7 +293,7 @@ func (a *App) autopilotDueReviewSources(ctx context.Context, job *autopilotJob, 
 	var ids []autopilotReviewSourceRow
 	for rows.Next() {
 		var row autopilotReviewSourceRow
-		if err := rows.Scan(&row.id, &row.state, &row.resume, &row.reaudit, &row.pilot, &row.probePositive, &row.legacyActive, &row.lane, &row.freshRecheck, &row.embedDeferred); err != nil {
+		if err := rows.Scan(&row.id, &row.state, &row.resume, &row.reason, &row.reaudit, &row.pilot, &row.probePositive, &row.legacyActive, &row.lane, &row.freshRecheck, &row.embedDeferred); err != nil {
 			return nil, err
 		}
 		ids = append(ids, row)

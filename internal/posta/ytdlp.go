@@ -265,3 +265,16 @@ func YtdlpFormatFor(page string) string {
 	}
 	return "b[vcodec^=h264]/b[vcodec^=avc1]/b[ext=mp4]/b"
 }
+
+// Prefer a compact stream with audio for the first, editorial assessment.
+// If no <=360p stream exists, use the smallest available complete stream.
+func YtdlpAnalysisFormat() string {
+	return "bv*[height<=360]+ba/b[height<=360]/w"
+}
+
+func ytdlpAlternatePlaybackFormat(page string) string {
+	if rutubeVideoRe.MatchString(page) {
+		return "b[height<=480][format_id$=-1]/b[height<=480]/b"
+	}
+	return ""
+}

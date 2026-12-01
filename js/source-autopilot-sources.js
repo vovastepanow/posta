@@ -50,7 +50,7 @@ function autopilotSourceCard(item) {
         ? '#личный_блог' : '';
     const formatNote = item.personal_blog === 'unknown' && !sourceKind ? 'Формат автора не определён' : '';
     const checked = item.checked_at ? new Date(item.checked_at * 1000).toLocaleString('ru-RU') : 'ещё не проверялся';
-    const next = item.next_check_at ? new Date(item.next_check_at * 1000).toLocaleString('ru-RU') : '';
+    const next = item.reason !== 'publisher_plan_rebuild' && item.next_check_at ? new Date(item.next_check_at * 1000).toLocaleString('ru-RU') : '';
     return el('article', { className: 'autopilot-source-card' },
         icon,
         el('div', { className: 'autopilot-source-card-body' },

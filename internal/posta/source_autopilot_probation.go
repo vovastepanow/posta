@@ -7,7 +7,11 @@ func autopilotProbationPoolAllowed(pool []jx.M, topic, source string, probation 
 		return true
 	}
 	limit := max(1, target*max(1, min(100, percent))/100)
-	count := 0
+	count, fromSource := 0, 0
+	sourceLimit := 1
+	if IsPreparedTopic(topic) {
+		sourceLimit = preparedSourceLimit(target)
+	}
 	topicKey := autopilotTopicKey(topic)
 	for _, item := range pool {
 		if autopilotTopicKey(jx.Str(item, "topic")) != topicKey {
@@ -15,11 +19,11 @@ func autopilotProbationPoolAllowed(pool []jx.M, topic, source string, probation 
 		}
 		current := ContentSourceKey(item)
 		if current == source {
-			return false
+			fromSource++
 		}
 		if probation[current] {
 			count++
 		}
 	}
-	return count < limit
+	return count < limit && fromSource < sourceLimit
 }

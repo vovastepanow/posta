@@ -200,7 +200,8 @@ try{
                 {item_key:'video',text:'Видео поста',video_via:'ytdlp',video_pending:true,timestamp:1}
             ]},
             account_info:{user_id:'test-home',auth:{login:'Test'}},
-            studio_live:{items:[{item_key:'recent',key:'recent',text:'Краткая карточка',source:'Telegram | Example'}],pool:3,running:false},
+            studio_live:{items:[{item_key:'recent',key:'recent',text:'Краткая карточка',source:'Telegram | Example'}],pool:3,running:false,last_pass:{at:1796100000,funnel:{collected:122,candidates:43,filtered:70,prescreen_rejected:1,analyzed:38,added:1}},source_discovery:{configured:true,running:true,candidates:999}},
+            source_autopilot_status:{auto_enabled:true,topics:[{topic:'Архитектура',mode:'auto',running:true,pipeline_phase:'review',auto_sources_active:12,auto_sources_probation:5,auto_candidates:7,available:8,target:30}]} ,
             get_current_item:{item_key:'recent',text:'Полная публикация из пула',text_post:true},
             billing_info:{plan:{title:'Тест'}},
         };
@@ -208,11 +209,21 @@ try{
     });
     await homePage.goto('http://127.0.0.1:'+server.address().port+'/home-test');
     await homePage.evaluate(async()=>{
-        const {initializeCore}=await import('/js/core.js');
+        const {initializeCore,setCurrentTopic}=await import('/js/core.js');
         initializeCore();
+        setCurrentTopic('Архитектура');
         await import('/js/home.js');
     });
     await homePage.waitForFunction(()=>document.querySelectorAll('#grid .tile').length===3);
+    await homePage.locator('#source-discovery-title').filter({hasText:'Проверяем публикации'}).waitFor();
+    assert.deepEqual(await homePage.locator('#source-discovery-counts dd').allTextContents(),['12','5','7']);
+    assert.equal(await homePage.locator('#source-discovery-stages [aria-current="step"]').textContent(),'Проверка');
+    assert.equal(await homePage.locator('#sourcePipe').count(),0);
+    assert.equal(await homePage.locator('#source-discovery-stock').textContent(),'8 / 30');
+    assert.equal(await homePage.locator('#content-pipeline-added').textContent(),'1');
+    assert.deepEqual(await homePage.locator('#pipe .content-pipeline-row strong').allTextContents(),['122','43','1','38']);
+    assert.equal(await homePage.locator('#content-pipeline-badge').textContent(),'Завершён');
+    assert.equal(await homePage.locator('#pipe .dot').count(),0);
     assert.ok(await homePage.locator('#console-mini').isVisible());
     await homePage.evaluate(()=>document.body.classList.remove('is-owner'));
     assert.equal(await homePage.locator('#console-mini').isVisible(),false);
@@ -277,7 +288,10 @@ try{
         if(['source_mute','source_personal_pin','remove_topic_source'].includes(action)) sourceWrites.push({action, body:route.request().postDataJSON()});
         const fixtures={
             topics:{topics:[{title:'SMM и блогинг',path:'SMM и блогинг'}]},
-            source_autopilot_status:{server_revision:'test',auto_enabled:true,topics:[{topic:'SMM и блогинг',mode:'auto',posts_per_day:10,horizon_days:3,attempts:statusReads}]},
+            source_autopilot_status:{server_revision:'test',auto_enabled:true,topics:[{topic:'SMM и блогинг',mode:'auto',posts_per_day:10,horizon_days:3,attempts:statusReads,
+                auto_sources_active:12,auto_sources_probation:3,auto_candidates:6,available:18,target:30,
+                last_search_at:1796080000,last_search_query:'вовлеченность аудитории соцсетей',
+                last_unique_source_candidates:8,last_new_source_candidates:5,last_known_source_candidates:3}]},
             source_autopilot_history:{decisions:[{source_id:'rss:example.org',new_state:'candidate',reason:'discovered',at:1}]},
             topic_sources:{topic:sourceTopic,sources:[{
                 source_id:'rss:https://example.org/feed',platform:'RSS',id:'https://example.org/feed',
@@ -296,11 +310,26 @@ try{
         initializeSourceTab();
         switchTab('source-tab');
     });
+    assert.equal(await sourcesPage.locator('#autopilot-topics .autopilot-overview .autopilot-metric').count(),6);
+    assert.equal(await sourcesPage.locator('#autopilot-topics details[data-autopilot-diagnostics]').evaluate(e=>e.open),false);
+    assert.equal(await sourcesPage.locator('#autopilot-topics .autopilot-metric-copy').count(),0);
+    await sourcesPage.getByRole('heading',{name:'SMM и блогинг',exact:true}).waitFor();
+    await sourcesPage.setViewportSize({width:390,height:844});
+    assert.equal(await sourcesPage.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth),false);
+    if(process.env.POSTA_SOURCE_MOBILE_SCREENSHOT)await sourcesPage.screenshot({path:process.env.POSTA_SOURCE_MOBILE_SCREENSHOT,fullPage:true});
+    await sourcesPage.setViewportSize({width:1440,height:900});
+    await sourcesPage.locator('#autopilot-settings-open').click();
+    assert.equal(await sourcesPage.locator('#autopilot-settings-dialog').isVisible(),true);
+    assert.equal(await sourcesPage.locator('#autopilot-topic').evaluate(e=>e===document.activeElement),true);
+    await sourcesPage.keyboard.press('Escape');
+    assert.equal(await sourcesPage.locator('#autopilot-settings-dialog').isVisible(),false);
+    if(process.env.POSTA_SOURCE_SCREENSHOT)await sourcesPage.screenshot({path:process.env.POSTA_SOURCE_SCREENSHOT,fullPage:true});
     const history=sourcesPage.locator('#autopilot-topics details[data-autopilot-history]');
+    await sourcesPage.locator('#autopilot-topics details[data-autopilot-diagnostics] > summary').click();
     await history.locator('summary').click();
     await history.getByText('rss:example.org:',{exact:false}).waitFor();
     await sourcesPage.evaluate(async()=>{const {switchTab}=await import('/js/core.js');switchTab('source-tab');});
-    await sourcesPage.waitForFunction(()=>document.querySelector('#autopilot-topics')?.textContent.includes('Запусков задания: 2'));
+    await sourcesPage.evaluate(async()=>{const {loadAutopilot}=await import('/js/source-autopilot.js');await loadAutopilot();});
     assert.equal(await history.evaluate(e=>e.open),true);
     assert.equal(historyReads,1);
     assert.deepEqual(toolReads,[]);
@@ -714,6 +743,69 @@ try{
     assert.equal(await autoRows.nth(0).getAttribute('data-preserved'),'yes');
     assert.equal(await autoRows.nth(1).getAttribute('data-preserved'),null);
     await autoPage.close();
+    const proposalPage=await browser.newPage({viewport:{width:1440,height:1000}});
+    proposalPage.on('pageerror',e=>errors.push(e.message));
+    let preparedRequests=0, selectedTopic="smm", savedPrepared;
+    await proposalPage.route('**/index.php?**',route=>{
+        const action=new URL(route.request().url()).searchParams.get('action');
+        if (action === 'prepared_topics') {
+            preparedRequests++;
+            return route.fulfill({ json: { collections: [
+                {topic:'Лайфстайл', description:'Влоги и распаковки', selectable:true, ready:false, ready_count:21},
+                {topic:'Юмор', selectable:false, ready_count:0}
+            ] } });
+        }
+        if (action === 'save_topic') {
+            savedPrepared = route.request().postDataJSON();
+            selectedTopic = savedPrepared.topic;
+            return route.fulfill({ json: {topic:selectedTopic, prepared_count:2} });
+        }
+        return route.fulfill({json:action==='settings' ? {topic:selectedTopic} : action==='get_current_item' ? {
+            item_key:'layout-post',text:'Три инструмента для контент-команды\n\nТекст публикации для проверки размещения фильтров, карточки и панели действий.',text_post:true,source:'Telegram | Контент',relevance:94
+        } : {}});
+    });
+    await proposalPage.goto('http://127.0.0.1:'+server.address().port+'/home-test');
+    await proposalPage.evaluate(async()=>{
+        const {initializeCore,switchTab}=await import('/js/core.js');initializeCore();switchTab('content-tab');
+        const {initializeContentTab,loadCurrentItem}=await import('/js/content.js');initializeContentTab({onAddItem:()=>{}});await loadCurrentItem();
+    });
+    assert.equal(await proposalPage.locator('.prepared-collections').count(),0);
+    assert.equal(await proposalPage.locator('#free-search').count(),0);
+    assert.equal(preparedRequests,0);
+    assert.equal(await proposalPage.locator('#proposal-filters').isVisible(),true);
+    for (const width of [1920,1440,1280,1100,1000,800,390,320]) {
+        await proposalPage.setViewportSize({width,height:1000});
+        const layout=await proposalPage.evaluate(()=>{
+            const filters=document.querySelector('#proposal-filters').getBoundingClientRect();
+            const post=document.querySelector('#item-card-wrapper > .card').getBoundingClientRect();
+            const actions=document.querySelector('#item-card-wrapper > .controls').getBoundingClientRect();
+            return {overflow:document.documentElement.scrollWidth>innerWidth,left:filters.right<=post.left+1,above:filters.bottom<=post.top+1,actionsSeparate:actions.left>=post.right-1||actions.top>=post.bottom-1};
+        });
+        assert.equal(layout.overflow,false,'overflow at '+width);
+        assert.equal(width>1000 ? layout.left : layout.above,true,'filter placement at '+width);
+        assert.equal(layout.actionsSeparate,true,'action placement at '+width);
+        const poolLayout=await proposalPage.evaluate(()=>{
+            const pool=document.querySelector('#content-pool-section').getBoundingClientRect();
+            const root=document.querySelector('#content-tab').getBoundingClientRect();
+            const filters=document.querySelector('#proposal-filters').getBoundingClientRect();
+            const review=document.querySelector('#item-card-wrapper').getBoundingClientRect();
+            return {fullWidth:Math.abs(pool.left-root.left)<1&&Math.abs(pool.right-root.right)<1,below:pool.top>=Math.max(filters.bottom,review.bottom)};
+        });
+        assert.deepEqual(poolLayout,{fullWidth:true,below:true},'pool alignment at '+width);
+        assert.equal(await proposalPage.locator('#proposal-filters').evaluate(e=>e.scrollWidth>e.clientWidth),false,'filter panel overflow at '+width);
+    }
+    if(process.env.POSTA_PROPOSAL_SCREENSHOT){await proposalPage.setViewportSize({width:1440,height:1000});await proposalPage.screenshot({path:process.env.POSTA_PROPOSAL_SCREENSHOT,fullPage:true});}
+    if(process.env.POSTA_PROPOSAL_MOBILE_SCREENSHOT){await proposalPage.setViewportSize({width:390,height:844});await proposalPage.screenshot({path:process.env.POSTA_PROPOSAL_MOBILE_SCREENSHOT,fullPage:true});}
+    await proposalPage.locator('#prepared-picker summary').click();
+    const availableTopic = proposalPage.getByRole('button', {name:/Лайфстайл.*21 пост/});
+    await availableTopic.waitFor();
+    assert.equal(await proposalPage.getByRole('button', {name:/Юмор.*Пока нет/}).isDisabled(), true);
+    await availableTopic.click();
+    await proposalPage.getByText('В вашей подборке по теме «Лайфстайл» 2 поста.').waitFor();
+    assert.equal(savedPrepared.prepared,true);
+    assert.equal(await proposalPage.locator('#topic-input').inputValue(), 'Лайфстайл');
+    assert.equal(preparedRequests, 1);
+    await proposalPage.close();
     const blobPage=await browser.newPage({viewport:{width:1440,height:900}});
     blobPage.on('pageerror', e => errors.push(e.message));
     await blobPage.goto('http://127.0.0.1:' + server.address().port);

@@ -128,3 +128,24 @@ export function editorDestinationSelection(targets, ids, primaryId) {
     if(picked.some(v=>!v))throw Error('Один из выбранных ресурсов больше не подключён.');
     return [...new Set(picked)];
 }
+
+/** Recover a legacy quote cut inside a word, using only the exact source text. */
+export function sourceEvidenceQuote(evidence, sourceText) {
+    const quote = String(evidence || '').trim();
+    const text = String(sourceText || '');
+    if (!quote) return '';
+    const start = text.indexOf(quote);
+    if (start < 0) return quote;
+    const end = start + quote.length;
+    const word = /[\p{L}\p{N}]/u;
+    if (!word.test(text[end - 1] || '') || !word.test(text[end] || '')) return quote;
+    const rest = text.slice(end);
+    // Prefer the end of the actual sentence or heading; never fabricate a suffix.
+    const boundary = rest.search(/[.!?…](?=\s|$)|[\r\n]/u);
+    if (boundary >= 0 && boundary <= 400) {
+        const punctuation = /[.!?…]/u.test(rest[boundary]);
+        return text.slice(start, end + boundary + (punctuation ? 1 : 0)).trimEnd();
+    }
+    const wordEnd = rest.search(/[^\p{L}\p{N}]/u);
+    return text.slice(start, wordEnd < 0 ? text.length : end + wordEnd);
+}

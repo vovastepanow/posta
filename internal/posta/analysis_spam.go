@@ -23,12 +23,13 @@ var (
 	adLabeledOfferRe = regexp.MustCompile(`(?im)^[ \t]*реклама[ \t]*:[^\n]*(?:подписывайтесь|купите|закажите|оформите|переходите)[^\n]*$`)
 	adEridRe         = regexp.MustCompile(`(?im)^[ \t]*erid[ \t]*[:=][ \t]*[a-z0-9]{3,}[ \t]*[.;]?[ \t]*$`)
 	adOfferRe        = regexp.MustCompile(`(?i)^[ \t]*(?:скидка[ \t]+[0-9]{1,3}[ \t]*%[ \t]+по[ \t]+промокоду(?:[ \t]+[a-z0-9_-]+)?|подписывайтесь[ \t]+на[ \t]+наш[ \t]+канал|казино[ \t]+бесплатно|остав(?:ьте|или)[ \t]+заявку[ \t]+на[ \t]+получение[ \t]+(?:бесплатной[ \t]+)?карты|оформите[ \t]+(?:бесплатную[ \t]+)?(?:карту|кредит|займ))[ \t]*[.!?]?[ \t]*$`)
+	adServiceOfferRe = regexp.MustCompile(`(?im)^[ \t]*(?:ну[ \t]+а[ \t]+)?если[ \t]+хотите[^\n]{0,100}(?:реклам|продвижен)[^\n]{0,100}[ \t]+(?:то[ \t]+)?пишите[ \t]+мне(?:[[:space:][:punct:]]|$)`)
 )
 
 func explicitAdText(text string) bool {
 	text = strings.TrimSpace(text)
 	return adHashtagRe.MatchString(text) || adDisclosureRe.MatchString(text) ||
-		adEridRe.MatchString(text) || adLabeledOfferRe.MatchString(text) || adOfferRe.MatchString(text)
+		adEridRe.MatchString(text) || adLabeledOfferRe.MatchString(text) || adOfferRe.MatchString(text) || adServiceOfferRe.MatchString(text)
 }
 
 // PostIsAdvertisement checks original material and platform metadata, not

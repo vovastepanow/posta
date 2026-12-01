@@ -36,7 +36,7 @@ func (a *App) DiagnosticSnapshot(ctx context.Context) jx.M {
 	workers := jx.M{}
 	for _, mode := range []string{"auto", "shadow"} {
 		h := a.autopilotWorkerHealth(mode)
-		workers[mode] = jx.M{"enabled": a.TBool("autopilot_"+mode), "alive": autopilotWorkerAlive(h, now()), "last_tick": h.LastTick, "panics": h.Panics, "reconcile_error": h.ReconcileError}
+		workers[mode] = jx.M{"enabled": a.TBool("autopilot_" + mode), "alive": autopilotWorkerAlive(h, now()), "last_tick": h.LastTick, "panics": h.Panics, "reconcile_error": h.ReconcileError}
 	}
 	out["workers"] = workers
 	var jobs, due, running, errorsCount int64
@@ -140,6 +140,15 @@ func (a *App) RunPublicSearchDiagnostic(ctx context.Context, query string) jx.M 
 				}
 			}
 			row = jx.M{"backend": b.name, "status": status, "unique_sources": len(ids), "samples": ids[:min(12, len(ids))], "observations": observations}
+			if b.name == "Telegram" {
+				// The production directory is budgeted and requires a real
+				// worker lease. This read-only probe has neither; web-search
+				// failure alone cannot establish that Telegram is unavailable.
+				row["directory_status"] = "not_checked_requires_worker"
+				if len(ids) == 0 {
+					row["status"] = "incomplete"
+				}
+			}
 		}(b)
 	}
 	sourceRows := map[string]jx.M{}

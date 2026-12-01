@@ -41,8 +41,8 @@ func TestExactSearchProfileWinsOverLegacyAlias(t *testing.T) {
 }
 
 func TestOpenSettingsPreserveLiteralIntent(t *testing.T) {
-	s := normalizedSettingsForMode(DefaultSettings(), jx.M{"topic":"C++", "topic2":"C#", "query":"C++ ? без рекламы"}, true)
-	if jx.Str(s,"topic") != "C++" || jx.Str(s,"topic2") != "C#" || jx.Str(s,"query") != "C++ ? без рекламы" {
+	s := normalizedSettingsForMode(DefaultSettings(), jx.M{"topic": "C++", "topic2": "C#", "query": "C++ ? без рекламы"}, true)
+	if jx.Str(s, "topic") != "C++" || jx.Str(s, "topic2") != "C#" || jx.Str(s, "query") != "C++ ? без рекламы" {
 		t.Fatalf("search intent lost: %v", s)
 	}
 	long := strings.Repeat("a", 200)
@@ -52,28 +52,34 @@ func TestOpenSettingsPreserveLiteralIntent(t *testing.T) {
 }
 
 func TestLiteralIndexKeepsPunctuationDistinct(t *testing.T) {
-	a,b := &Topic{ID:"first",Title:"C++"}, &Topic{ID:"second",Title:"C#"}
-	idx:=buildTopicIndex([]*Topic{a,b})
-	if idx.byLiteral["c++"]!=a || idx.byLiteral["c#"]!=b || idx.byLiteral["c"]!=nil {
+	a, b := &Topic{ID: "first", Title: "C++"}, &Topic{ID: "second", Title: "C#"}
+	idx := buildTopicIndex([]*Topic{a, b})
+	if idx.byLiteral["c++"] != a || idx.byLiteral["c#"] != b || idx.byLiteral["c"] != nil {
 		t.Fatal("literal lookup inherited a taxonomy alias")
 	}
 }
 
 func TestOpenProfileTitlePreservesQuotes(t *testing.T) {
 	query := `мемы про игру "The Sims" без рекламы`
-	entry := NormalizeTopicEntry(&Topic{ID:openSearchProfileID(query), Title:query, Manual:true})
-	if entry.Title != query || openSearchProfileKey(entry.Title)!=openSearchProfileKey(query) {
-		t.Fatalf("quoted literal search changed: %q",entry.Title)
+	entry := NormalizeTopicEntry(&Topic{ID: openSearchProfileID(query), Title: query, Manual: true})
+	if entry.Title != query || openSearchProfileKey(entry.Title) != openSearchProfileKey(query) {
+		t.Fatalf("quoted literal search changed: %q", entry.Title)
 	}
 }
 
 func TestOpenCriteriaMustMatchExactIntent(t *testing.T) {
-	e:= &Topic{Title:"C++", Key:"tech.programming", Profile:&TopicProfile{V:TopicProfileVersion, Criteria:"legacy"}}
-	if openProfileCriteria(e)!=nil {t.Fatal("old tree criteria used for independent profile")}
-	e.Profile.OpenIntent=openSearchProfileKey(e.Title)
-	if openProfileCriteria(e)!=e.Profile {t.Fatal("fresh independent criteria ignored for historical title")}
-	e.Title="C#"
-	if openProfileCriteria(e)!=nil {t.Fatal("criteria reused after query changed")}
+	e := &Topic{Title: "C++", Key: "tech.programming", Profile: &TopicProfile{V: TopicProfileVersion, Criteria: "legacy"}}
+	if openProfileCriteria(e) != nil {
+		t.Fatal("old tree criteria used for independent profile")
+	}
+	e.Profile.OpenIntent = openSearchProfileKey(e.Title)
+	if openProfileCriteria(e) != e.Profile {
+		t.Fatal("fresh independent criteria ignored for historical title")
+	}
+	e.Title = "C#"
+	if openProfileCriteria(e) != nil {
+		t.Fatal("criteria reused after query changed")
+	}
 }
 
 func TestOpenPromptPreservesFullIntentAndExactCriteria(t *testing.T) {
@@ -95,7 +101,7 @@ func TestOpenPromptPreservesFullIntentAndExactCriteria(t *testing.T) {
 
 func TestOpenProfileQueryPreservesSpecificity(t *testing.T) {
 	for _, q := range []string{"C++23", "C# .NET", "Новости 2026 года без политики", `"The Sims" моды`, "SMM для стоматологических клиник без рекламы"} {
-		if got := cleanOpenProfileQuery("  "+q+"  "); got != q {
+		if got := cleanOpenProfileQuery("  " + q + "  "); got != q {
 			t.Fatalf("query %q lost specificity: %q", q, got)
 		}
 	}
@@ -115,8 +121,8 @@ func TestRegistryDoesNotMergeDerivedLiteralQueries(t *testing.T) {
 func TestCompoundSearchProfileDoesNotTruncateAtPrimaryLength(t *testing.T) {
 	primary := strings.Repeat("а", 200)
 	second := strings.Repeat("б", 200)
-	first := primary+" + "+second+" ? C++"
-	other := primary+" + "+second+" ? C#"
+	first := primary + " + " + second + " ? C++"
+	other := primary + " + " + second + " ? C#"
 	if openSearchProfileID(first) == openSearchProfileID(other) {
 		t.Fatal("distinct full profiles collapsed at primary length")
 	}
@@ -128,32 +134,40 @@ func TestCompoundSearchProfileDoesNotTruncateAtPrimaryLength(t *testing.T) {
 
 func TestLongOpenIntentPromptRetainsRefinement(t *testing.T) {
 	a := &App{DB: &db.DB{}}
-	intent := strings.Repeat("а", 100)+" + "+strings.Repeat("б", 100)+" ? без рекламы"
+	intent := strings.Repeat("а", 100) + " + " + strings.Repeat("б", 100) + " ? без рекламы"
 	if got := a.TopicPromptContext(intent); got != "«"+intent+"»" {
 		t.Fatalf("prompt truncated: %q", got)
 	}
 }
 
 func TestOpenEditorialVerdictRequiresExplicitMatchAndSafety(t *testing.T) {
-	row := jx.M{"relevance":90,"advertising":false,"topic_match":true,"safety":[]any{}}
-	if !validOpenEditorialVerdict(row) {t.Fatal("valid independent verdict rejected")}
-	for _, patch := range []jx.M{
-		{"topic_match":nil}, {"safety":nil}, {"safety":"adult"}, {"safety":[]any{"unknown"}}, {"safety":[]any{false}},
-	} {
-		if validOpenEditorialVerdict(jx.Merge(row,patch)) {t.Fatalf("incomplete or invalid verdict accepted: %v",patch)}
+	row := jx.M{"relevance": 90, "advertising": false, "topic_match": true, "safety": []any{}}
+	if !validOpenEditorialVerdict(row) {
+		t.Fatal("valid independent verdict rejected")
 	}
-	if !validOpenEditorialVerdict(jx.Merge(row,jx.M{"topic_match":false,"safety":[]any{"adult"}})) {
+	for _, patch := range []jx.M{
+		{"topic_match": nil}, {"safety": nil}, {"safety": "adult"}, {"safety": []any{"unknown"}}, {"safety": []any{false}},
+	} {
+		if validOpenEditorialVerdict(jx.Merge(row, patch)) {
+			t.Fatalf("incomplete or invalid verdict accepted: %v", patch)
+		}
+	}
+	if !validOpenEditorialVerdict(jx.Merge(row, jx.M{"topic_match": false, "safety": []any{"adult"}})) {
 		t.Fatal("explicit negative/safety verdict discarded")
 	}
 }
 
 func TestVisibleSearchProfilesDoNotExposeOtherUserIntents(t *testing.T) {
-	keys := visibleSearchProfileKeys([]string{"C++", "C++ ? без рекламы"}, []autopilotDemandSettings{{Topic:"Linux"}})
-	for _, topic := range []string{"C++", "C++ ? без рекламы", "Linux", "Мемы"} {
-		if !keys[literalIntentKey(topic)] { t.Fatalf("missing allowed profile %q", topic) }
+	keys := visibleSearchProfileKeys([]string{"C++", "C++ ? без рекламы"}, []autopilotDemandSettings{{Topic: "Linux"}})
+	for _, topic := range []string{"C++", "C++ ? без рекламы", "Linux", "Юмор и развлечения"} {
+		if !keys[literalIntentKey(topic)] {
+			t.Fatalf("missing allowed profile %q", topic)
+		}
 	}
 	for _, topic := range []string{"C#", "C", "личный запрос другого пользователя"} {
-		if keys[literalIntentKey(topic)] { t.Fatalf("exposed unrelated profile %q", topic) }
+		if keys[literalIntentKey(topic)] {
+			t.Fatalf("exposed unrelated profile %q", topic)
+		}
 	}
 }
 

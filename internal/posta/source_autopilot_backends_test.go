@@ -1,11 +1,61 @@
 package posta
 
 import (
+	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"posta/internal/jx"
 )
+
+func TestAutopilotSearchPlanPrefersObservedPrecisionAndKeepsExploration(t *testing.T) {
+	names := []string{"noisy", "new", "useful", "unknown"}
+	scores := jx.M{"noisy": -4000, "useful": 2000}
+	seen := map[string]bool{}
+	for turn := int64(0); turn < 4*int64(len(names)); turn++ {
+		order := autopilotSearchBackendOrder(names, scores, turn)
+		if len(order) != len(names) {
+			t.Fatal("platform disappeared")
+		}
+		seen[order[0]] = true
+		if turn%4 != 0 && order[0] != "useful" {
+			t.Fatalf("ignored observed precision: %v", order)
+		}
+		for i, name := range order {
+			for _, other := range order[i+1:] {
+				if name == other {
+					t.Fatalf("duplicated platform: %v", order)
+				}
+			}
+		}
+	}
+	if len(seen) != len(names) {
+		t.Fatalf("platform starved: %v", seen)
+	}
+	if names[0] != "noisy" {
+		t.Fatal("mutated registry order")
+	}
+}
+
+func TestAutopilotSearchStopsBeforeNoisyTailWhenBatchIsReady(t *testing.T) {
+	calls := 0
+	var backends []func() []DiscoveryCandidate
+	for i := 0; i < 5; i++ {
+		backends = append(backends, func() []DiscoveryCandidate {
+			calls++
+			var out []DiscoveryCandidate
+			for n := 0; n < 8; n++ {
+				out = append(out, DiscoveryCandidate{Platform: PlatformTelegram, ID: fmt.Sprintf("search_plan_%d_%d", i, n)})
+			}
+			return out
+		})
+	}
+	got := autopilotRunSearchBackendsAdaptiveKnown(context.Background(), 0, backends, 3, 16, nil)
+	if calls != 3 || len(got) != 24 {
+		t.Fatalf("searched needless tail: calls=%d hits=%d", calls, len(got))
+	}
+}
 
 func TestAutopilotBackendRegistry(t *testing.T) {
 	names, settings := map[string]bool{}, map[string]bool{}

@@ -62,6 +62,12 @@ func TestYouTubeLegacySettingsAndRegistryPostgres(t *testing.T) {
 	defer d.Pool.Exec(context.Background(), `DELETE FROM users WHERE id=$1`, owner)
 	feed := YouTubeChannelFeedURL("UCabcdefghijklmnopqrstuv")
 	sid, old := SourceIDFor(PlatformRSS, feed), "rss:"+strings.ToLower(feed)
+	// This fixture represents only a legacy row. Other tests may already
+	// have registered the canonical identity, which takes precedence.
+	if _, err = d.Pool.Exec(ctx, `DELETE FROM source_registry WHERE source_id=$1`, sid); err != nil {
+		t.Fatal(err)
+	}
+	defer d.Pool.Exec(context.Background(), `DELETE FROM source_registry WHERE source_id=$1`, sid)
 	defer d.Pool.Exec(context.Background(), `DELETE FROM source_registry WHERE source_id=$1`, old)
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_registry(source_id,platform,name,url,status,reason) VALUES($1,$2,'legacy','',$3,'test') ON CONFLICT(source_id) DO UPDATE SET status=$3`, old, PlatformRSS, RegStatusDead); err != nil {
 		t.Fatal(err)

@@ -178,7 +178,7 @@ func TestAutopilotTopicOwnershipPostgres(t *testing.T) {
 	release()
 }
 
-func TestAutopilotQueueFairAcrossModesPostgres(t *testing.T) {
+func TestAutopilotQueueIndependentAcrossModesPostgres(t *testing.T) {
 	dsn := os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
 	if dsn == "" {
 		t.Skip("set POSTA_AUTOPILOT_TEST_DSN to an isolated database")
@@ -204,14 +204,16 @@ func TestAutopilotQueueFairAcrossModesPostgres(t *testing.T) {
 	if err = enqueueAutopilotJob(ctx, d.Pool, scope, "newer", autopilotAutoKind, "newer", "test", 10, at); err != nil {
 		t.Fatal(err)
 	}
-	if job, err := claimAutopilotJobKind(ctx, d.Pool, at, time.Minute, autopilotAutoKind); err != nil || job != nil {
-		t.Fatalf("newer task bypassed older: %+v %v", job, err)
+	// Each worker has its own mode. A shadow backlog must not prevent
+	// automatic discovery while the second worker slot is available.
+	if job, err := claimAutopilotJobKind(ctx, d.Pool, at, time.Minute, autopilotAutoKind); err != nil || job == nil || job.TopicKey != "newer" {
+		t.Fatalf("auto worker blocked behind shadow: %+v %v", job, err)
 	}
 	if job, err := claimAutopilotJobKind(ctx, d.Pool, at, time.Minute, autopilotShadowKind); err != nil || job == nil || job.TopicKey != "older" {
 		t.Fatalf("older task not claimed: %+v %v", job, err)
 	}
-	if job, err := claimAutopilotJobKind(ctx, d.Pool, at, time.Minute, autopilotAutoKind); err != nil || job == nil || job.TopicKey != "newer" {
-		t.Fatalf("newer task did not follow: %+v %v", job, err)
+	if job, err := claimAutopilotJobKind(ctx, d.Pool, at, time.Minute, autopilotAutoKind); err != nil || job != nil {
+		t.Fatalf("leased auto job claimed twice: %+v %v", job, err)
 	}
 }
 
@@ -289,7 +291,7 @@ func TestAutopilotIntervalUsesPersonalObservedYieldPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	interval, err = a.autopilotAutoInterval(ctx, job)
-	if err != nil || interval != 6*time.Hour {
+	if err != nil || interval != 2*time.Hour {
 		t.Fatalf("excluded source influenced interval %v: %v", interval, err)
 	}
 }

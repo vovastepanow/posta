@@ -8,6 +8,13 @@ type callGateKey struct{}
 type callReportKey struct{}
 type autopilotFreeFallbackKey struct{}
 type autopilotPaidNemotronFallbackKey struct{}
+type freeOnlyContextKey struct{}
+
+// WithFreeOnly prohibits paid configured fallbacks for every nested model
+// request. Budget gates remain authoritative for all actual free attempts.
+func WithFreeOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freeOnlyContextKey{}, true)
+}
 
 // WithSourceAutopilotPaidNemotronFallback permits a small paid Nemotron
 // reserve ONLY after the public autopilot encounters a free-model rate limit.

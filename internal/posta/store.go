@@ -36,7 +36,7 @@ func (a *App) UserExists(ctx context.Context, uid string) bool {
 var ContentFilters = []string{"fresh_only", "active_sources_only", "video_only", "media_only", "media_no_text", "auto_translate"}
 
 func DefaultSettings() jx.M {
-	return jx.M{"topic": config.DefaultTopic, "topic2": "", "query": "", "fresh_only": false, "active_sources_only": true, "video_only": false,
+	return jx.M{"topic": config.DefaultTopic, "content_choice_made": false, "topic2": "", "query": "", "fresh_only": false, "active_sources_only": true, "video_only": false,
 		"media_only": false, "media_no_text": false, "auto_translate": true}
 }
 
@@ -121,11 +121,28 @@ func (u *U) SaveSettings(changes jx.M) error {
 		if current == nil {
 			current = DefaultSettings()
 		}
+		// Preserve selections from before the hybrid entry screen. A new
+		// profile's default topic is not a request to start network/AI work.
+		if !jx.Has(current, "content_choice_made") && jx.Str(current, "topic") != "" {
+			current["content_choice_made"] = true
+		}
+		if jx.Has(changes, "topic") && !jx.Has(changes, "content_choice_made") {
+			changes = jx.Merge(changes, jx.M{"content_choice_made": true})
+		}
 		s := jx.Merge(normalizedSettingsForMode(base, current, u.openProfilesEnabled()), changes)
 		_, err := tx.Exec(u.Ctx, `UPDATE users SET settings = $1 WHERE id = $2`, db.JSON(s), u.ID)
 		return err
 	})
 }
+
+func contentTopicChosen(raw jx.M) bool {
+	if jx.Has(raw, "content_choice_made") {
+		return jx.Bool(raw, "content_choice_made")
+	}
+	return strings.TrimSpace(jx.Str(raw, "topic")) != ""
+}
+
+func (u *U) ContentTopicChosen() bool { return contentTopicChosen(u.settingsRaw(u.Ctx, u.ID)) }
 
 // CurrentTopic — тема каноническим названием из реестра («мемы» → «Мемы»).
 func (u *U) CurrentTopic() string {

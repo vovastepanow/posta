@@ -1,3 +1,4 @@
+import { initializePreparedTopics } from './prepared-topics.js?v=partial-stock-1';
 import { readFutureDraft, saveFutureDraft, clearFutureDraft, futureItemKey, futureDraftHasRecord } from './future-draft.js';
 // content.js — вкладка «Подбор»: тема и вторая тема, фильтры, карточка записи (карусель, видео, активность), голоса, жалобы,
 // публикация в подключённые ресурсы (панель 🚀 и редактор поста).
@@ -17,7 +18,7 @@ import { articleBrief, cardKind, clampText } from './card.js';
 import { fromRecord, recordSlides, recordMediaIncomplete, hasRecordContent } from './post-adapters.js';
 import { renderPostSheet, releasePostSheet } from './post-view.js';
 import { reconcileChildren } from './dom-reconcile.js';
-import { sourceEditorText, articleEditorContent, editorRecordKey, editorArticleURL, editorDestinationSelection } from './source-format.js';
+import { sourceEvidenceQuote, sourceEditorText, articleEditorContent, editorRecordKey, editorArticleURL, editorDestinationSelection } from './source-format.js';
 
 const state = { item: null, slides: [], index: 0, poll: null, voting: false, preloaded: [], channels: [], networkChannels: [], networks: {}, nativeAccount: false };
 const TOPIC_CONFIRM = 'Сменить тему поиска? Неоценённые записи по старой теме будут убраны из пула, и поиск начнётся заново. История оценок сохранится.';
@@ -206,7 +207,7 @@ function renderCard(item, archiveInfo = null) {
     state.showOriginal = false;   // новая запись — сначала перевод (если галочка включена)
     applyTextMode(item);
     $('item-why-text').textContent = item.why_relevant || 'Модель не предоставила отдельного объяснения.';
-    const evidence = String(item.evidence || '').trim();
+    const evidence = sourceEvidenceQuote(item.evidence, item.text_original || item.text);
     const evidenceRow = $('item-evidence-row');
     if (evidenceRow) {
         // Older records stored the quote in why_relevant; avoid duplicate
@@ -308,6 +309,7 @@ export async function loadCurrentItem(itemKey = '') {
     try {
         const data = await api('get_current_item', { params: itemKey ? { item_key: itemKey } : {}, signal: controller.signal });
         if (request !== itemRequest) return;
+        $('item-search-button').hidden = DEBUG_MODE || Boolean(data.choose_topic);
         if (data.status === 'loading') {
             state.item = null;
             showArea('searching');
@@ -442,24 +444,26 @@ export async function refreshTopicLabel() {
 }
 
 /** Сохраняет буквальный поисковый запрос, без выбора категории или синонима. */
-export async function saveTopic(topic) {
-    const data = await api('save_topic', { body: { topic } });
+export async function saveTopic(topic, prepared = false) {
+    const data = await api('save_topic', { body: { topic, prepared } });
     log(`Тема поиска: «${data.topic}».`);
     if (data.discovery) log('У запроса пока мало своих источников — ищу новые. Ход поиска — в журнале.');
     watchParser();
     return data;
 }
 
-async function submitTopic(topic) {
+async function submitTopic(topic, prepared = false) {
     const [buttonEl, input] = [$('topic-save'), $('topic-input')];
     if (buttonEl.disabled) return;
     buttonEl.disabled = input.disabled = true;
     try {
-        const data = await saveTopic(topic);
+        const data = await saveTopic(topic, prepared);
         input.value = input.dataset.saved = data.topic;
         await refreshTopicLabel();
         await loadCurrentItem();
+        return data;
     } catch (error) {
+        if (prepared) throw error;
         setMessage('item-error', `Тема не сохранена: ${error.message}`);
     } finally { buttonEl.disabled = input.disabled = false; }
 }
@@ -899,6 +903,7 @@ export async function composePostFromItem(item, { scheduledTs = 0, channel = '',
 
 export function initializeContentTab({ onAddItem }) {
     initializeCardAi();
+    initializePreparedTopics(topic => submitTopic(topic, true));
     // Строка «Ищем: …»: правка формата темы для этого пользователя
     $('topic-mode-edit').addEventListener('click', () => { $('topic-mode-editor').hidden = !$('topic-mode-editor').hidden; });
     const saveMode = body => api('topic_format_save', { body }).then(() => renderTopicInfo()).catch(error => log(`Не удалось сохранить формат темы: ${error.message}`));
@@ -922,7 +927,7 @@ export function initializeContentTab({ onAddItem }) {
     $('topic-form').addEventListener('submit', async e => {
         e.preventDefault();
         const topic = $('topic-input').value.trim();
-        if (topic && topic !== currentTopic().topic && await ask(TOPIC_CONFIRM, { ok: 'Сменить тему' })) submitTopic(topic);
+        if (topic) submitTopic(topic);
     });
     Object.entries(FILTERS).forEach(([key, id]) => $(id).addEventListener('change', key === 'auto_translate' ? onTranslateToggle : key === 'media_no_text' ? onMediaNoTextToggle : saveFilters));
     $('filter-adult').addEventListener('change', saveAdult);

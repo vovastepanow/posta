@@ -21,6 +21,16 @@ func TestOpenEditorialRuleAndSafetyLabels(t *testing.T) {
 	}
 }
 
+func TestSMMEditorialGuidanceIsLimitedToTheBroadIntent(t *testing.T) {
+	u := &U{App: &App{DB: &db.DB{}}}
+	if !strings.Contains(u.relevanceRule("SMM и блогинг"), "Общая реклама") {
+		t.Fatal("SMM judge lacks the observed neighboring-topic distinction")
+	}
+	if strings.Contains(u.relevanceRule("Личные истории блогеров"), "Общая реклама") {
+		t.Fatal("specific personal-story intent was replaced by the broad SMM guidance")
+	}
+}
+
 func TestOpenEditorialSchemasDoNotExposeTaxonomy(t *testing.T) {
 	u := &U{App: &App{DB: &db.DB{}}}
 	for _, topic := range []string{"Мемы", "Бизнес", "C++ для начинающих"} {

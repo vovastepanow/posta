@@ -87,14 +87,38 @@ func TestAutopilotNativeYouTubeRanksIndependentMatchingVideos(t *testing.T) {
 }
 
 func TestAutopilotYouTubeRecentPublication(t *testing.T) {
+	for _, v := range []string{"2 дня назад", "1 день назад", "12 часов назад", "20 минут назад", "4 недели назад", "1 месяц назад"} {
+		if !autopilotYouTubeRecentPublication(v) {
+			t.Errorf("Russian recent upload lost ranking signal: %s", v)
+		}
+	}
+	for _, v := range []string{"2 года назад", "5 недель назад", "2 месяца назад", "Прямой эфир"} {
+		if autopilotYouTubeRecentPublication(v) {
+			t.Errorf("old Russian upload treated as recent: %s", v)
+		}
+	}
+
 	for _, v := range []string{"2 days ago", "3 weeks ago", "Streamed 1 month ago", "5 hours ago"} {
 		if !autopilotYouTubeRecentPublication(v) {
 			t.Errorf("recent publication not recognized: %q", v)
 		}
 	}
-	for _, v := range []string{"2 years ago", "5 weeks ago", "2 months ago", "Live now", "", "2 дня назад", "-2 days ago"} {
+	for _, v := range []string{"2 years ago", "5 weeks ago", "2 months ago", "Live now", "", "-2 days ago"} {
 		if autopilotYouTubeRecentPublication(v) {
 			t.Errorf("old or unknown publication assigned a freshness bonus: %q", v)
 		}
+	}
+}
+
+func TestAutopilotYouTubeRecentRussianUploadsOutrankOldHits(t *testing.T) {
+	page := `<script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[
+ {"videoRenderer":{"videoId":"aaaaaaaaaaa","title":{"simpleText":"тренировка дома"},"publishedTimeText":{"simpleText":"3 года назад"},"ownerText":{"runs":[{"text":"Old channel","navigationEndpoint":{"browseEndpoint":{"browseId":"UCABCDEFGHIJKLMNOPQRSTUV"}}}]}}},
+ {"videoRenderer":{"videoId":"bbbbbbbbbbb","title":{"simpleText":"тренировка дома"},"publishedTimeText":{"simpleText":"2 года назад"},"ownerText":{"runs":[{"text":"Old channel","navigationEndpoint":{"browseEndpoint":{"browseId":"UCABCDEFGHIJKLMNOPQRSTUV"}}}]}}},
+ {"videoRenderer":{"videoId":"ccccccccccc","title":{"simpleText":"тренировка дома"},"publishedTimeText":{"simpleText":"2 дня назад"},"ownerText":{"runs":[{"text":"Current creator","navigationEndpoint":{"browseEndpoint":{"browseId":"UC1234567890123456789012"}}}]}}}
+ ]}}]}}}}};</script>`
+	r := FetchResultURL{URL: "https://www.youtube.com/results?search_query=%D1%82%D1%80%D0%B5%D0%BD%D0%B8%D1%80%D0%BE%D0%B2%D0%BA%D0%B0+%D0%B4%D0%BE%D0%BC%D0%B0", FetchResult: FetchResult{OK: true, Bytes: []byte(page)}}
+	got, err := autopilotYouTubeSearchCandidates(r)
+	if err != nil || len(got) != 2 || got[0].ID != YouTubeChannelFeedURL("UC1234567890123456789012") || jx.Int(got[0].Info, "fresh_matches") != 1 {
+		t.Fatalf("current creator lost to historical hits: %+v %v", got, err)
 	}
 }

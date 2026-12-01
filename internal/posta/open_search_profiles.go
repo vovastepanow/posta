@@ -116,11 +116,14 @@ func openProfileCriteria(e *Topic) *TopicProfile {
 // Keep historical metadata in storage for moderation and compatibility,
 // but do not expose it to discovery as search instructions.
 func (a *App) discoveryIntentProfile(query string) *Topic {
+	if prepared := preparedTopicByTitle(query); prepared != nil {
+		return &Topic{Title: prepared.Title, About: prepared.Description, Profile: preparedTopicProfile(query)}
+	}
 	e := a.TopicLookup(query)
 	if !a.openProfilesEnabled() || e == nil {
 		return e
 	}
-	return &Topic{ID:e.ID, Title:e.Title, Profile:openProfileCriteria(e)}
+	return &Topic{ID: e.ID, Title: e.Title, Profile: openProfileCriteria(e)}
 }
 
 // Model-generated alternatives are optional recall hints, not mandatory keywords.
@@ -175,7 +178,6 @@ func (u *U) VisibleSearchProfileByID(id string) *Topic {
 	}
 	return nil
 }
-
 
 // Only merge the generated criteria, never the stale catalog entry that
 // existed before an LLM request. A concurrent valid generation wins.

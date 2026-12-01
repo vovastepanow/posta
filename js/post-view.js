@@ -230,11 +230,20 @@ export function renderPostSheet(container, post, { actions = () => [], zoom = nu
 
 /** Колонка поста: источник, мозаика, текст, опрос, статистика, действия и ссылка. */
 function sideBlocks(post, { big = false, ctx = overlayContext(post) } = {}) {
-    const blocks = [sourceRow(post), post.media?.length ? mosaicBlock(post.media, ctx) : null, textBlock(post, big)];
+    const blocks = [sourceRow(post), post.media?.length ? mosaicBlock(post.media, ctx) : null, linkPreviewBlock(post, ctx), textBlock(post, big)];
     if (post.poll) blocks.push(pollBlock(post.poll));
     if (ctx.stats) blocks.push(statsRow(post), insightBlock(post));
     blocks.push(selectionReasonBlock(post), actionsBar(post, ctx.actions), ctx.link ? linkRow(post) : null);
     return blocks.filter(Boolean);
+}
+
+/** Link-preview artwork stays separate from the post's publishable attachments. */
+function linkPreviewBlock(post, ctx) {
+    if (!post.linkPreview?.image) return null;
+    const media = [{kind: 'image', src: post.linkPreview.image}];
+    const tile = openableTile(media[0], 0, media, ctx);
+    tile.setAttribute('aria-label', 'Превью ссылки — увеличить картинку');
+    return el('div', {className: 'pv-link-preview'}, tile);
 }
 
 /** Все файлы поста сеткой, как альбом в Telegram: раскладка — классом n-1…n-6 или n-many (см. CSS). */

@@ -22,6 +22,9 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	if a.TopicIsRestricted(job.Topic) {
 		return errors.New("restricted_profile")
 	}
+	if err := a.rebuildPreparedPublisherSearch(ctx, job); err != nil {
+		return err
+	}
 	if err := a.autopilotMarkPhase(ctx, job, "prepare"); err != nil {
 		return err
 	}
@@ -43,14 +46,16 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 		if err := a.autopilotMarkPhase(ctx, job, "prepare_hints"); err != nil {
 			return err
 		}
-		if err := a.autopilotConsumeSourceHints(ctx, job, 20); err != nil {
-			return err
-		}
-		if err := a.autopilotConsumeCitations(ctx, job); err != nil {
-			return err
-		}
-		if err := a.autopilotNominateIndexedSources(ctx, job, 8); err != nil {
-			return err
+		if !a.TBool("publisher_content_search") {
+			if err := a.autopilotConsumeSourceHints(ctx, job, 20); err != nil {
+				return err
+			}
+			if err := a.autopilotConsumeCitations(ctx, job); err != nil {
+				return err
+			}
+			if err := a.autopilotNominateIndexedSources(ctx, job, 8); err != nil {
+				return err
+			}
 		}
 		if err := a.autopilotMarkPhase(ctx, job, "prepare_projection"); err != nil {
 			return err
@@ -86,22 +91,23 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	// or temporarily blocked queue must not prevent useful content delivery.
 	directOnly := false
 	{
-		var dueCandidates, dueReaudit int
+		var dueCandidates, dueReaudit, pendingBatches int
 		if err := a.DB.Pool.QueryRow(ctx, `SELECT
 			count(*) FILTER (WHERE `+autopilotCandidateReadySQL+`),
-			count(*) FILTER (WHERE evidence ? 'review_policy_v3_scheduled' AND NOT (evidence ? 'review_policy_v3_checked') AND next_check_at <= $3)
+			count(*) FILTER (WHERE evidence ? 'review_policy_v3_scheduled' AND NOT (evidence ? 'review_policy_v3_checked') AND next_check_at <= $3),
+			count(*) FILTER (WHERE state IN ('probation','active') AND reason='review_batch_pending')
 			FROM source_autopilot_sources
 			WHERE scope=$1 AND topic_key=$2
 			AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE (o.scope=$1 OR ($1='public:shadow' AND o.scope='public'))
 				AND o.owner_id='' AND o.topic_key=$2 AND o.source_id=source_autopilot_sources.source_id AND o.decision='excluded')`,
-			job.Scope, job.TopicKey, time.Now().Unix()).Scan(&dueCandidates, &dueReaudit); err != nil {
+			job.Scope, job.TopicKey, time.Now().Unix()).Scan(&dueCandidates, &dueReaudit, &pendingBatches); err != nil {
 			return err
 		}
 		lastSearch := jx.Int(jx.Unmarshal(job.Checkpoint), "last_search_at")
 		at := time.Now().Unix()
-		directOnly = autopilotBacklogDirectSearch(job.Scope, dueCandidates, lastSearch, at)
-		if !directOnly && (autopilotShouldDrainCandidateBacklog(dueCandidates) ||
-			autopilotShouldDrainReaudit(dueReaudit, lastSearch, at)) {
+		directOnly = !a.TBool("publisher_content_search") && !IsPreparedTopic(job.Topic) && autopilotBacklogDirectSearch(job.Scope, dueCandidates, lastSearch, at)
+		if (jx.Int(jx.Unmarshal(job.Checkpoint), "prepared_retrieval_v") == 1 && autopilotPreparedSupplyFirst(job.Topic, pendingBatches+dueCandidates, lastSearch, at)) || (!directOnly && (autopilotShouldDrainCandidateBacklog(dueCandidates) ||
+			autopilotShouldDrainReaudit(dueReaudit, lastSearch, at))) {
 			if err := a.autopilotMarkPhase(ctx, job, "review"); err != nil {
 				return err
 			}
@@ -140,7 +146,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 		return err
 	}
 	var searchErr error
-	var sourceSearchCount, directSourceCount, enabledBackends int
+	var sourceSearchCount, directSourceCount, enabledBackends, matchedPosts int
 	var lastSearchSourceIDs []string
 	var newSourceCount int
 	var sourceIdentityCountsAvailable bool
@@ -171,7 +177,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 		// topics or when the text classifier is unavailable.
 		var verified, postNominations []DiscoveryCandidate
 		var directErr error
-		if job.Scope == autopilotAutoScope && ctx.Err() == nil && autopilotBudgetError(ctx) == nil {
+		if job.Scope == autopilotAutoScope && !a.TBool("publisher_content_search") && !IsPreparedTopic(job.Topic) && ctx.Err() == nil && autopilotBudgetError(ctx) == nil {
 			directAttempted = true
 			// Count configured direct adapters separately from directory routes.
 			// The same platform may participate in both independent paths.
@@ -210,9 +216,54 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 		}
 		var raw []DiscoveryCandidate
 		if !directOnly {
-			backends := u.autopilotSearchBackends(query, job.Topic, turn, known)
+			backends := u.autopilotPlannedSearchBackends(query, job.Topic, turn, known, jx.Map(jx.Unmarshal(job.Checkpoint), "search_backend_scores"))
 			enabledBackends += len(backends)
-			raw = autopilotRunSearchBackendsAdaptiveKnown(searchCtx, turn, backends, 6, 64, known)
+			// The planner already orders exploitation and exploration. Search
+			// for a reviewable batch, not a volume target of 64 raw identities.
+			if a.TBool("publisher_content_search") && job.Scope == autopilotAutoScope {
+				var retrieveErr error
+				var selection publisherSearchResult
+				selection, retrieveErr = a.retrievePublishers(searchCtx, u, job.Topic, query, backends, known, statuses)
+				raw = selection.Sources
+				for _, posts := range selection.Posts {
+					matchedPosts += len(posts)
+				}
+				if retrieveErr != nil && len(raw) == 0 && len(selection.Posts) == 0 {
+					searchOutcome = "unavailable"
+					return nil, retrieveErr
+				}
+				// Only publication matches enter full assessment. A useful post
+				// from a mixed feed never nominates that entire author.
+				directAttempted = true
+				excluded, err := a.autopilotSearchExclusions(ctx, job)
+				if err != nil {
+					return nil, err
+				}
+				postCandidates, _, mediaCandidates, err := a.autopilotPrepareDirectCandidates(ctx, job, selection.Posts, query, autopilotDirectMaxPerRun*2, turn, excluded)
+				if err != nil {
+					return nil, err
+				}
+				directErr = errors.Join(retrieveErr, a.autopilotAssessDirectPosts(ctx, job, postCandidates))
+				if ctx.Err() == nil {
+					directErr = errors.Join(directErr, a.autopilotAssessDirectImages(ctx, job, mediaCandidates))
+				}
+				if ctx.Err() == nil {
+					directErr = errors.Join(directErr, a.autopilotAssessDirectComplex(ctx, job, mediaCandidates))
+				}
+				checkpoint = jx.Unmarshal(job.Checkpoint)
+				checkpoint["prepared_retrieval_v"] = 1
+				job.Checkpoint = jx.Marshal(checkpoint)
+			} else if IsPreparedTopic(job.Topic) {
+				// Seek publisher diversity, not the first eight entries of a
+				// single directory. Do not query arbitrary post-search corpora.
+				raw = autopilotRunSearchBackendsAdaptiveKnown(searchCtx, 0, backends, 2, 8, known)
+				raw = raw[:min(8, len(raw))]
+				checkpoint = jx.Unmarshal(job.Checkpoint)
+				checkpoint["prepared_retrieval_v"] = 1
+				job.Checkpoint = jx.Marshal(checkpoint)
+			} else {
+				raw = autopilotRunSearchBackendsAdaptiveKnown(searchCtx, 0, backends, 3, 16, known)
+			}
 		}
 		sourceSearchCount = len(raw) + len(postNominations)
 		candidates := make([]DiscoveryCandidate, 0, len(verified)+len(postNominations)+len(raw))
@@ -221,7 +272,9 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 			list []DiscoveryCandidate
 		}{{"verified_post", verified}, {"post_nomination", postNominations}, {"directory", raw}} {
 			for _, candidate := range group.list {
-				candidate.OriginKind = group.kind
+				if candidate.OriginKind != "post_corpus" && (group.kind != "directory" || candidate.OriginKind != "post_search") {
+					candidate.OriginKind = group.kind
+				}
 				candidates = append(candidates, candidate)
 			}
 		}
@@ -245,7 +298,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 				available = true
 			}
 		}
-		searchOutcome = autopilotDiscoveryOutcome(enabledBackends, sourceSearchCount, directSourceCount, len(statuses) > 0, available, directAttempted)
+		searchOutcome = autopilotDiscoveryOutcome(enabledBackends, sourceSearchCount, directSourceCount+matchedPosts, len(statuses) > 0, available, directAttempted)
 		switch searchOutcome {
 		case "disabled":
 			searchErr = errors.New("news_search_disabled")
@@ -261,6 +314,7 @@ func (a *App) autopilotShadowSearch(ctx context.Context, job *autopilotJob) erro
 	// fails. These aggregate fields contain no user or source identifiers.
 	autopilotRecordDiscoveryMetrics(job, sourceSearchCount, directSourceCount, enabledBackends, searchOutcome, time.Now().Unix(), statuses)
 	metrics := jx.Unmarshal(job.Checkpoint)
+	metrics["last_matched_publications"] = matchedPosts
 	metrics["last_search_source_ids"] = lastSearchSourceIDs
 	if sourceIdentityCountsAvailable {
 		metrics["last_unique_source_candidates"] = len(lastSearchSourceIDs)
@@ -451,7 +505,7 @@ func autopilotRunSearchBackendsAdaptive(ctx context.Context, turn int64, backend
 // Scope and topic isolation are the same as for the review worker.
 func (a *App) autopilotKnownSearchSources(ctx context.Context, job *autopilotJob) (map[string]bool, error) {
 	rows, err := a.DB.Pool.Query(ctx, `SELECT source_id FROM source_autopilot_sources
-		WHERE scope=$1 AND topic_key=$2
+		WHERE scope=$1 AND topic_key=$2 AND reason<>'publisher_plan_rebuild'
 		UNION SELECT source_id FROM source_autopilot_overrides
 		WHERE (scope=$1 OR ($1='public:shadow' AND scope='public'))
 		AND topic_key=$2 AND owner_id='' AND decision='excluded'`, job.Scope, job.TopicKey)
@@ -522,18 +576,23 @@ func autopilotRunSearchBackendsAdaptiveKnown(ctx context.Context, turn int64, ba
 	start := int(turn % int64(len(backends)))
 	var groups [][]DiscoveryCandidate
 	seen := make(map[string]bool)
+	productive := 0
 	for i := 0; i < len(backends); i++ {
 		if ctx.Err() != nil || autopilotBudgetError(ctx) != nil || autopilotSearchFetchCapReached(ctx) {
 			break
 		}
 		group := backends[(start+i)%len(backends)]()
 		groups = append(groups, group)
+		before := len(seen)
 		for _, candidate := range group {
 			if id, ok := autopilotCandidateID(candidate); ok && !known[id] {
 				seen[id] = true
 			}
 		}
-		if i+1 >= minBackends && len(seen) >= targetCandidates {
+		if len(seen) > before {
+			productive++
+		}
+		if productive >= minBackends && len(seen) >= targetCandidates {
 			break
 		}
 	}
@@ -748,10 +807,7 @@ func autopilotPostSearchNominations(by map[string][]jx.M, query string, at int64
 	return autopilotCandidatesFromPosts(filtered, at, limit)
 }
 
-func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJob, query string, limit int, statuses map[string]string) ([]DiscoveryCandidate, []DiscoveryCandidate, []autopilotDirectCandidate, error) {
-	if job == nil || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || strings.TrimSpace(query) == "" || limit <= 0 || ctx.Err() != nil || autopilotBudgetError(ctx) != nil {
-		return nil, nil, nil, autopilotBudgetError(ctx)
-	}
+func (a *App) autopilotSearchPublicationPosts(ctx context.Context, job *autopilotJob, query string, statuses map[string]string) (map[string][]jx.M, error) {
 	u := a.User(ctx, "", nil)
 	var variants []string
 	for _, term := range a.autopilotIndexVariants(job, query) {
@@ -807,9 +863,21 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 		recordAutopilotBackendStatus(statuses, "posts:"+backend, status)
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	if err := autopilotBudgetError(ctx); err != nil {
+		return nil, err
+	}
+	return posts, nil
+}
+
+func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJob, query string, limit int, statuses map[string]string) ([]DiscoveryCandidate, []DiscoveryCandidate, []autopilotDirectCandidate, error) {
+	if job == nil || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || strings.TrimSpace(query) == "" || limit <= 0 || ctx.Err() != nil || autopilotBudgetError(ctx) != nil {
+		return nil, nil, nil, autopilotBudgetError(ctx)
+	}
+	u := a.User(ctx, "", nil)
+	posts, err := a.autopilotSearchPublicationPosts(ctx, job, query, statuses)
+	if err != nil {
 		return nil, nil, nil, err
 	}
 	// Reuse existing public publications as direct assessment candidates,
@@ -893,7 +961,7 @@ func (a *App) autopilotPrepareDirectCandidates(ctx context.Context, job *autopil
 // source. The direct-results table contains only completed admission
 // decisions, scoped to this public topic and the current review policy.
 func (a *App) autopilotVerifiedDirectSources(ctx context.Context, job *autopilotJob, candidates []DiscoveryCandidate) ([]DiscoveryCandidate, error) {
-	if len(candidates) == 0 {
+	if len(candidates) == 0 || job == nil || IsPreparedTopic(job.Topic) {
 		return nil, nil
 	}
 	ids := make([]string, 0, len(candidates))
@@ -958,11 +1026,28 @@ func (a *App) autopilotShadowSearchWith(ctx context.Context, job *autopilotJob, 
 		seen[sourceID] = true
 		origin := candidate.OriginKind
 		switch origin {
-		case "verified_post", "post_nomination", "directory":
+		case "verified_post", "post_nomination", "post_search", "directory", "post_corpus":
 		default:
 			origin = "unknown"
 		}
-		evidence := jx.Marshal(jx.M{"search_rank": len(seen), "discovery_origin": origin})
+		metadata := jx.M{"search_rank": len(seen), "discovery_origin": origin, "search_query": job.SearchQuery}
+		if origin == "post_corpus" {
+			for _, key := range []string{"publisher_retrieval_v", "publisher_score", "publisher_matching_posts", "publisher_recent_posts", "publisher_matching_urls", "publisher_direct_matching_urls", "publisher_retrieval_reason"} {
+				metadata[key] = candidate.Info[key]
+			}
+		}
+		if IsPreparedTopic(job.Topic) {
+			metadata["retrieval_query"] = trimRunes(jx.Str(candidate.Info, "retrieval_query"), 100)
+			metadata["retrieval_backend"] = trimRunes(jx.Str(candidate.Info, "retrieval_backend"), 40)
+		}
+		// Keep the retrieval explanation available for audits. A truncated
+		// search snippet is never a full post or admission evidence.
+		if candidate.Platform == PlatformTelegram && origin == "post_search" {
+			metadata["search_post_url"] = trimRunes(jx.Str(candidate.Info, "search_post_url"), 300)
+			metadata["search_snippet"] = trimRunes(jx.Str(candidate.Info, "search_snippet"), 600)
+			metadata["search_matching_posts"] = min(20, jx.Int(candidate.Info, "search_matching_posts"))
+		}
+		evidence := jx.Marshal(metadata)
 		if err := registerAutopilotCandidateWithEvidence(ctx, a.DB, job, sourceID, "discovered", evidence, at); err != nil {
 			return err
 		}
@@ -971,4 +1056,11 @@ func (a *App) autopilotShadowSearchWith(ctx context.Context, job *autopilotJob, 
 		}
 	}
 	return findErr
+}
+
+// Prepared collections replenish known publishers before expanding discovery.
+// Wait for finite pending batches, not for hypothetical future publications.
+// Exhausted known inventory must immediately allow exploration again.
+func autopilotPreparedSupplyFirst(topic string, pending int, lastSearch, at int64) bool {
+	return IsPreparedTopic(topic) && pending > 0 && lastSearch > 0 && at >= lastSearch && at-lastSearch < int64(6*time.Hour/time.Second)
 }

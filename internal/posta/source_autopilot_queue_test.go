@@ -202,3 +202,51 @@ func TestAutopilotQueuePostgres(t *testing.T) {
 		t.Fatalf("resume: %+v %v", job, err)
 	}
 }
+
+func TestInterruptedAutopilotReleasesOnlyOwnedGenerationPostgres(t *testing.T) {
+	dsn := os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	key := "shutdown-" + randHex(6)
+	defer d.Pool.Exec(ctx, `DELETE FROM source_autopilot_jobs WHERE scope='test-shutdown' AND topic_key=$1`, key)
+	if err = enqueueAutopilotJob(ctx, d.Pool, "test-shutdown", key, "shutdown-test", "shutdown", "test", 1, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	job, err := claimAutopilotJobKind(ctx, d.Pool, time.Now(), time.Minute, "shutdown-test")
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v %v", job, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err = finishInterruptedAutopilotJob(canceled, d, job); err != nil {
+		t.Fatal(err)
+	}
+	var lease int64
+	var reason string
+	if err = d.Pool.QueryRow(ctx, `SELECT lease_until,last_error FROM source_autopilot_jobs WHERE scope='test-shutdown' AND topic_key=$1`, key).Scan(&lease, &reason); err != nil {
+		t.Fatal(err)
+	}
+	if lease != 0 || reason != "worker_interrupted" {
+		t.Fatalf("phantom worker survived shutdown: %d %s", lease, reason)
+	}
+	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_jobs SET next_run_at=0 WHERE scope='test-shutdown' AND topic_key=$1`, key); err != nil {
+		t.Fatal(err)
+	}
+	newJob, err := claimAutopilotJobKind(ctx, d.Pool, time.Now(), time.Minute, "shutdown-test")
+	if err != nil || newJob == nil {
+		t.Fatalf("reclaim: %v %v", newJob, err)
+	}
+	if err = finishInterruptedAutopilotJob(canceled, d, job); !errors.Is(err, errAutopilotLeaseLost) {
+		t.Fatalf("stale shutdown escaped fencing: %v", err)
+	}
+	if err = d.Pool.QueryRow(ctx, `SELECT lease_until FROM source_autopilot_jobs WHERE scope='test-shutdown' AND topic_key=$1`, key).Scan(&lease); err != nil || lease <= now() {
+		t.Fatalf("stale cleanup stole new lease: %d %v", lease, err)
+	}
+}

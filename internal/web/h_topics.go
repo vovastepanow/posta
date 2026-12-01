@@ -9,6 +9,7 @@ import (
 
 func init() {
 	get("settings", settings)
+	get("prepared_topics", func(c *Ctx) (any, error) { return c.U.PreparedTopics(), nil })
 	get("topic_record", topicRecord)
 	get("topics", func(c *Ctx) (any, error) {
 		var cur any
@@ -71,6 +72,10 @@ func topicsPublicList(u *posta.U) []jx.M {
 func saveTopic(c *Ctx) (any, error) {
 	u := c.U
 	typed := posta.NormalizeTopic(c.Str("topic"))
+	prepared := jx.Bool(c.In, "prepared")
+	if prepared && !posta.IsPreparedTopic(typed) {
+		return nil, fail(400, "Такой подготовленной темы нет.")
+	}
 	if typed == "" {
 		return nil, fail(400, "Тема поиска не может быть пустой.")
 	}
@@ -79,7 +84,7 @@ func saveTopic(c *Ctx) (any, error) {
 	}
 	previous := u.CurrentTopic()
 	stopped := !u.TopicSame(typed, previous) && c.A.StopParser(u.ID)
-	res := u.TopicResolve(typed, jx.Bool(c.In, "force_new"))
+	res := u.TopicResolve(typed, prepared || jx.Bool(c.In, "force_new"))
 	if res.Topic == nil {
 		if stopped {
 			u.StartParser(true)
@@ -93,11 +98,19 @@ func saveTopic(c *Ctx) (any, error) {
 		return nil, fail(409, d)
 	}
 	topic := res.Topic.Title
-	if err := u.SaveSettings(jx.M{"topic": topic}); err != nil {
+	changes := jx.M{"topic": topic}
+	if prepared {
+		changes["topic2"], changes["query"] = "", ""
+	}
+	if err := u.SaveSettings(changes); err != nil {
 		if stopped {
 			u.StartParser(true)
 		}
 		return nil, err
+	}
+	preparedCount, hydrateErr := u.HydrateSavedTopic(topic)
+	if hydrateErr != nil && prepared {
+		return nil, fail(503, "Не удалось загрузить готовую подборку. Повторите выбор темы.")
 	}
 	lacks := u.TopicLacksSources(c.A.Catalog(), topic)
 	parser := "unchanged"
@@ -108,7 +121,7 @@ func saveTopic(c *Ctx) (any, error) {
 		parser = u.StartParser(true)
 	}
 	return ok(jx.M{"topic": topic, "parser": parser, "typed": typed, "matched": res.Matched, "created": res.Created, "ai": res.AI, "discovery": lacks,
-		"topic_info": u.TopicPublic(res.Topic, nil)}), nil
+		"prepared_count": preparedCount, "ready_count": preparedCount, "topic_info": u.TopicPublic(res.Topic, nil)}), nil
 }
 
 func saveSecondTopic(c *Ctx) (any, error) {

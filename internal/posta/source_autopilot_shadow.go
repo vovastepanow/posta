@@ -173,6 +173,11 @@ func (a *App) reconcileAutopilotMode(ctx context.Context, enabled bool, mode, sc
 				return err
 			}
 		}
+		if warmEnabled && a.LLM != nil {
+			if err := a.resumePublicWarmBudget(ctx, tx, scope, kind); err != nil {
+				return err
+			}
+		}
 		if warmEnabled {
 			_, err := tx.Exec(ctx, `INSERT INTO source_autopilot_jobs(scope,topic_key,kind,topic,reason,priority,next_run_at,requested_at)
 				SELECT $1,topic_key,$2,query,'public_warmup',0,GREATEST(start_after,$3),$3
@@ -381,6 +386,11 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 	if job == nil {
 		return
 	}
+	defer func() {
+		if err := finishInterruptedAutopilotJob(ctx, a.DB, job); err != nil && !errors.Is(err, errAutopilotLeaseLost) {
+			log.Printf("автопилот: освобождение остановленного задания: %v", err)
+		}
+	}()
 	if kind == autopilotAutoKind {
 		release, owned, ownershipErr := a.trySourceTopicOwnership(ctx, job.Topic)
 		if ownershipErr != nil || !owned {
@@ -422,6 +432,9 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 		ctx = withAutopilotWarmBudget(ctx, wm, wt, wf, wft)
 	} else {
 		ctx = llm.WithSourceAutopilotPaidNemotronFallback(ctx)
+	}
+	if paidLimit == 0 {
+		ctx = llm.WithFreeOnly(ctx)
 	}
 	ctx = withAutopilotPaidLimit(ctx, paidLimit)
 	ctx = llm.WithSourceAutopilotFreeFallback(ctx)
@@ -484,9 +497,9 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 		if checkErr == nil && earliest > 0 {
 			nextInterval = autopilotNextReviewDelay(nextInterval, time.Now(), earliest)
 			if job.WarmOnly {
-				// Let incomplete starter profiles make progress without
-				// monopolizing the worker or waking every two minutes.
-				nextInterval = max(nextInterval, 15*time.Minute)
+				// A prepared stock is primary work. Fair claims and topic
+				// caps bound its share; finish cached batches before expiry.
+				nextInterval = max(nextInterval, 2*time.Minute)
 			}
 		} else if checkErr != nil && ctx.Err() == nil {
 			log.Printf("автопилот: срок проверки источников: %v", checkErr)
@@ -508,4 +521,26 @@ func (a *App) autopilotMarkPhase(ctx context.Context, job *autopilotJob, phase s
 	checkpoint["pipeline_phase_at"] = time.Now().Unix()
 	job.Checkpoint = jx.Marshal(checkpoint)
 	return saveAutopilotCheckpoint(ctx, a.DB, job)
+}
+
+// A cap increase wakes only eligible warm jobs whose eight persisted ledgers
+// all have room. No reservations are refunded, and operator pauses survive.
+func (a *App) resumePublicWarmBudget(ctx context.Context, tx pgx.Tx, scope, kind string) error {
+	sm, tm := a.TInt("autopilot_model_server_daily"), a.TInt("autopilot_model_topic_daily")
+	sf, tf := a.TInt("autopilot_fetch_server_daily"), a.TInt("autopilot_fetch_topic_daily")
+	wm, wt, wf, wft := publicWarmBudget(sm, tm, sf, tf, a.LLM.Settings().FreeDailyLimit)
+	_, err := tx.Exec(ctx, `UPDATE source_autopilot_jobs j SET next_run_at=LEAST(next_run_at,$3),last_error=''
+		WHERE j.scope=$1 AND j.kind=$2 AND j.enabled AND j.demand_active
+		AND j.last_error='warmup_budget_exhausted' AND j.lease_until<=extract(epoch FROM clock_timestamp())::bigint
+		AND EXISTS (SELECT 1 FROM public_warm_profiles p WHERE p.topic_key=j.topic_key AND p.enabled)
+		AND NOT EXISTS (SELECT 1 FROM source_autopilot_demands d WHERE d.topic_key=j.topic_key AND d.mode='auto' AND NOT d.paused AND d.posts_per_day>0)
+		AND NOT EXISTS (SELECT 1 FROM (VALUES
+			('server','llm_attempt',$4::bigint), ('public:'||j.topic_key,'llm_attempt',$5::bigint),
+			('server','public_fetch',$6::bigint), ('public:'||j.topic_key,'public_fetch',$7::bigint),
+			('warm:server','llm_attempt',$8::bigint), ('warm:public:'||j.topic_key,'llm_attempt',$9::bigint),
+			('warm:server','public_fetch',$10::bigint), ('warm:public:'||j.topic_key,'public_fetch',$11::bigint)
+		) AS lim(scope,resource,cap) LEFT JOIN source_autopilot_budget b ON b.scope=lim.scope AND b.resource=lim.resource
+		AND b.day=(now() AT TIME ZONE 'UTC')::date WHERE COALESCE(b.used,0)>=lim.cap)`,
+		scope, kind, now()+15, sm, tm, sf, tf, wm, wt, wf, wft)
+	return err
 }

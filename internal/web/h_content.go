@@ -41,7 +41,9 @@ func init() {
 	get("parser_status", parserStatus)
 	get("studio_live", studioLive)
 	get("studio_rejected", func(c *Ctx) (any, error) {
-		if err := ownerOnly(c); err != nil { return nil, err }
+		if err := ownerOnly(c); err != nil {
+			return nil, err
+		}
 		return jx.M{"items": c.U.RejectedPosts(c.U.SearchTopicKey())}, nil
 	})
 	post("tab_open", func(c *Ctx) (any, error) {
@@ -360,6 +362,9 @@ func contentPool(c *Ctx) (any, error) {
 
 func getCurrentItem(c *Ctx) (any, error) {
 	u := c.U
+	if !u.ContentTopicChosen() {
+		return jx.M{"status": "empty", "choose_topic": true, "message": "Выберите подготовленную тему или задайте свой поисковый запрос."}, nil
+	}
 	pool, err := u.MaintainedPoolForCurrentTopic()
 	if err != nil {
 		return nil, err
@@ -415,7 +420,9 @@ func parserStatus(c *Ctx) (any, error) {
 	running := c.A.ParserRunning(c.U.ID)
 	if !c.A.IsOwner(c.R.Context(), c.U.ID) {
 		phase := "Ожидаем контент"
-		if running { phase = "Ищем контент" }
+		if running {
+			phase = "Ищем контент"
+		}
 		return jx.M{"running": running, "phase": phase}, nil
 	}
 	phase := "ничего не делается"
@@ -537,7 +544,6 @@ func articleRead(c *Ctx) (any, error) {
 	}
 	return jx.M{"url": link, "article": a}, nil
 }
-
 
 func fileExists(p string) bool {
 	st, err := os.Stat(p)

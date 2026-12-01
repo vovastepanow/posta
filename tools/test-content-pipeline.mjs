@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { contentPipelineView } from '../js/content-pipeline-model.js';
+const funnel={collected:122,candidates:43,filtered:70,prescreen_rejected:1,analyzed:38,added:1,filtered_by:{seen:40,duplicate:20,advertising:10}};
+const last={at:1000,funnel};
+const done=contentPipelineView({last_pass:last});
+assert.equal(done.added,1);
+assert.deepEqual(done.metrics.map(m=>m.value),[122,43,1,38]);
+// These are independent counters. Do not invent 37 deep rejections or force a funnel sum.
+assert.equal(done.reasons.reduce((sum,m)=>sum+m.value,0),70);
+assert.equal(done.reasons.some(m=>m.value===37),false);
+assert.equal(done.at,1000);
+const running=contentPipelineView({running:true,stage:'analysis',progress:{funnel:{analyzed:5},eta:61},last_pass:last});
+assert.equal(running.added,null);
+assert.equal(running.at,null);
+assert.equal(running.metrics[0].value,null);
+assert.equal(running.metrics[3].active,true);
+assert.equal(running.eta,61);
+assert.equal(contentPipelineView({running:true,last_pass:last}).metrics,undefined);
+assert.equal(contentPipelineView({running:true,stage:'analysis',progress:{queued:true}}).title,'Ожидаем свободного сборщика');
+assert.equal(contentPipelineView({running:true,stopping:true,paused:true}).title,'Завершаем текущую проверку');
+assert.equal(contentPipelineView({paused:true,last_pass:last}).title,'Сбор публикаций остановлен');
+assert.equal(contentPipelineView({unavailable:true,last_pass:last}).metrics,undefined);
+assert.equal(contentPipelineView({}).added,undefined);
+assert.equal(contentPipelineView({last_pass:{funnel:{added:0}}}).title,'Новых постов не добавлено');
+assert.deepEqual(contentPipelineView({last_pass:{funnel:{filtered_by:{new_reason:3,another_reason:2}}}}).reasons,[{label:'Другие фильтры',value:5}]);
+console.log('Content pipeline: independent counters, missing data, live/history isolation, queue, pause and failure states passed');

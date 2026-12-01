@@ -43,3 +43,13 @@ assert.equal(selected.selectionReason, 'Matches the topic');
 assert.equal(selected.media.length, 2);
 assert.equal(selected.media[1].kind, 'video');
 assert.equal(fromRecord({text:'No review'}).selectionReason, '');
+
+const previewRecord = {text:'Text with a Telegram link preview',text_post:true,source_url:'https://t.me/example/1',link_image:'https://cdn4.telesco.pe/file/preview.jpg'};
+const previewPost=fromRecord(previewRecord);
+assert.equal(previewPost.linkPreview.image,previewRecord.link_image);
+assert.equal(previewPost.media.length,0,'link previews must not become publishable attachments');
+assert.equal(recordSlides(previewRecord).some(slide=>slide.image),false);
+assert.equal(fromRecord({...previewRecord,image:previewRecord.link_image,text_post:false}).linkPreview,null,'avoid displaying the same image twice');
+assert.equal(fromRecord({...previewRecord,link_image:'javascript:alert(1)'}).linkPreview,null);
+assert.equal(fromRecord({...previewRecord,link_image:'https://user:pass@example.org/image.jpg'}).linkPreview,null);
+console.log('Telegram link preview display and attachment isolation passed.');

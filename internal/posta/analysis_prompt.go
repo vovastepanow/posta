@@ -120,7 +120,11 @@ func VideoStoryboardDescription(v *Storyboard) string {
 // relevanceRule is shared by text and vision, including leaf-topic constraints.
 func (u *U) relevanceRule(topic string) string {
 	if u.openProfilesEnabled() {
-		return openEditorialRule
+		rule := openEditorialRule
+		if isSMMDiscoveryIntent(topic) {
+			rule += "Для запроса об SMM и блогинге содержание должно раскрывать работу с социальными сетями, каналами, авторами или их продвижением. Общая реклама, поисковый или товарный маркетинг без такой связи не подходят. Личный пост блогера сам по себе не является материалом о ведении блога. Анонс инструкции или видео со ссылкой без собственно объяснения не является инструкцией; не выдумывай содержание по названию ссылки. Конкретный кейс с результатами может подходить.\n"
+		}
+		return rule
 	}
 	rule := u.subtopicRelevanceRule(topic)
 	if rule == "" {

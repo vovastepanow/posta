@@ -67,10 +67,10 @@ func autopilotYouTubeSearchCandidates(r FetchResultURL) ([]DiscoveryCandidate, e
 			Title resultText `json:"title"`
 		} `json:"channelRenderer"`
 		Video struct {
-			ID    string     `json:"videoId"`
-			Title resultText `json:"title"`
+			ID        string     `json:"videoId"`
+			Title     resultText `json:"title"`
 			Published resultText `json:"publishedTimeText"`
-			Owner struct {
+			Owner     struct {
 				Runs []struct {
 					Text     string `json:"text"`
 					Endpoint struct {
@@ -164,21 +164,40 @@ func autopilotYouTubeSearchCandidates(r FetchResultURL) ([]DiscoveryCandidate, e
 }
 
 // Relative publication time is only a positive ranking signal. Unknown or
-// localized labels never exclude a channel, and live broadcasts are not
+// unrecognized labels never exclude a channel, and live broadcasts are not
 // assumed to have completed. Full review still uses actual publication dates.
 func autopilotYouTubeRecentPublication(label string) bool {
 	words := strings.Fields(strings.ToLower(label))
 	if len(words) == 4 && (words[0] == "streamed" || words[0] == "premiered") {
 		words = words[1:]
 	}
-	if len(words) != 3 || words[2] != "ago" {
+	if len(words) != 3 || (words[2] != "ago" && words[2] != "назад") {
 		return false
 	}
 	n, err := strconv.Atoi(words[0])
 	if err != nil || n < 0 {
 		return false
 	}
-	switch strings.TrimSuffix(words[1], "s") {
+	unit := strings.TrimSuffix(words[1], "s")
+	if words[2] == "назад" {
+		switch words[1] {
+		case "секунду", "секунда", "секунды", "секунд":
+			unit = "second"
+		case "минуту", "минута", "минуты", "минут":
+			unit = "minute"
+		case "час", "часа", "часов":
+			unit = "hour"
+		case "день", "дня", "дней":
+			unit = "day"
+		case "неделю", "неделя", "недели", "недель":
+			unit = "week"
+		case "месяц", "месяца", "месяцев":
+			unit = "month"
+		default:
+			return false
+		}
+	}
+	switch unit {
 	case "second", "minute", "hour":
 		return n <= 60
 	case "day":

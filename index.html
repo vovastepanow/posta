@@ -26,12 +26,12 @@
 <style>html,body{background:#101116;color:#f3f3f5;color-scheme:dark;margin:0}</style>
 <link rel="preload" href="fonts/Rubik-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/shell.css?v=fast-widgets-2">
-<link rel="stylesheet" href="css/app.css?v=clean-header-1">
+<link rel="stylesheet" href="css/app.css?v=prepared-picker-1">
 <link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
-<link rel="stylesheet" data-app-style="css/app-components.css?v=proxy-roles-1" media="not all">
-<link rel="stylesheet" data-app-style="css/home.css?v=clean-header-1" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=diagnostics-1","./js/content.js":"./js/content.js?v=clean-header-1"}}</script>
+<link rel="stylesheet" data-app-style="css/app-components.css?v=post-preview-evidence-6" media="not all">
+<link rel="stylesheet" data-app-style="css/home.css?v=content-pipeline-3" media="not all">
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=diagnostics-1","./js/content.js":"./js/content.js?v=prepared-picker-1"}}</script>
 <script type="module" src="js/public-entry.js?v=clean-header-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
@@ -147,6 +147,13 @@
   <div id="rejected-grid" class="grid"><p class="muted">Загрузка…</p></div>
 </div>
 <div id="content-tab" class="view-panel">
+  <section id="proposal-filters" class="proposal-filters" aria-labelledby="proposal-filters-title">
+    <h2 id="proposal-filters-title">Тема и фильтры</h2>
+    <details id="prepared-picker" class="prepared-picker">
+      <summary>Выбрать готовую тему</summary>
+      <p id="prepared-status" role="status"></p>
+      <div id="prepared-topics" class="prepared-topic-grid"></div>
+    </details>
   <form id="topic-form" class="topic-form">
     <label for="topic-input">Тема поиска</label>
     <div class="topic-row">
@@ -185,6 +192,7 @@
     </div>
     <p id="media-format-hint" class="filter-hint" role="status" hidden>„Только медиа“ не сочетается с „Текст поста обязателен“ в формате темы</p>
   </form>
+  </section>
 
   <div id="item-loading" class="status-msg is-loading">Загрузка…</div>
 
@@ -266,22 +274,38 @@
 
 <!-- ИСТОЧНИКИ -->
 <div id="source-tab" class="view-panel">
+  <header class="sources-page-head">
+    <div><span class="sources-eyebrow">КОНТЕНТ НАЧИНАЕТСЯ ЗДЕСЬ</span><h1>Источники</h1><p>Хорошие каналы, блоги и сайты для ваших тем.</p></div>
+    <div class="sources-page-actions">
+      <button id="autopilot-settings-open" class="secondary-button owner-only" type="button" aria-haspopup="dialog">Настроить подбор</button>
+      <button id="source-tools-open" class="primary-button" type="button" aria-haspopup="dialog"><span aria-hidden="true">＋</span> Добавить источник</button>
+    </div>
+  </header>
   <section class="autopilot-panel owner-only" aria-labelledby="autopilot-title">
-    <div><strong id="autopilot-title">Автопилот источников</strong><p>Новые источники проверяет автопилот. Теневой режим только оценивает; автоматический подключает прошедшие испытание источники. Ручного одобрения нет.</p></div>
-    <form id="autopilot-form" class="autopilot-form">
-      <label>Поисковый запрос <input id="autopilot-topic" type="text" list="autopilot-query-suggestions" placeholder="Например, мемы про электромобили" maxlength="160" required><datalist id="autopilot-query-suggestions"></datalist></label>
-      <label>Режим <select id="autopilot-mode"><option value="shadow">Теневой</option><option value="auto">Автоматический</option><option value="off">Выключен</option></select></label>
-      <label>Постов в день <input id="autopilot-rate" type="number" min="0" max="1000" step="0.1" value="5" required></label>
-      <label>Запас, дней <input id="autopilot-horizon" type="number" min="0.1" max="365" step="0.1" value="3" required></label>
-      <button class="secondary-button" type="submit">Сохранить настройки</button>
-    </form>
-    <p id="autopilot-status" role="status">Загружаю сведения…</p>
-    <button id="autopilot-copy-diagnostic" class="secondary-button" type="button">Скопировать диагностику автопилота</button>
-    <button id="autopilot-copy-sources" class="secondary-button" type="button">Скопировать список источников</button>
-    <details id="autopilot-warmup" hidden><summary id="autopilot-warmup-summary">Общая заготовка контента</summary><p>Проверенный общий запас по популярным запросам. Личные фильтры и история публикаций учитываются отдельно.</p><div id="autopilot-warmup-rows" class="autopilot-topics"></div></details>
+    <div class="sources-section-head"><div><h2 id="autopilot-title">Ваши темы</h2><p>Выберите статус, чтобы посмотреть источники.</p></div><span class="sources-auto-note">Автоматический подбор</span></div>
+    <p id="autopilot-status" role="status">Загружаю источники…</p>
     <div id="autopilot-topics" class="autopilot-topics"></div>
   </section>
-  <button id="source-tools-open" class="secondary-button source-tools-trigger" type="button" aria-haspopup="dialog">Инструменты источников <span aria-hidden="true">↗</span></button>
+  <dialog id="autopilot-settings-dialog" class="source-tools-dialog sources-settings-dialog" aria-labelledby="autopilot-settings-title">
+    <div class="source-tools-header"><div><span class="source-tools-eyebrow">АВТОМАТИЧЕСКИЙ ПОДБОР</span><h2 id="autopilot-settings-title">Настроить подбор</h2><p>Укажите тему — мы найдём источники и проверим их публикации.</p></div><button id="autopilot-settings-close" class="source-tools-close" type="button" aria-label="Закрыть настройки">×</button></div>
+    <div class="source-tools-body">
+      <form id="autopilot-form" class="autopilot-form">
+        <label class="sources-query-field">Тема или поисковый запрос<input id="autopilot-topic" type="text" list="autopilot-query-suggestions" placeholder="Например, мемы про электромобили" maxlength="160" required><datalist id="autopilot-query-suggestions"></datalist></label>
+        <label>Режим<select id="autopilot-mode"><option value="auto">Автоматический</option><option value="shadow">Только проверка</option><option value="off">Выключен</option></select></label>
+        <label>Постов в день<input id="autopilot-rate" type="number" min="0" max="1000" step="0.1" value="5" required></label>
+        <label>Запас на сколько дней<input id="autopilot-horizon" type="number" min="0.1" max="365" step="0.1" value="3" required></label>
+        <p class="sources-form-hint">Подбор будет пополнять запас по мере того, как вы забираете публикации.</p>
+        <p id="autopilot-settings-status" role="status"></p>
+        <button class="primary-button" type="submit">Сохранить настройки</button>
+      </form>
+      <details class="autopilot-diagnostics sources-service"><summary>Служебные данные и экспорт</summary>
+        <p id="autopilot-server-info" class="account-muted"></p>
+        <button id="autopilot-copy-diagnostic" class="secondary-button" type="button">Скопировать диагностику</button>
+        <button id="autopilot-copy-sources" class="secondary-button" type="button">Скопировать источники</button>
+        <details id="autopilot-warmup" hidden><summary id="autopilot-warmup-summary">Общая заготовка контента</summary><p>Проверенный запас по популярным запросам. Личные фильтры учитываются отдельно.</p><div id="autopilot-warmup-rows" class="autopilot-topics"></div></details>
+      </details>
+    </div>
+  </dialog>
   <dialog id="source-tools-dialog" class="source-tools-dialog" aria-labelledby="source-tools-title">
     <div class="source-tools-header">
       <div><span class="source-tools-eyebrow">ИСТОЧНИКИ</span><h2 id="source-tools-title">Инструменты и импорт</h2><p>Добавляйте источники, загружайте контент и управляйте списками.</p></div>
@@ -925,20 +949,25 @@
 </div>
 </div>
     <aside class="panel owner-only" id="live-panel">
-    <section class="box">
-      <h3 id="pipeTitle">Конвейер</h3>
-      <div class="pipeHead"><b id="pipeNow">—</b></div>
-      <p class="pipe-explainer">Быстрая и глубокая оценка чередуются по партиям.</p>
-      <div class="pipe" id="pipe"></div>
-      <button type="button" class="ghost" id="show-rejected">Посмотреть отсеянные</button>
+    <section class="box content-pipeline-widget" id="content-pipeline-widget" data-tone="idle" aria-labelledby="pipeTitle">
+      <div class="source-discovery-head"><h3 id="pipeTitle">Подбор постов</h3><span id="content-pipeline-badge" class="source-discovery-badge">Обновление</span></div>
+      <div class="source-discovery-status" role="status" aria-live="polite"><h4 id="pipeNow">Загружаем состояние</h4><p id="content-pipeline-detail"></p></div>
+      <p id="content-pipeline-time" class="content-pipeline-time" hidden></p>
+      <div id="content-pipeline-result" class="content-pipeline-result" hidden><strong id="content-pipeline-added">—</strong><span id="content-pipeline-result-label">Добавлено за проход</span></div>
+      <div id="pipe" class="content-pipeline-rows"></div>
+      <p id="content-pipeline-eta" class="content-pipeline-time" hidden></p>
+      <details id="content-pipeline-reasons" class="content-pipeline-reasons" hidden><summary>Как проходит отбор</summary><p>Быстрая проверка отсеивает медиа перед полным анализом. Полный анализ проверяет тему и качество. Оценки идут партиями, поэтому этапы могут чередоваться. В подборку попадают только подходящие посты.</p><dl id="content-pipeline-breakdown"></dl><p id="content-pipeline-duplicates" hidden></p></details>
+      <button type="button" class="content-pipeline-open" id="show-rejected">Посмотреть отсеянные <span aria-hidden="true">↗</span></button>
     </section>
-    <section class="box" aria-labelledby="sourcePipeTitle">
-      <h3 id="sourcePipeTitle">Поиск источников</h3>
-      <div class="pipeHead"><b id="sourcePipeNow">Загрузка…</b></div>
-      <p class="pipe-explainer" id="sourcePipeDetail"></p>
-      <div class="pipe" id="sourcePipe"></div>
-      <p class="pipe-explainer source-pipe-insight" id="sourcePipeInsight"></p>
-      <div id="sourcePipeErrors" class="pipe-explainer" role="status" aria-live="polite" hidden></div>
+    <section class="box source-discovery-widget" id="source-discovery-widget" data-tone="idle" aria-labelledby="source-discovery-heading">
+      <div class="source-discovery-head"><h3 id="source-discovery-heading">Подбор источников</h3><span id="source-discovery-badge" class="source-discovery-badge">Обновление</span></div>
+      <p id="source-discovery-topic" class="source-discovery-topic"></p>
+      <div class="source-discovery-status" role="status" aria-live="polite"><h4 id="source-discovery-title">Загружаем состояние</h4><p id="source-discovery-detail">Проверяем автоматический подбор.</p></div>
+      <ol id="source-discovery-stages" class="source-discovery-stages" aria-label="Этапы подбора" hidden><li>Поиск</li><li>Проверка</li><li>В пул</li></ol>
+      <dl id="source-discovery-counts" class="source-discovery-counts" hidden></dl>
+      <div id="source-discovery-supply" class="source-discovery-supply" hidden><div><span>Запас постов</span><strong id="source-discovery-stock"></strong></div><progress id="source-discovery-progress" max="1" value="0" aria-label="Запас публикаций"></progress></div>
+      <div id="source-discovery-note" class="source-discovery-note" hidden></div>
+      <button id="source-discovery-open" class="source-discovery-open" type="button">Все источники <span aria-hidden="true">↗</span></button>
     </section>
     <section class="box">
       <h3>Только что отобрано</h3>

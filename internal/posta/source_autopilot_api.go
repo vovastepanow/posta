@@ -97,7 +97,7 @@ type autopilotSourceTotals struct {
 func readAutopilotSourceTotals(ctx context.Context, q db.Querier, scope, key string) (autopilotSourceTotals, error) {
 	var t autopilotSourceTotals
 	err := q.QueryRow(ctx, `SELECT
-		count(*) FILTER(WHERE state='candidate'),
+		count(*) FILTER(WHERE state='candidate' AND reason<>'publisher_plan_rebuild'),
 		count(*) FILTER(WHERE state='probation'),
 		count(*) FILTER(WHERE state='active'),
 		count(*) FILTER(WHERE state='cooldown'),
@@ -135,7 +135,7 @@ func readAutopilotQueueSnapshot(ctx context.Context, q db.Querier, scope, key st
 		count(*) FILTER(WHERE evidence ? 'review_policy_v3_scheduled'),
 		count(*) FILTER(WHERE evidence ? 'review_policy_v3_scheduled' AND evidence ? 'review_policy_v3_checked'),
 		count(*) FILTER(WHERE evidence ? 'review_policy_v3_scheduled' AND NOT (evidence ? 'review_policy_v3_checked') AND next_check_at <= $3)
-		FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 GROUP BY 1,2,3`,
+		FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 AND reason<>'publisher_plan_rebuild' GROUP BY 1,2,3`,
 		scope, key, at.Unix(), at.Add(-24*time.Hour).Unix())
 	if err != nil {
 		return out, err
@@ -406,7 +406,7 @@ func (u *U) SourceAutopilotStatus() (jx.M, error) {
 			row["attempts"] = job.Attempts
 			stats := jx.Unmarshal(job.Checkpoint)
 			// Pipeline telemetry is written in both auto and shadow modes.
-			for _, key := range []string{"pipeline_phase", "last_search_outcome"} {
+			for _, key := range []string{"pipeline_phase", "last_search_outcome", "last_search_query"} {
 				row[key] = jx.Str(stats, key)
 			}
 			for _, key := range []string{"pipeline_phase_at", "last_search_at", "last_source_candidates", "last_direct_sources", "last_search_backends", "last_backends_ok", "last_backends_empty", "last_backends_unavailable", "last_cached_feed_posts", "last_cached_backlog_at", "last_cached_backlog_posts"} {
@@ -701,7 +701,7 @@ func (u *U) SourceAutopilotSources(topic, mode, state, after string, limit int) 
 	query := `SELECT s.source_id,s.state,s.reason,s.first_seen_at,s.checked_at,s.next_check_at,
 		COALESCE(s.evidence->>'personal_blog','unknown'),s.evidence,COALESCE(r.name,''),r.sample,COALESCE(r.sample_at,0)
 		FROM source_autopilot_sources s LEFT JOIN source_registry r ON r.source_id=s.source_id
-		WHERE s.scope=$1 AND s.topic_key=$2 AND s.state=$3 AND s.source_id>$4
+		WHERE s.scope=$1 AND s.topic_key=$2 AND s.state=$3 AND s.source_id>$4 AND s.reason<>'publisher_plan_rebuild'
 		ORDER BY s.source_id LIMIT $5`
 	var rows pgx.Rows
 	var err error

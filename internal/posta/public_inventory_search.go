@@ -14,14 +14,14 @@ import (
 
 type publicInventoryCandidate struct {
 	platform string
-	post jx.M
+	post     jx.M
 }
 
 // Reciprocal rank fusion combines lexical and semantic ranks without assuming
 // their scores share a scale. Candidates are never accepted by this score.
 func rankPublicInventory(lists ...[]publicInventoryCandidate) []publicInventoryCandidate {
 	type scored struct {
-		c publicInventoryCandidate
+		c     publicInventoryCandidate
 		score float64
 	}
 	var all []scored
@@ -102,10 +102,12 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 		if len(allowed) > 0 {
 			lists = append(lists, u.searchPublicLexical(ctx, term, allowed))
 			lists = append(lists, u.searchPublicMedia(ctx, term, allowed))
+			lists = append(lists, u.searchPublicFacets(ctx, term, allowed))
 		}
 		if len(directSources) > 0 {
 			lists = append(lists, u.searchDirectPublicLexical(ctx, term, directSources, sourceAllowed))
 			lists = append(lists, u.searchDirectPublicMedia(ctx, term, directSources, sourceAllowed))
+			lists = append(lists, u.searchDirectPublicIndex(ctx, publicDirectFacetSearchSQL, term, directSources, sourceAllowed))
 		}
 		if ctx.Err() != nil {
 			break
@@ -139,7 +141,34 @@ func (u *U) searchPublicInventory(query string, sourceAllowed func(string) bool,
 	for i, candidate := range rankPublicInventory(lists...) {
 		out[candidate.platform] = append(out[candidate.platform], withInventoryRank(candidate.post, rankQuery, i+1))
 	}
+	u.touchPublicInventory(out)
 	return out
+}
+
+func (u *U) touchPublicInventory(posts map[string][]jx.M) {
+	// Bounded and throttled writes: access is a cache-retention signal, not
+	// a claim that the publication passed this query's editorial assessment.
+	var sources, keys []string
+	for _, list := range posts {
+		for _, p := range list {
+			if len(keys) >= 100 {
+				break
+			}
+			source := ContentSourceKey(p)
+			key := CandidatePostKey(p)
+			if source != "" && key != "" {
+				sources = append(sources, source)
+				keys = append(keys, key)
+			}
+		}
+	}
+	if len(keys) == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(u.Ctx, 300*time.Millisecond)
+	defer cancel()
+	_, _ = u.DB.Pool.Exec(ctx, `UPDATE public_posts p SET last_accessed=$3 FROM unnest($1::text[],$2::text[]) k(source_key,post_key)
+	 WHERE p.source_key=k.source_key AND p.post_key=k.post_key AND p.last_accessed<$3-3600`, sources, keys, now())
 }
 
 func publicInventoryTerms(query string, variants []string) []string {
@@ -253,18 +282,20 @@ WHERE p.source_key = ANY($2::text[])
 const publicInventoryLooseSearchSQL = publicInventoryLooseSearchBaseSQL + publicInventorySearchOrderSQL
 const publicInventoryFreshLooseSearchSQL = publicInventoryLooseSearchBaseSQL + ` AND ` + publicInventoryDateSQL + ` NOT BETWEEN 1 AND ($4::bigint-1)` + publicInventorySearchOrderSQL
 
-// A verified direct result is permission to discover this exact public post,
-// not permission to search the entire source. An edit, expiration, or a
-// public exclusion removes that proof immediately.
+// A verified direct result or a revision-bound neutral catalog description
+// permits discovering this exact publication, never the rest of the source.
+// Facets survive expiration of the original query's editorial assessment;
+// the new query must still independently assess the post before delivery.
 const publicDirectInventoryProofBaseSQL = publicEmbeddingSafeSQL + `
-	AND EXISTS (SELECT 1 FROM source_autopilot_direct_results r
+	AND (EXISTS (SELECT 1 FROM public_post_facets f WHERE f.source_key=p.source_key AND f.post_key=p.post_key)
+	OR EXISTS (SELECT 1 FROM source_autopilot_direct_results r
 		WHERE r.scope='public' AND r.source_id=p.source_key
 		AND r.post_hash=encode(sha256(convert_to(p.post_key,'UTF8')),'hex')
 		AND r.policy_version=$2 AND r.published_at >= $3 AND r.assessed_at >= $3
 		AND posta_autopilot_input_revision(p.data)=` + autopilotDirectRevisionSQL + `
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
 			WHERE o.scope='public' AND o.owner_id='' AND o.topic_key=r.topic_key
-			AND o.source_id=r.source_id AND o.decision='excluded'))`
+			AND o.source_id=r.source_id AND o.decision='excluded')))`
 
 // The background indexer uses public exclusions; interactive retrieval
 // additionally uses the request's allowed-source snapshot before LIMIT.
@@ -322,10 +353,11 @@ func (u *U) directInventoryBlockedSources() []string {
 // An unavailable or partial snapshot must not widen the public search.
 func (u *U) directInventorySearchSources(ctx context.Context, blocked []string, allowed func(string) bool) []string {
 	cutoff := time.Now().Add(-autopilotDirectMaxAge).Unix()
-	rows, err := u.DB.Pool.Query(ctx, `SELECT DISTINCT source_id
-FROM source_autopilot_direct_results
-WHERE scope='public' AND policy_version=$1 AND published_at >= $2 AND assessed_at >= $2
-	AND NOT (source_id=ANY($3::text[]))
+	rows, err := u.DB.Pool.Query(ctx, `SELECT DISTINCT source_id FROM (
+ SELECT source_id FROM source_autopilot_direct_results
+ WHERE scope='public' AND policy_version=$1 AND published_at >= $2 AND assessed_at >= $2
+ UNION SELECT source_key FROM public_post_facets
+) candidates WHERE NOT (source_id=ANY($3::text[]))
 ORDER BY source_id`, TopicProfileVersion, cutoff, blocked)
 	if err != nil {
 		return nil

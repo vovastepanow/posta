@@ -14,6 +14,7 @@ func TestPostIsAdvertisement(t *testing.T) {
 		{"text": "Оставили заявку на получение бесплатной карты?"},
 		{"text": "Полезный пост\n#реклама"},
 		{"text": "erid: abc"},
+		{"text": "Разбор рекламного кабинета.\n\nНу а если хотите попробовать рекламу на Авито, то пишите мне. Разберем ваш бюджет."},
 	} {
 		if !PostIsAdvertisement(item) {
 			t.Errorf("advertisement missed: %v", item)
@@ -56,6 +57,7 @@ func TestAdvertisingDiscussionIsNotAdvertising(t *testing.T) {
 		{"text": "Полезный разбор", "description": "Рекламная интеграция"},
 		{"text": "В статье объясняется, зачем нужен тег #реклама в соцсетях"},
 		{"text": "Маркетолог объяснил, почему не стоит подписываться на наш канал в качестве цели"},
+		{"text": "Пример рекламного объявления: «Если хотите рекламу, пишите мне». Разберём ошибки этой фразы."},
 	} {
 		if PostIsAdvertisement(item) || PostSearchIsAd(item) {
 			t.Errorf("editorial material was mistaken for an advertisement: %v", item)

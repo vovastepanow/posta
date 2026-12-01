@@ -31,6 +31,11 @@ func MediaCacheName(url, ext string) string {
 }
 
 func (a *App) MediaWrite(name string, data []byte) (string, error) {
+	release, err := a.reserveMediaCapacity(name, int64(len(data)))
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	if err := os.MkdirAll(a.Cfg.MediaDir, 0o775); err != nil {
 		return "", Bad("Не удалось создать каталог кэша медиа.")
 	}
@@ -216,6 +221,11 @@ func (a *App) mediaCopyVideo(name, file string) string {
 	if err != nil || !st.Mode().IsRegular() || st.Size() <= 0 || st.Size() > config.TelegramUploadMaxBytes {
 		return ""
 	}
+	release, err := a.reserveMediaCapacity(name, st.Size())
+	if err != nil {
+		return ""
+	}
+	defer release()
 	if err := os.MkdirAll(a.Cfg.MediaDir, 0o775); err != nil {
 		return ""
 	}

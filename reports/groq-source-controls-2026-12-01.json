@@ -1,0 +1,317 @@
+{
+  "date": "2026-12-01",
+  "provider": "Groq",
+  "model": "openai/gpt-oss-120b",
+  "scope": "Five controlled real-publication pairs, not a complete search-quality benchmark",
+  "total_tokens": 9970,
+  "checks": [
+    {
+      "topic": "Юмор и развлечения",
+      "query": "мемы",
+      "model": "openai/gpt-oss-120b",
+      "seconds": 1.59,
+      "usage": {
+        "queue_time": 0.199050228,
+        "prompt_tokens": 1050,
+        "prompt_time": 0.058970327,
+        "completion_tokens": 221,
+        "completion_time": 0.50908434,
+        "total_tokens": 1271,
+        "total_time": 0.568054667,
+        "completion_tokens_details": {
+          "reasoning_tokens": 76
+        }
+      },
+      "limits": {
+        "x-ratelimit-limit-requests": "1000",
+        "x-ratelimit-limit-tokens": "8000",
+        "x-ratelimit-remaining-requests": "998",
+        "x-ratelimit-remaining-tokens": "6665",
+        "x-ratelimit-reset-requests": "2m52.8s",
+        "x-ratelimit-reset-tokens": "10.012s"
+      },
+      "sources": [
+        {
+          "id": 0,
+          "matching_posts": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "direct_matching_posts": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "reason": "Все посты – мемы по названию",
+          "uncertain": false,
+          "source": "rss:https://www.youtube.com/feeds/videos.xml?channel_id=UCNDMe7dxvMb13XRSzhNS_gw",
+          "name": "kwin",
+          "post_count": 8
+        },
+        {
+          "id": 1,
+          "matching_posts": [],
+          "direct_matching_posts": [],
+          "reason": "Нет мемов, только тексты и лайфхаки",
+          "uncertain": false,
+          "source": "telegram:newsmoscow",
+          "name": "Что там, Москва?",
+          "post_count": 8
+        }
+      ]
+    },
+    {
+      "topic": "Лайфстайл",
+      "query": "распаковка",
+      "model": "openai/gpt-oss-120b",
+      "seconds": 1.64,
+      "usage": {
+        "queue_time": 0.293713603,
+        "prompt_tokens": 1286,
+        "prompt_time": 0.059187824,
+        "completion_tokens": 346,
+        "completion_time": 0.723959739,
+        "total_tokens": 1632,
+        "total_time": 0.783147563,
+        "completion_tokens_details": {
+          "reasoning_tokens": 228
+        }
+      },
+      "limits": {
+        "x-ratelimit-limit-requests": "1000",
+        "x-ratelimit-limit-tokens": "8000",
+        "x-ratelimit-remaining-requests": "997",
+        "x-ratelimit-remaining-tokens": "5904",
+        "x-ratelimit-reset-requests": "4m19.2s",
+        "x-ratelimit-reset-tokens": "15.72s"
+      },
+      "sources": [
+        {
+          "id": 0,
+          "matching_posts": [],
+          "direct_matching_posts": [],
+          "reason": "Нет распаковок, не соответствует лайфстайлу",
+          "uncertain": false,
+          "source": "telegram:hrinspire",
+          "name": "Код личности. Малинина Ольга. Вдохновение и развитие в управлении персоналом.",
+          "post_count": 8
+        },
+        {
+          "id": 1,
+          "matching_posts": [
+            1
+          ],
+          "direct_matching_posts": [
+            1
+          ],
+          "reason": "Найдена распаковка, соответствует формату",
+          "uncertain": false,
+          "source": "rss:https://www.youtube.com/feeds/videos.xml?channel_id=UCPeNM1iUYuJo-KPfGGDmUwQ",
+          "name": "arlovedbyyou",
+          "post_count": 8
+        }
+      ]
+    },
+    {
+      "topic": "Образование и саморазвитие",
+      "query": "практическая психология",
+      "model": "openai/gpt-oss-120b",
+      "seconds": 1.41,
+      "usage": {
+        "queue_time": 0.192154258,
+        "prompt_tokens": 2148,
+        "prompt_time": 0.11870327,
+        "completion_tokens": 301,
+        "completion_time": 0.631204827,
+        "total_tokens": 2449,
+        "total_time": 0.749908097,
+        "completion_tokens_details": {
+          "reasoning_tokens": 162
+        }
+      },
+      "limits": {
+        "x-ratelimit-limit-requests": "1000",
+        "x-ratelimit-limit-tokens": "8000",
+        "x-ratelimit-remaining-requests": "996",
+        "x-ratelimit-remaining-tokens": "5121",
+        "x-ratelimit-reset-requests": "5m45.6s",
+        "x-ratelimit-reset-tokens": "21.592s"
+      },
+      "sources": [
+        {
+          "id": 0,
+          "matching_posts": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "direct_matching_posts": [
+            1,
+            4,
+            5,
+            6
+          ],
+          "reason": "Все посты о психологии, часть – практические упражнения",
+          "uncertain": false,
+          "source": "telegram:simple_psichology",
+          "name": "Психология простыми словами",
+          "post_count": 8
+        },
+        {
+          "id": 1,
+          "matching_posts": [],
+          "direct_matching_posts": [],
+          "reason": "Только хештеги, нет практического содержания",
+          "uncertain": true,
+          "source": "rss:https://rutube.ru/channel/35491679/",
+          "name": "Квантовый психолог",
+          "post_count": 8
+        }
+      ]
+    },
+    {
+      "topic": "Красота, мода и здоровье",
+      "query": "домашняя тренировка",
+      "model": "openai/gpt-oss-120b",
+      "seconds": 1.02,
+      "usage": {
+        "queue_time": 0.19213138,
+        "prompt_tokens": 1608,
+        "prompt_time": 0.087523792,
+        "completion_tokens": 184,
+        "completion_time": 0.388880543,
+        "total_tokens": 1792,
+        "total_time": 0.476404335,
+        "completion_tokens_details": {
+          "reasoning_tokens": 83
+        }
+      },
+      "limits": {
+        "x-ratelimit-limit-requests": "1000",
+        "x-ratelimit-limit-tokens": "8000",
+        "x-ratelimit-remaining-requests": "995",
+        "x-ratelimit-remaining-tokens": "4452",
+        "x-ratelimit-reset-requests": "7m12s",
+        "x-ratelimit-reset-tokens": "26.61s"
+      },
+      "sources": [
+        {
+          "id": 0,
+          "matching_posts": [],
+          "direct_matching_posts": [],
+          "reason": "Нет релевантных постов",
+          "uncertain": false,
+          "source": "telegram:ksbchk",
+          "name": "СОБЧАК",
+          "post_count": 8
+        },
+        {
+          "id": 1,
+          "matching_posts": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "direct_matching_posts": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "reason": "Все посты – домашняя тренировка",
+          "uncertain": false,
+          "source": "rss:https://www.youtube.com/feeds/videos.xml?channel_id=UCNfE8257qj-ssi0J3bF8sIg",
+          "name": "Лера Логунова",
+          "post_count": 8
+        }
+      ]
+    },
+    {
+      "topic": "Еда и кулинария",
+      "query": "быстрые рецепты",
+      "model": "openai/gpt-oss-120b",
+      "seconds": 1.71,
+      "usage": {
+        "queue_time": 0.298602941,
+        "prompt_tokens": 2424,
+        "prompt_time": 0.099160916,
+        "completion_tokens": 402,
+        "completion_time": 0.839523341,
+        "total_tokens": 2826,
+        "total_time": 0.938684257,
+        "completion_tokens_details": {
+          "reasoning_tokens": 264
+        }
+      },
+      "limits": {
+        "x-ratelimit-limit-requests": "1000",
+        "x-ratelimit-limit-tokens": "8000",
+        "x-ratelimit-remaining-requests": "994",
+        "x-ratelimit-remaining-tokens": "3118",
+        "x-ratelimit-reset-requests": "8m38.4s",
+        "x-ratelimit-reset-tokens": "36.614s"
+      },
+      "sources": [
+        {
+          "id": 0,
+          "matching_posts": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "direct_matching_posts": [
+            2,
+            3,
+            5
+          ],
+          "reason": "Все посты – кулинарные, быстрые рецепты выделены",
+          "uncertain": false,
+          "source": "telegram:dietrecepti",
+          "name": "Диетические рецепты. Правильное питание",
+          "post_count": 8
+        },
+        {
+          "id": 1,
+          "matching_posts": [],
+          "direct_matching_posts": [],
+          "reason": "Публикации не относятся к кулинарии",
+          "uncertain": false,
+          "source": "telegram:zakup_control",
+          "name": "Контрольная закупка",
+          "post_count": 8
+        }
+      ]
+    }
+  ],
+  "production_provider_changed": false,
+  "api_key_in_report": false
+}

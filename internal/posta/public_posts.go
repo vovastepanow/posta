@@ -17,6 +17,10 @@ import (
 // for recovery. The current observation stays separate: do not combine media
 // across edits or silently classify an old snapshot as the new publication.
 func (a *App) storePublicPosts(ctx context.Context, platform, sourceKey string, posts []jx.M) {
+	a.storePublicPostObservations(ctx, platform, sourceKey, posts, true)
+}
+
+func (a *App) storePublicPostObservations(ctx context.Context, platform, sourceKey string, posts []jx.M, describeMedia bool) {
 	var classifyPosts []jx.M
 	for _, post := range posts {
 		key := CandidatePostKey(post)
@@ -48,8 +52,21 @@ func (a *App) storePublicPosts(ctx context.Context, platform, sourceKey string, 
 			}
 			return
 		}
-		if caption, image, ok := publicClassificationInput(post); ok {
+		if caption, image, ok := publicClassificationInput(post); describeMedia && ok {
 			classifyPosts = append(classifyPosts, jx.M{"key": key, "caption": caption, "image": image, "item": jx.Unmarshal(jx.Marshal(post))})
+		}
+	}
+	if describeMedia && len(posts) > 0 {
+		if _, _, _, ok := autopilotSourceParts(sourceKey); ok {
+			keys := []string{}
+			for _, p := range posts[:min(20, len(posts))] {
+				if key := CandidatePostKey(p); key != "" {
+					keys = append(keys, key)
+				}
+			}
+			_, _ = a.DB.Pool.Exec(ctx, `INSERT INTO publisher_retrieval_sources(source_key,title,post_keys,observed_at,http_status)
+			 VALUES($1,$2,$3,$4,200) ON CONFLICT(source_key) DO UPDATE SET post_keys=EXCLUDED.post_keys,observed_at=EXCLUDED.observed_at,
+			 title=CASE WHEN EXCLUDED.title<>'' THEN EXCLUDED.title ELSE publisher_retrieval_sources.title END`, sourceKey, trimRunes(jx.Str(posts[0], "source"), 120), keys, now())
 		}
 	}
 	if len(classifyPosts) > 0 && a.ctx != nil {

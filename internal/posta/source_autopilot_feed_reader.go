@@ -11,6 +11,41 @@ import (
 	"posta/internal/jx"
 )
 
+// One public publisher reader shared by discovery, source review and audits.
+// Reading a feed does not grant source admission or start content analysis.
+func (u *U) readPublisherListing(feed string) FetchResultURL {
+	if platform, id, _, ok := autopilotSourceParts(feed); ok {
+		switch platform {
+		case PlatformTelegram:
+			return autopilotReadListing("https://t.me/s/"+id, BrowserUA, u.RSSGet)
+		case PlatformVK:
+			return autopilotReadListing("https://vk.com/"+id, BrowserUA, u.RSSGet)
+		case PlatformOK:
+			return autopilotReadListing(okGroupURL(id), BrowserUA, u.RSSGet)
+		case PlatformTikTok:
+			return u.autopilotTikTokListing(id)
+		case PlatformRSS:
+			feed = id
+		}
+	}
+	if autopilotPublicRedditFeed(feed) {
+		return u.RSSGet("https://www.reddit.com/r/"+redditSourceName(feed)+"/new.json?limit=25", rssMaxBytes, 15*time.Second, HTTPUA)
+	}
+	if _, ok := autopilotMastodonFeed(feed); ok {
+		return u.autopilotMastodonListing(feed)
+	}
+	if host, id := osnovaTimelineSource(feed); host != "" {
+		return u.RSSGet(osnovaTimelineURL(host, id), rssMaxBytes, 15*time.Second, HTTPUA)
+	}
+	if id := RutubeChannelID(feed); id != "" {
+		return u.RSSGet("https://rutube.ru/api/video/person/"+id+"/?page=1&format=json", rssMaxBytes, 15*time.Second, HTTPUA)
+	}
+	if pikabuCommunityURL(feed) != "" {
+		return u.RSSGet(feed, rssMaxBytes, 15*time.Second, BrowserUA)
+	}
+	return autopilotReadRSS(feed, u.RSSGet)
+}
+
 // A bounded larger response is useful only for a confirmed size failure.
 // Do not repeat a rate-limited or restricted request with another identity.
 func autopilotReadListing(raw string, ua string, fetch func(string, int64, time.Duration, string) FetchResultURL) FetchResultURL {
@@ -190,44 +225,62 @@ func autopilotEditorialFeedIdentity(feed string, post jx.M) bool {
 		osnovaFeedLikeHost(u.Hostname()) {
 		return false
 	}
-	return editorialFeedArticleHostMatches(u,link)
+	return editorialFeedArticleHostMatches(u, link)
 }
 
 // BBC publishes its RSS from a dedicated feed host. Recognize only the
 // documented first-party article domains, not arbitrary bbc subdomains.
-func editorialFeedArticleHostMatches(feed,link *url.URL) bool {
-	if strings.EqualFold(strings.TrimPrefix(feed.Hostname(),"www."),strings.TrimPrefix(link.Hostname(),"www.")) {return true}
-	if feed.Host!="feeds.bbci.co.uk" || (link.Host!="www.bbc.co.uk" && link.Host!="www.bbc.com") {return false}
-	if feed.Path=="/sport/rss.xml" {return strings.HasPrefix(link.Path,"/sport/")}
-	return strings.HasPrefix(feed.Path,"/news/") && (strings.HasPrefix(link.Path,"/news/") || strings.HasPrefix(link.Path,"/sport/"))
+func editorialFeedArticleHostMatches(feed, link *url.URL) bool {
+	if strings.EqualFold(strings.TrimPrefix(feed.Hostname(), "www."), strings.TrimPrefix(link.Hostname(), "www.")) {
+		return true
+	}
+	if feed.Host != "feeds.bbci.co.uk" || (link.Host != "www.bbc.co.uk" && link.Host != "www.bbc.com") {
+		return false
+	}
+	if feed.Path == "/sport/rss.xml" {
+		return strings.HasPrefix(link.Path, "/sport/")
+	}
+	return strings.HasPrefix(feed.Path, "/news/") && (strings.HasPrefix(link.Path, "/news/") || strings.HasPrefix(link.Path, "/sport/"))
 }
 
 // Remove only observed publisher tracking arguments from an already verified
 // feed response. Unknown parameters might identify a different article or
 // carry credentials; in that case preserve the URL and withhold provenance.
-func editorialFeedCanonicalLink(feed,raw string) string {
-	f,err:=url.Parse(feed)
-	u,linkErr:=url.Parse(raw)
-	if err!=nil || linkErr!=nil || u.Scheme!="https" || u.User!=nil || u.Port()!="" || u.Fragment!="" ||
-		u.RawQuery=="" || !editorialFeedArticleHostMatches(f,u) {return raw}
-	q,err:=url.ParseQuery(u.RawQuery)
-	if err!=nil || len(q)==0 {return raw}
-	for k,v:=range q {
-		if len(v)!=1 {return raw}
+func editorialFeedCanonicalLink(feed, raw string) string {
+	f, err := url.Parse(feed)
+	u, linkErr := url.Parse(raw)
+	if err != nil || linkErr != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Fragment != "" ||
+		u.RawQuery == "" || !editorialFeedArticleHostMatches(f, u) {
+		return raw
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil || len(q) == 0 {
+		return raw
+	}
+	for k, v := range q {
+		if len(v) != 1 {
+			return raw
+		}
 		switch f.Host {
 		case "feeds.bbci.co.uk":
-			if !(k=="at_medium" && v[0]=="RSS" || k=="at_campaign" && v[0]=="rss") {return raw}
+			if !(k == "at_medium" && v[0] == "RSS" || k == "at_campaign" && v[0] == "rss") {
+				return raw
+			}
 		case "habr.com":
-			if !(k=="utm_source" && v[0]=="habrahabr" || k=="utm_medium" && v[0]=="rss" ||
-				k=="utm_campaign" && v[0]!="" && strings.Trim(v[0],"0123456789")=="") {return raw}
-		case "vc.ru","dtf.ru":
-			if k!="from" || v[0]!="rss" {return raw}
+			if !(k == "utm_source" && v[0] == "habrahabr" || k == "utm_medium" && v[0] == "rss" ||
+				k == "utm_campaign" && v[0] != "" && strings.Trim(v[0], "0123456789") == "") {
+				return raw
+			}
+		case "vc.ru", "dtf.ru":
+			if k != "from" || v[0] != "rss" {
+				return raw
+			}
 		default:
 			return raw
 		}
 	}
-	u.RawQuery=""
-	u.ForceQuery=false
+	u.RawQuery = ""
+	u.ForceQuery = false
 	return u.String()
 }
 
@@ -327,12 +380,12 @@ func markAutopilotEditorialListing(feed, final string, posts []jx.M) {
 		return
 	}
 	for _, post := range posts {
-		original:=jx.Str(post,"url")
-		canonical:=editorialFeedCanonicalLink(feed,original)
-		candidate:=jx.Copy(post)
-		candidate["url"]=canonical
+		original := jx.Str(post, "url")
+		canonical := editorialFeedCanonicalLink(feed, original)
+		candidate := jx.Copy(post)
+		candidate["url"] = canonical
 		if autopilotEditorialFeedIdentity(feed, candidate) {
-			post["url"]=canonical
+			post["url"] = canonical
 			post["public_rss_listing"] = strings.TrimPrefix(source, "rss:")
 			if jx.Str(post, "source_url") == "" {
 				post["source_url"] = jx.Str(post, "url")

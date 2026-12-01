@@ -119,3 +119,21 @@ func autopilotPostAuditHasUseful(trace *autopilotPostAudit) bool {
 	}
 	return false
 }
+
+// Continue a finite batch after independently useful progress. Unavailable streams,
+// unsupported formats and cached verdicts alone cannot create a retry loop.
+func autopilotPostAuditBatchPending(trace *autopilotPostAudit) bool {
+	if trace == nil {
+		return false
+	}
+	progress, pending := false, false
+	for _, entry := range trace.entries {
+		switch jx.Str(entry, "outcome") {
+		case "verdict_completed":
+			progress = progress || jx.Bool(entry, "eligible")
+		case "review_batch_deferred", "text_deferred_batch_limit":
+			pending = true
+		}
+	}
+	return progress && pending
+}

@@ -72,7 +72,7 @@ func (a *App) rememberAutopilotListing(source string, res FetchResultURL, count 
 // Search the shared content index for any literal profile. Search matches
 // are discovery hints, not permission to deliver or approve a source.
 func (a *App) autopilotNominateIndexedSources(ctx context.Context, job *autopilotJob, limit int) error {
-	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || limit <= 0 || a.TopicIsRestricted(job.Topic) {
+	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || IsPreparedTopic(job.Topic) || limit <= 0 || a.TopicIsRestricted(job.Topic) {
 		return nil
 	}
 	var pending int
@@ -125,8 +125,8 @@ func (a *App) autopilotNominateIndexedSources(ctx context.Context, job *autopilo
 }
 
 type indexedSourceNomination struct {
-	source string
-	posts int
+	source   string
+	posts    int
 	bestRank int
 }
 

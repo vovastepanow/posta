@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import { sourceEvidenceQuote } from '../js/source-format.js';
+const heading='Три инструмента для контент-команды: где ИИ реально ускоряет работу, а где начинает мешать';
+const source=heading+'\n\nЕсли вы строите контент-направление, прочитайте весь разбор.';
+assert.equal(sourceEvidenceQuote(heading.slice(0,80),source),heading);
+assert.equal(sourceEvidenceQuote('Роботы помогают созда','Роботы помогают создавать макеты. Другая мысль.'),'Роботы помогают создавать макеты.');
+assert.equal(sourceEvidenceQuote('Неполная цита','Полный текст другого поста.'),'Неполная цита','do not invent evidence');
+assert.equal(sourceEvidenceQuote('Полная цитата','Полная цитата. Следующее предложение.'),'Полная цитата','do not expand complete quotes');
+assert.equal(sourceEvidenceQuote('созда','создавать'), 'создавать');
+assert.equal(sourceEvidenceQuote('','Текст'),'');
+assert.equal(sourceEvidenceQuote('цита','цитата '+ 'длинный '.repeat(100)), 'цитата','bound long expansions to the cut word');
+console.log('Legacy evidence: exact source recovery, sentence boundaries, unmatched and complete quotes passed.');

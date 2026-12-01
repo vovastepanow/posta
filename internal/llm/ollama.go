@@ -262,11 +262,61 @@ func (o *Ollama) Generate(ctx context.Context, model string, req *Request) (*Res
 	return r, err
 }
 
+// GenerateChat uses native chat formatting instead of an imported model's
+// /api/generate template. Used explicitly for bounded text-only diagnostics.
+func (o *Ollama) GenerateChat(ctx context.Context, model string, req *Request) (*Response, error) {
+	if len(req.Images) > 0 || len(req.VideoData) > 0 {
+		return nil, ErrUnsupported
+	}
+	if err := checkCallGate(ctx, Target{Provider: "ollama", Model: model}); err != nil {
+		return nil, err
+	}
+	o.prepare(ctx, model)
+	messages := []map[string]string{}
+	if req.System != "" {
+		messages = append(messages, map[string]string{"role": "system", "content": req.System})
+	}
+	messages = append(messages, map[string]string{"role": "user", "content": req.Prompt})
+	opts := map[string]any{"num_ctx": o.NumCtx, "temperature": req.Temperature}
+	if req.MaxTokens > 0 {
+		opts["num_predict"] = req.MaxTokens
+	}
+	if o.NumGPU != nil {
+		opts["num_gpu"] = *o.NumGPU
+	}
+	if req.Seed != nil {
+		opts["seed"] = *req.Seed
+	}
+	payload := map[string]any{"model": model, "messages": messages, "stream": true, "keep_alive": o.KeepAlive, "options": opts}
+	if req.Schema != nil {
+		payload["format"] = req.Schema
+	} else if req.JSON {
+		payload["format"] = "json"
+	}
+	if o.CanThink(ctx, model) {
+		payload["think"] = false
+	}
+	timeout := req.Timeout
+	if timeout <= 0 {
+		timeout = 180 * time.Second
+	}
+	started := time.Now()
+	result, err := o.stream(ctx, payload, timeout, false, req.OnThinking)
+	if result != nil {
+		result.Provider, result.Model, result.Duration = "ollama", model, time.Since(started)
+	}
+	return result, err
+}
+
 func (o *Ollama) stream(ctx context.Context, payload map[string]any, timeout time.Duration, think bool, onThinking func(string)) (*Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	body, _ := json.Marshal(payload)
-	hreq, _ := http.NewRequestWithContext(ctx, "POST", o.URL+"/api/generate", bytes.NewReader(body))
+	endpoint := "/api/generate"
+	if _, chat := payload["messages"]; chat {
+		endpoint = "/api/chat"
+	}
+	hreq, _ := http.NewRequestWithContext(ctx, "POST", o.URL+endpoint, bytes.NewReader(body))
 	hreq.Header.Set("Content-Type", "application/json")
 	resp, err := o.client.Do(hreq)
 	if err != nil {
@@ -286,7 +336,11 @@ func (o *Ollama) stream(ctx context.Context, payload map[string]any, timeout tim
 	sc.Buffer(make([]byte, 1<<20), 16<<20)
 	for sc.Scan() {
 		var d struct {
-			Response           string         `json:"response"`
+			Response string `json:"response"`
+			Message  struct {
+				Content  string `json:"content"`
+				Thinking string `json:"thinking"`
+			} `json:"message"`
 			Thinking           string         `json:"thinking"`
 			Error              string         `json:"error"`
 			Done               bool           `json:"done"`
@@ -300,6 +354,12 @@ func (o *Ollama) stream(ctx context.Context, payload map[string]any, timeout tim
 		}
 		if json.Unmarshal(sc.Bytes(), &d) != nil {
 			continue
+		}
+		if d.Response == "" {
+			d.Response = d.Message.Content
+		}
+		if d.Thinking == "" {
+			d.Thinking = d.Message.Thinking
 		}
 		if d.Error != "" {
 			apiErr = d.Error

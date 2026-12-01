@@ -4,6 +4,7 @@ import { collectSourcePages } from './source-pages.js';
 export const autopilotSourceStates = { found: 'Найдено за цикл', candidate: 'Ожидают проверки', probation: 'На испытании', active: 'Подтверждено', cooldown: 'Повторная проверка позже', rejected: 'Отклонённые источники' };
 export const autopilotSourceStateLabels = { candidate: 'Ожидает проверки', probation: 'На испытании', active: 'Подтверждён', cooldown: 'Повторная проверка', rejected: 'Отклонён' };
 export const autopilotSourceReasonLabels = {
+    publisher_plan_rebuild: 'Ожидает повторного подбора как источника', manual_publisher_review: 'Проверяется по вашему запросу',
     discovered: 'Ожидает первой проверки', insufficient_fresh_samples: 'Недостаточно публикаций в коротком окне (устаревшая проверка)', sparse_publisher: 'Публикует редко — мониторинг без отклонения',
     feed_unavailable: 'Лента недоступна', feed_access_restricted: 'Площадка ограничила публичный доступ', feed_too_large: 'Ответ ленты превышает лимит размера', rate_limited: 'Ограничение запросов площадки',
     source_identity_recovered: 'Адрес исправлен — проверяется новый источник', invalid_source_identity: 'Повреждён идентификатор источника', unsupported_source_format: 'Формат источника не поддерживается',
@@ -105,6 +106,7 @@ export function autopilotDiagnosticReport(data) {
             attempts: topic.attempts, next_run_at: topic.next_run_at,
             pipeline_phase: topic.pipeline_phase, pipeline_phase_at: topic.pipeline_phase_at,
             last_search_at: topic.last_search_at, last_search_outcome: topic.last_search_outcome,
+            last_search_query: topic.last_search_query,
             auto_candidates: topic.auto_candidates, auto_sources_probation: topic.auto_sources_probation,
             auto_sources_active: topic.auto_sources_active,
             auto_sources_cooldown: topic.auto_sources_cooldown, auto_sources_rejected: topic.auto_sources_rejected,

@@ -57,6 +57,12 @@ func (a *App) publicInventoryStatus(ctx context.Context) jx.M {
 		"media_without_description": pendingMedia, "embedding_configured": model != "", "pgvector_index": hnsw,
 		"visual_embeddings": visual, "local_visual_configured": visualModel != "",
 		"local_visual_socket_present": a.localVisual.ready()}
+	var count, bytes, maxCount, maxBytes, facets int64
+	if a.DB.Pool.QueryRow(ctx, `SELECT posts,data_bytes,max_posts,max_data_bytes,(SELECT count(*) FROM public_post_facets) FROM public_catalog_capacity WHERE singleton`).Scan(&count, &bytes, &maxCount, &maxBytes, &facets) == nil {
+		result["catalog_capacity"] = jx.M{"posts": count, "data_bytes": bytes, "max_posts": maxCount, "max_data_bytes": maxBytes, "posts_with_facets": facets}
+	}
+	mediaLimit, diskReserve := a.mediaCapacityLimits()
+	result["media_max_bytes"], result["disk_reserve_bytes"] = mediaLimit, diskReserve
 	if a.Mem != nil {
 		a.Mem.Set(cacheKey, result, 2*time.Minute)
 	}

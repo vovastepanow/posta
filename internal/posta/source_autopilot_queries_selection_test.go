@@ -71,7 +71,7 @@ func TestAutopilotSelectQueryAvoidsNegativeNetYield(t *testing.T) {
 
 func TestAutopilotSMMDiscoveryQueriesPreferExplicitIntents(t *testing.T) {
 	queries := autopilotCleanDiscoveryQueries("SMM и блогинг", []string{"SMM", "смм", "блогинг", "новый вариант"})
-	if len(queries) < 10 || queries[0] != "продвижение в социальных сетях" {
+	if len(queries) < 6 || queries[0] != "вовлеченность аудитории соцсетей" {
 		t.Fatalf("missing specific discovery intents: %v", queries)
 	}
 	foundEnglish, foundGenerated := false, false
@@ -79,7 +79,7 @@ func TestAutopilotSMMDiscoveryQueriesPreferExplicitIntents(t *testing.T) {
 		switch strings.ToLower(query) {
 		case "smm", "смм", "блогинг":
 			t.Fatalf("ambiguous standalone query retained: %q", query)
-		case "social media marketing":
+		case "social media marketing analytics":
 			foundEnglish = true
 		case "новый вариант":
 			foundGenerated = true

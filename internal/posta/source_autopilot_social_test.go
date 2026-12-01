@@ -38,6 +38,9 @@ func TestAutopilotSocialIdentitiesAndPages(t *testing.T) {
 	if _, err := autopilotPublicSocialPosts(PlatformVK, "publicexample", FetchResultURL{URL: "https://vk.com/login", FetchResult: FetchResult{Bytes: []byte("wall_post")}}); err == nil {
 		t.Fatal("login redirect accepted")
 	}
+	if _, err := autopilotPublicSocialPosts(PlatformVK, "publicexample", FetchResultURL{URL: "https://vk.com/publicexample", FetchResult: FetchResult{Bytes: []byte(`<html>login <script>var wall_post = true</script></html>`)}}); err == nil {
+		t.Fatal("login shell was mistaken for a readable empty wall")
+	}
 	date := time.Now().UTC().Format(time.RFC3339)
 	tg := fmt.Sprintf(`<div class="tgme_widget_message" data-post="examplechannel/123"><div class="tgme_widget_message_text">Публичный материал для проверки.</div><time datetime="%s"></time></div>`, date)
 	posts, err := autopilotPublicSocialPosts(PlatformTelegram, "examplechannel", FetchResultURL{URL: "https://t.me/s/examplechannel", FetchResult: FetchResult{Bytes: []byte(tg)}})
@@ -129,9 +132,9 @@ func TestAutopilotSocialProjectionAndPersonalControlPostgres(t *testing.T) {
 		if tc.platform == PlatformTelegram {
 			hint := jx.M{
 				"source_url": "https://t.me/" + tc.id,
-				"url": "https://t.me/" + tc.id + "/999",
-				"posted_at": time.Now().Unix(),
-				"text": "Самостоятельная публикация, найденная по тематическому поисковому запросу.",
+				"url":        "https://t.me/" + tc.id + "/999",
+				"posted_at":  time.Now().Unix(),
+				"text":       "Самостоятельная публикация, найденная по тематическому поисковому запросу.",
 			}
 			if err := a.autopilotStagePublicPosts(ctx, job, source, []jx.M{hint}); err != nil {
 				t.Fatal(err)
@@ -244,20 +247,19 @@ func TestAutopilotSocialProjectionAndPersonalControlPostgres(t *testing.T) {
 	}
 }
 
-
 func TestAutopilotTelegramPageDoesNotAttributeForeignPosts(t *testing.T) {
 	date := time.Now().UTC().Format(time.RFC3339)
-	page := fmt.Sprintf(`<div class="tgme_widget_message" data-post="ForeignChannel/123"><div class="tgme_widget_message_text">Foreign text</div><time datetime="%s"></time></div><div class="tgme_widget_message" data-post="ExampleChannel/123"><div class="tgme_widget_message_text">Own text</div><time datetime="%s"></time></div><div class="tgme_widget_message" data-post="ForeignChannel/456"><div class="tgme_widget_message_text">Another foreign text</div><time datetime="%s"></time></div>`,date,date,date)
-	posts,err := autopilotPublicSocialPosts(PlatformTelegram,"examplechannel",FetchResultURL{URL:"https://t.me/s/examplechannel",FetchResult:FetchResult{Bytes:[]byte(page)}})
-	if err!=nil || len(posts)!=1 || jx.Str(posts[0],"text")!="Own text" || jx.Str(posts[0],"url")!="https://t.me/examplechannel/123" {
-		t.Fatalf("foreign or incorrectly attributed posts: %+v %v",posts,err)
+	page := fmt.Sprintf(`<div class="tgme_widget_message" data-post="ForeignChannel/123"><div class="tgme_widget_message_text">Foreign text</div><time datetime="%s"></time></div><div class="tgme_widget_message" data-post="ExampleChannel/123"><div class="tgme_widget_message_text">Own text</div><time datetime="%s"></time></div><div class="tgme_widget_message" data-post="ForeignChannel/456"><div class="tgme_widget_message_text">Another foreign text</div><time datetime="%s"></time></div>`, date, date, date)
+	posts, err := autopilotPublicSocialPosts(PlatformTelegram, "examplechannel", FetchResultURL{URL: "https://t.me/s/examplechannel", FetchResult: FetchResult{Bytes: []byte(page)}})
+	if err != nil || len(posts) != 1 || jx.Str(posts[0], "text") != "Own text" || jx.Str(posts[0], "url") != "https://t.me/examplechannel/123" {
+		t.Fatalf("foreign or incorrectly attributed posts: %+v %v", posts, err)
 	}
 }
 
 func TestAutopilotPublicSocialSearchRejectsUnknownTikTokPage(t *testing.T) {
 	for _, tc := range []struct {
 		url, body, want string
-		code int
+		code            int
 	}{
 		{"https://search.brave.com/search", "<html>Consent required</html>", "unavailable", 200},
 		{"https://search.brave.com/search", "<html>No results found for your query</html>", "empty", 200},

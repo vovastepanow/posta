@@ -21,7 +21,7 @@ func AutopilotAuditFunnel(ctx context.Context, q db.Querier, scope, key string, 
 	var raw []byte
 	err := q.QueryRow(ctx, `WITH sources AS (
 		SELECT source_id,state,reason,checked_at,first_seen_at,
-			CASE WHEN evidence->>'discovery_origin' IN ('verified_post','post_nomination','directory','citation')
+			CASE WHEN evidence->>'discovery_origin' IN ('verified_post','post_nomination','post_search','directory','citation')
 				THEN evidence->>'discovery_origin' ELSE 'unknown' END AS discovery_origin
 		FROM source_autopilot_sources
 		WHERE scope=$1 AND topic_key=$2

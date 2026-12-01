@@ -1,5 +1,7 @@
+import { renderContentPipeline as renderPipe } from './content-pipeline-widget.js';
 // Главная страница: контент, источники и состояние подбора.
 // Данные — тот же API, что у приложения.
+import { initializeSourceDiscovery } from './source-discovery-widget.js';
 import { loadProfileSummary, showPlan, showProfile } from './profile.js';
 import { $, api, cleanCaption, el, formatAgo, log, onTabOpen, onTopicChange, safeSourcePostUrl, switchTab } from './core.js';
 import { bindFutureDraftButton, applyRocketCheck, composePostFromItem, toggleFutureDraft } from './content.js';
@@ -207,117 +209,6 @@ async function loadRejected({ silent = false } = {}) {
 }
 $('show-rejected').addEventListener('click', () => switchTab('rejected-tab'));
 
-// ---- конвейер: текущее действие и счётчики прохода ----
-// rank — порядок шагов сборщика; ПК-фильтр идёт в одном шаге с «Фильтрами» (stage filter)
-const RANK = { collect: 0, filter: 1, prescreen: 3, analysis: 4, pool: 5 };
-const PIPE_STEPS = [
-    { stage: 'collect', name: 'Сбор', rank: 0, num: f => f.collected },
-    { stage: 'filter', name: 'Фильтры', rank: 1, num: f => f.candidates, note: f => `отсеяно ${f.filtered}` },
-    { stage: 'prescreen', name: 'Быстрая оценка', rank: 3, num: f => f.prescreen_rejected, note: f => `отсеяно за проход${f.filtered_by?.rejected_before ? ` · ранее: ${f.filtered_by.rejected_before}` : ''}` },
-    { stage: 'analysis', name: 'Глубокая оценка', rank: 4, num: f => f.analyzed },
-    { stage: 'pool', name: 'Добавлено за проход', rank: 5, num: f => f.added },
-];
-const STAGE_NAME = { collect: 'Сбор постов', filter: 'Фильтры', prescreen: 'Быстрая оценка', analysis: 'Глубокая оценка', pool: 'В пул' };
-
-function renderPipe(r) {
-    const running = !!r.running;
-    const last = r.last_pass;
-    const funnel = running ? r.progress?.funnel : last?.funnel;
-    const added = running && funnel ? Number(funnel.added) || 0 : null;
-    if (added !== null && renderPipe.previousAdded !== null && renderPipe.previousAdded !== undefined && added > renderPipe.previousAdded) {
-        renderPipe.pulseUntil = Date.now() + 1200;
-    }
-    renderPipe.previousAdded = added;
-    // перерисовываем только при изменении: опрос раз в 4 с не должен сбивать фокус и клики
-    const sig = JSON.stringify([running, r.stopping, r.paused, r.stage, r.progress?.share, funnel, last?.at]);
-    if (sig === renderPipe.sig) return;
-    renderPipe.sig = sig;
-    const cur = RANK[r.stage] ?? -1;
-    $('pipeTitle').textContent = running || !last ? 'Конвейер' : `Последний проход · ${new Date(last.at * 1000).toTimeString().slice(0, 5)}`;
-    $('pipeNow').textContent = r.stopping ? 'Останавливается…' : r.paused ? 'Сбор остановлен' : running ? (STAGE_NAME[r.stage] || 'Подбор') : (last ? 'Сборщик отдыхает' : 'Ещё не было проходов');
-    $('pipe').replaceChildren(...PIPE_STEPS.map(step => {
-        const repeating = step.stage === 'prescreen' || step.stage === 'analysis';
-        const st = running ? (step.rank === cur ? 'run' : repeating && cur >= RANK.prescreen ? 'active' : step.rank < cur ? 'ok' : 'wait') : funnel && !repeating ? 'ok' : 'wait';
-        const num = funnel && (st !== 'wait' || step.stage === 'pool' || !running) ? (Number(step.num(funnel)) || 0).toLocaleString('ru-RU') : '—';
-        const note = [st === 'run' ? 'идёт…' : '', funnel && step.note && (st !== 'wait' || !running) ? step.note(funnel) : ''].filter(Boolean).join(' · ');
-        const btn = el('div', { className: `job ${st}` },
-            step.stage === 'pool'
-                ? el('span', { className: `pool-led${Date.now() < (renderPipe.pulseUntil || 0) ? ' is-lit' : ''}`, ariaHidden: 'true' })
-                : el('span', { className: `dot ${st}`, textContent: st === 'ok' ? '✓' : '' }),
-            el('span', {}, step.name, el('span', { className: 't', textContent: note })),
-            el('span', { className: 'n', textContent: num }));
-        return btn;
-    }));
-    clearTimeout(renderPipe.pulseTimer);
-    if (Date.now() < (renderPipe.pulseUntil || 0)) {
-        renderPipe.pulseTimer = setTimeout(() => $('pipe').querySelector('.pool-led')?.classList.remove('is-lit'), renderPipe.pulseUntil - Date.now());
-    }
-}
-
-// Поиск источников может работать независимо от сборщика постов, в том числе в фоне.
-function renderSourcePipe(d = {}) {
-    const sig = JSON.stringify(d);
-    if (sig === renderSourcePipe.sig) return;
-    renderSourcePipe.sig = sig;
-    const state = d.unavailable ? 'Статус недоступен'
-        : !d.configured ? 'Тема не настроена'
-        : !d.enabled ? 'Автоподбор выключен'
-        : d.paused || d.job_paused ? 'Автоподбор на паузе'
-        : d.needs_demand ? 'Не задан объём подбора'
-        : !d.background_enabled ? 'Фоновый запуск выключен'
-        : !d.worker_alive ? 'Обработчик не запущен'
-        : d.scheduler_error ? 'Ошибка планировщика'
-        : d.running ? 'Идёт автоподбор'
-        : !d.job_exists ? 'Ожидает запуска'
-        : !d.eligible ? 'Нет активного задания'
-        : 'Ожидает следующего прохода';
-    $('sourcePipeNow').textContent = state;
-    const phase = {
-        prepare: 'Подготовка', prepare_legacy: 'Перенос прежних кандидатов',
-        prepare_hints: 'Подготовка поиска', prepare_projection: 'Обновление каталога',
-        prepare_delivery: 'Подготовка публикаций', search: 'Поиск источников',
-        review: 'Проверка источников', delivery_projection: 'Обновление каталога',
-        delivery_content: 'Подбор публикаций'
-    }[d.stage];
-    const next = d.enabled && !d.paused && !d.job_paused && d.eligible && d.next_run_at > 0
-        ? 'Следующий запуск: ' + new Date(d.next_run_at * 1000).toLocaleString('ru-RU', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : '';
-    $('sourcePipeDetail').textContent = !d.configured && !d.unavailable ? 'Настройте тему в разделе «Источники».'
-        : [d.mode === 'shadow' ? 'Проверочный режим' : '', d.running ? phase : next].filter(Boolean).join(' · ');
-    const hasCounts = !d.unavailable && Number.isFinite(d.candidates);
-    const count = n => Number.isFinite(n) ? n.toLocaleString('ru-RU') : '—';
-    $('sourcePipeInsight').textContent = [
-        'Источников в каталоге темы: ' + count(d.own_sources),
-        hasCounts ? 'Проверено источников: ' + count(d.checked) : '',
-        'Порог релевантности: ' + count(d.accepted_posts) + ' из ' + count(d.analyzed_posts) + ' постов'
-    ].filter(Boolean).join('. ') + '.';
-    const failure = {
-        budget_exhausted: 'Достигнут лимит автоподбора.',
-        news_search_disabled: 'Поиск новостей выключен.',
-        news_search_unavailable: 'Поиск новостей недоступен.',
-        search_unavailable: 'Поисковые сервисы недоступны.',
-        topic_busy: 'Тема занята другим заданием.',
-        supply_unavailable: 'Не удалось получить данные о запасе публикаций.',
-        classifier_unavailable: 'Модель оценки недоступна.',
-        restricted_profile: 'Тема ограничена.',
-        other_error: 'Последний проход завершился ошибкой.'
-    }[d.failure];
-    $('sourcePipeErrors').hidden = !failure || d.running || d.unavailable;
-    $('sourcePipeErrors').textContent = failure || '';
-    const steps = [
-        ['Кандидаты', d.candidates, d.running && d.stage === 'search'],
-        ['На испытании', d.probation, d.running && d.stage === 'review'],
-        ['Активные', d.active_sources, false],
-        ['Временно недоступны', d.cooldown, false],
-        ['Отклонены', d.rejected, false]
-    ];
-    $('sourcePipe').replaceChildren(...steps.map(([name, value, running]) => {
-        const status = running ? 'run' : hasCounts ? 'ok' : 'wait';
-        return el('div', { className: 'job ' + status },
-            el('span', { className: 'dot ' + status, textContent: status === 'ok' ? '✓' : '' }),
-            el('span', { textContent: name }), el('span', { className: 'n', textContent: hasCounts ? count(value) : '—' }));
-    }));
-}
-
 async function loadLive() {
     const gen = ++live.gen;
     clearTimeout(live.timer);
@@ -327,10 +218,7 @@ async function loadLive() {
     let r;
     try { r = await api('studio_live', { signal: controller.signal }); } catch (error) {
         if (gen !== live.gen || controller.signal.aborted) return;
-        renderPipe.sig = null;
-        $('pipeNow').textContent = error.status === 401 ? 'Войдите, чтобы увидеть состояние' : 'Не удалось загрузить состояние';
-        $('sourcePipeNow').textContent = error.status === 401 ? 'Войдите, чтобы увидеть состояние' : 'Не удалось загрузить состояние';
-        renderSourcePipe.sig = null;
+        renderPipe({unavailable:true});
         live.feedSignature = null;
         $('feed').replaceChildren(el('li', { className: 'muted', textContent: error.status === 401 ? 'Войдите, чтобы увидеть материалы.' : 'Не удалось загрузить материалы.' }));
         if (gen === live.gen && error.status !== 401) live.timer = setTimeout(loadLive, 15000);
@@ -342,7 +230,7 @@ async function loadLive() {
     if ($('rejected-tab').classList.contains('active')) loadRejected({ silent: true });
     try { renderLive(r); }
     catch (e) { console.error('studio_live:', e); }   // ошибка отрисовки не должна останавливать опрос
-    finally { if (gen === live.gen) live.timer = setTimeout(loadLive, r.running || r.source_discovery?.running ? 4000 : 15000); }
+    finally { if (gen === live.gen) live.timer = setTimeout(loadLive, r.running ? 4000 : 15000); }
 }
 
 function renderLive(r) {
@@ -354,7 +242,6 @@ function renderLive(r) {
 
     if (!document.body.classList.contains('is-owner')) return;
     renderPipe(r);
-    renderSourcePipe(r.source_discovery);
     const signature = JSON.stringify([r.topic, items]);
     if (signature !== live.feedSignature) {
         $('feed').replaceChildren(...(items.length ? items.map(feedItem)
@@ -417,9 +304,10 @@ function init() {
     onTabOpen('home-tab', () => loadContent().catch(fail));
     onTabOpen('rejected-tab', () => loadRejected());
     if ($('rejected-tab').classList.contains('active')) loadRejected();
-    onTopicChange(() => { feedPreviewController?.abort(); loadContent().catch(fail); loadLive(); if ($('rejected-tab').classList.contains('active')) loadRejected(); });
+    onTopicChange(() => { if(document.body.classList.contains('is-owner'))renderPipe({loading:true}); feedPreviewController?.abort(); loadContent().catch(fail); loadLive(); if ($('rejected-tab').classList.contains('active')) loadRejected(); });
     document.addEventListener('posta:pool-updated', loadLive);
-    if (document.body.classList.contains('is-owner')) renderPipe({});
+    if (document.body.classList.contains('is-owner')) renderPipe({loading:true});
+    initializeSourceDiscovery();
     loadLive();
     window.addEventListener('parser-stopped', loadLive);
     api('billing_info').then(showPlan).catch(() => {});

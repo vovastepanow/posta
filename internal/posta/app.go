@@ -35,8 +35,10 @@ type App struct {
 	Proxies *ProxyManager
 
 	// Bounded public listing cache, separate from the general request cache.
-	autopilotListings *MemCache
-	localVisual       *localVisualEncoder
+	autopilotListings    *MemCache
+	localVisual          *localVisualEncoder
+	publisherEncoder     *publisherLocalEncoder
+	publisherAuditOllama string
 
 	catalog                 *Catalog
 	parsers                 *ParserManager

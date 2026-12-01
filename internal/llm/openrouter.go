@@ -344,7 +344,9 @@ func (o *OpenRouter) Generate(ctx context.Context, model string, req *Request) (
 	if c.Logprobs != nil {
 		resp.Logprobs = c.Logprobs.Content
 	}
-	if resp.CostUSD == 0 {
+	// Free endpoints have a known zero price. A catalog lookup here used to
+	// hit the paid-call gate and poison an otherwise successful warm job.
+	if resp.CostUSD == 0 && !(Target{Provider: "openrouter", Model: model}).Free() {
 		if all, err := o.Models(ctx); err == nil {
 			if m, ok := all[model]; ok {
 				resp.CostUSD = float64(resp.PromptTokens)*m.PromptPrice + float64(resp.CompletionTokens)*m.CompletionPrice

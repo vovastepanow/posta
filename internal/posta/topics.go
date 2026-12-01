@@ -18,14 +18,14 @@ import (
 const (
 	topicParentFallbackMin    = 3
 	topicTitleMax             = config.TopicMaxLength
-	TopicProfileVersion       = 10   // complete albums and revision-bound editorial verdicts
+	TopicProfileVersion       = 10 // complete albums and revision-bound editorial verdicts
 	topicProfileFallbackRetry = 3600
 	TopicComplaintExamples    = 8
 )
 
 // TopicProfile — профиль темы от умной модели: критерии, вопрос, план поиска. Идёт во все промпты темы.
 type TopicProfile struct {
-	OpenIntent string `json:"open_intent,omitempty"` // exact intent for newly generated criteria
+	OpenIntent string   `json:"open_intent,omitempty"` // exact intent for newly generated criteria
 	Criteria   string   `json:"criteria"`
 	Exclude    string   `json:"exclude"`
 	Question   string   `json:"question"`
@@ -303,11 +303,11 @@ func (u *U) TopicsAcceptText(topics []string) bool {
 // ---- Реестр ----
 
 type topicIndex struct {
-	byID   map[string]*Topic
-	byNorm map[string]*Topic
+	byID      map[string]*Topic
+	byNorm    map[string]*Topic
 	byLiteral map[string]*Topic
-	kids   map[string][]*Topic
-	order  []*Topic
+	kids      map[string][]*Topic
+	order     []*Topic
 }
 
 func TopicNames(e *Topic) []string {
@@ -678,6 +678,9 @@ func QueryTextHit(text, query string) bool {
 
 // TopicPromptContext — тема для промптов: название, что в неё входит, общая тема, другие названия, примеры.
 func (a *App) TopicPromptContext(topic string) string {
+	if prepared := preparedTopicByTitle(topic); prepared != nil {
+		return "«" + prepared.Title + "»: " + prepared.Description + " Перечисленные виды контента — допустимые альтернативы, не обязательные признаки одной публикации."
+	}
 	if a.openProfilesEnabled() {
 		return "«" + normalizeSearchIntent(topic) + "»"
 	}
@@ -1091,6 +1094,9 @@ func (u *U) topicProfileBuild(e *Topic) *TopicProfile {
 
 // TopicProfileEnsure — общий профиль темы, без пользовательских жалоб.
 func (u *U) TopicProfileEnsure(topic string) *TopicProfile {
+	if prepared := preparedTopicProfile(topic); prepared != nil {
+		return prepared
+	}
 	e := u.TopicLookup(topic)
 	if e == nil {
 		return nil
@@ -1134,6 +1140,9 @@ func (u *U) TopicProfileEnsure(topic string) *TopicProfile {
 
 // TopicProfileForPrompts — профиль без обращения к модели (у составной темы — от первой).
 func (a *App) TopicProfileForPrompts(topic string) *TopicProfile {
+	if prepared := preparedTopicProfile(topic); prepared != nil {
+		return prepared
+	}
 	if a.openProfilesEnabled() {
 		e := a.exactSearchProfile(topic)
 		return openProfileCriteria(e)
@@ -1307,8 +1316,8 @@ var legacyTagPromptList string
 func (a *App) ContentTagCatalog() map[string]TagInfo {
 	if a.openProfilesEnabled() {
 		return map[string]TagInfo{
-			"adult": {Title: "18+", Path: "18+", NSFW: true},
-			"shock": {Title: "Шокирующий контент", Path: "Шокирующий контент", NSFW: true},
+			"adult":             {Title: "18+", Path: "18+", NSFW: true},
+			"shock":             {Title: "Шокирующий контент", Path: "Шокирующий контент", NSFW: true},
 			ContentLewdHumorTag: {Title: "Пошлый юмор", Path: "Пошлый юмор", NSFW: true},
 		}
 	}

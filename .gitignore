@@ -24,6 +24,7 @@ tools/bin/YT_DLP_VERSION
 # Python artefacts are not part of the Go application
 __pycache__/
 *.pyc
+tools/publisher-encoder/node_modules/
 
 # Local coding-agent settings
 /.claude/

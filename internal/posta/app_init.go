@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"posta/internal/ch"
@@ -18,6 +19,16 @@ import (
 
 // New — ресурсы процесса: Postgres (обязателен), ClickHouse (если задан), ключ шифрования, модели, каталог.
 func New(ctx context.Context, cfg config.Server) (*App, error) {
+	return newApp(ctx, cfg, true)
+}
+
+// NewDiscoveryAudit opens readers and caches without repairing live source
+// states or starting background collection. Model result caches may be written.
+func NewDiscoveryAudit(ctx context.Context, cfg config.Server) (*App, error) {
+	return newApp(ctx, cfg, false)
+}
+
+func newApp(ctx context.Context, cfg config.Server, maintenance bool) (*App, error) {
 	d, err := db.Open(ctx, cfg.PostgresDSN)
 	if err != nil {
 		return nil, fmt.Errorf("Postgres: %w", err)
@@ -38,6 +49,10 @@ func New(ctx context.Context, cfg config.Server) (*App, error) {
 	}
 	a := &App{Cfg: cfg, DB: d, CH: sink, Box: box, Mem: NewMemCache(4000), autopilotListings: NewMemCache(128), HTTP: defaultClient}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
+	a.publisherEncoder = newPublisherLocalEncoder(a)
+	if maintenance && cfg.PublisherGroqKey != "" {
+		log.Print("Автоподбор: Groq включён для смысловой проверки публичных подготовленных тем")
+	}
 	a.Proxies = newProxyManager(a)
 	a.HTTP = a.proxyClient()
 	a.Go("proxy-metrics", func(ctx context.Context) { a.Proxies.metrics.Run(ctx, a.Proxies.saveMetric) })
@@ -61,22 +76,28 @@ func New(ctx context.Context, cfg config.Server) (*App, error) {
 		a.Close()
 		return nil, fmt.Errorf("каталог: %w", err)
 	}
-	if err := a.MigrateSourceRegistry(ctx); err != nil {
-		log.Printf("Реестр источников: перенос не выполнен, повторится при следующем запуске: %v", err)
+	if maintenance {
+		if err := a.MigrateSourceRegistry(ctx); err != nil {
+			log.Printf("Реестр источников: перенос не выполнен, повторится при следующем запуске: %v", err)
+		}
+		if err := a.backfillAutopilotRegistry(ctx); err != nil {
+			log.Printf("Автопилот: пополнение реестра: %v", err)
+		}
+		if repaired, err := repairAutopilotYieldAdmission(ctx, d.Pool, "", time.Now()); err != nil {
+			log.Printf("Автопилот: восстановление статусов не выполнено: %v", err)
+		} else if repaired > 0 {
+			log.Printf("Автопилот: восстановлено статусов источников: %d", repaired)
+		}
 	}
-	if err := a.backfillAutopilotRegistry(ctx); err != nil {
-		log.Printf("Автопилот: пополнение реестра: %v", err)
-	}
-	if repaired, err := repairAutopilotYieldAdmission(ctx, d.Pool, "", time.Now()); err != nil {
-		log.Printf("Автопилот: восстановление статусов не выполнено: %v", err)
-	} else if repaired > 0 {
-		log.Printf("Автопилот: восстановлено статусов источников: %d", repaired)
-	}
+
 	return a, nil
 }
 
 // Close — остановить фоновые задачи и сборщики, дописать ClickHouse.
 func (a *App) Close() {
+	if a.publisherEncoder != nil {
+		defer os.RemoveAll(filepath.Dir(a.publisherEncoder.socket))
+	}
 	if a.cancel != nil {
 		a.cancel()
 	}
@@ -115,8 +136,21 @@ func (a *App) StartBackground() {
 		a.Go("source-autopilot-auto", func(ctx context.Context) {
 			a.superviseAutopilotWorker(ctx, "auto", a.runAutopilotAutoWorker)
 		})
+		// Use the queue's existing two-task capacity: an interactive free
+		// query must not monopolize preparation of the published shelves.
+		// PostgreSQL still fences topics and limits all auto/shadow workers.
+		a.Go("source-autopilot-auto-stock", func(ctx context.Context) {
+			a.superviseAutopilotWorker(ctx, "auto", a.runAutopilotAutoWorker)
+		})
 		a.startLocalVisualEncoder()
 		a.Every("public-embedding-backfill", 10*time.Minute, a.backfillPublicEmbeddings)
+		a.Every("publisher-corpus-backfill", time.Minute, a.backfillPublisherCorpus)
+		a.Every("public-facet-backfill", 10*time.Minute, a.backfillPublicFacets)
+		a.Every("public-popular-queries", 15*time.Minute, func(ctx context.Context) {
+			if err := a.refreshPopularWarmProfiles(ctx); err != nil && ctx.Err() == nil {
+				log.Printf("Подготовка популярных запросов: %v", err)
+			}
+		})
 		if a.localVisual != nil {
 			a.Every("public-visual-backfill", 5*time.Minute, a.backfillPublicVisual)
 		}
@@ -136,6 +170,7 @@ func (a *App) StartBackground() {
 	}
 	a.Every("cache-gc", time.Hour, func(ctx context.Context) {
 		a.CacheGC(ctx)
+		a.trimPublicMedia(ctx)
 		if err := a.backfillAutopilotRegistry(ctx); err != nil {
 			log.Printf("Автопилот: пополнение реестра: %v", err)
 		}
@@ -151,6 +186,7 @@ func (a *App) StartBackground() {
 		a.DB.Pool.Exec(ctx, `DELETE FROM source_autopilot_content_results WHERE assessed_at < $1`, now()-90*86400)
 		a.DB.Pool.Exec(ctx, `DELETE FROM source_autopilot_decisions WHERE at < $1`, now()-180*86400)
 		a.DB.Pool.Exec(ctx, `DELETE FROM source_autopilot_query_sources WHERE discovered_at < $1`, now()-180*86400)
+		a.DB.Pool.Exec(ctx, `DELETE FROM publisher_retrieval_sources WHERE observed_at<$1`, now()-7*86400)
 		a.DB.Pool.Exec(ctx, `DELETE FROM source_autopilot_reservations WHERE day < (now() AT TIME ZONE 'UTC')::date - 90`)
 		a.DB.Pool.Exec(ctx, `DELETE FROM source_autopilot_budget WHERE day < (now() AT TIME ZONE 'UTC')::date - 90`)
 		a.DB.Pool.Exec(ctx, `DELETE FROM telegram_lead_queue q WHERE status = 'processed' AND processed_at < now() - interval '30 days'

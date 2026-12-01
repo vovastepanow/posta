@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-01",
+  "final_status": "implemented; final semantic quality verification blocked by external free-model daily quota",
+  "scope": "local application; remote website hosting not deployed",
+  "baseline": {
+    "unique_authors": 59,
+    "unique_post_urls": 460,
+    "direction_count": 5,
+    "query_count": 21
+  },
+  "observed_search_failures": [
+    {
+      "case": "Psychology query nominated a gaming channel",
+      "source": "https://www.youtube.com/channel/UCcgfa1cBG3tm5ee5cu50q6A",
+      "observation": "Recent readable feed is predominantly game and drift uploads; the psychology hit was incidental."
+    },
+    {
+      "case": "Recipe search nominated product and consumer news",
+      "source": "https://t.me/zakup_control",
+      "observation": "Feed contains consumer and product news rather than recurring cooking instructions."
+    },
+    {
+      "case": "Unpacking search found professional coaching services",
+      "source": "https://t.me/hrinspire",
+      "observation": "The same Russian word refers to a personality/career service, not opening purchased goods."
+    },
+    {
+      "case": "Generic video descriptions manufactured repeated topic matches",
+      "observation": "Several entertainment channels repeated a common promotional description under unrelated video titles."
+    }
+  ],
+  "changes": [
+    "Shared recent-publication index is searched before external expansion.",
+    "Publication search nominates authors only for reading their actual recent feeds.",
+    "Telegram post search and publisher directory both participate; query keeps its original intent.",
+    "Publication route does not count as a replacement for the two publisher discovery routes.",
+    "Repeated body promotions and metadata-only hashtag lines do not count as independent publication evidence.",
+    "One text-only batch checks source feeds against the original topic and checks technical subquery matches separately.",
+    "Only matched publications and authors with recurring topic evidence can proceed to full assessment.",
+    "Model/provider failure returns no author approval and stages no new full-assessment candidates.",
+    "Useful individual posts can be reused without approving an entire mixed publisher.",
+    "Heavy local reranker experiment rejected and removed after live semantic failures."
+  ],
+  "resource_measurements": {
+    "optional_encoder_steady_rss_bytes": 486379520,
+    "optional_encoder_peak_rss_bytes": 690159616,
+    "model_and_tokenizer_mib": 130,
+    "node_dependencies_mib": 396,
+    "heavy_reranker_in_production": false
+  },
+  "final_checks": [
+    {
+      "topic": "Юмор и развлечения",
+      "query": "мемы",
+      "status": "provider_quota_exhausted",
+      "error": "OpenRouter: Rate limit exceeded: free-models-per-day-high-balance.  (HTTP 429; limit=openrouter_free_tier_daily)",
+      "eligible_sources": 0
+    },
+    {
+      "topic": "Лайфстайл",
+      "query": "распаковка",
+      "status": "provider_quota_exhausted",
+      "error": "OpenRouter: Rate limit exceeded: free-models-per-day-high-balance.  (HTTP 429; limit=openrouter_free_tier_daily)",
+      "eligible_sources": 0
+    },
+    {
+      "topic": "Образование и саморазвитие",
+      "query": "практическая психология",
+      "status": "provider_quota_exhausted",
+      "error": "OpenRouter: Rate limit exceeded: free-models-per-day-high-balance.  (HTTP 429; limit=openrouter_free_tier_daily)",
+      "eligible_sources": 0
+    },
+    {
+      "topic": "Красота, мода и здоровье",
+      "query": "домашняя тренировка",
+      "status": "provider_quota_exhausted",
+      "error": "OpenRouter: Rate limit exceeded: free-models-per-day-high-balance.  (HTTP 429; limit=openrouter_free_tier_daily)",
+      "eligible_sources": 0
+    },
+    {
+      "topic": "Еда и кулинария",
+      "query": "кулинария",
+      "status": "provider_quota_exhausted",
+      "error": "OpenRouter: Rate limit exceeded: free-models-per-day-high-balance.  (HTTP 429; limit=openrouter_free_tier_daily)",
+      "eligible_sources": 0
+    }
+  ],
+  "limitations": [
+    "Final semantic-model judgments could not be validated while OpenRouter returned HTTP 429 on all five directions.",
+    "Visual-only posts remain unknown until their media can be interpreted.",
+    "No claim of perfect search or complete post readiness is made."
+  ],
+  "validation": [
+    "All cmd/internal/tools Go package tests passed, including isolated PostgreSQL migrations and integration checks.",
+    "Source discovery and evidence JavaScript checks passed.",
+    "Final replay tested actual 460-post corpus; mandatory intent stage returned HTTP 429 and admitted no new authors."
+  ],
+  "deployment": {
+    "service": "posta.service",
+    "started_at": "2026-12-01T11:55:57+05:00",
+    "http_status": 200,
+    "migration": "0056_publisher_retrieval_corpus.sql",
+    "database_backup_before_migration": true,
+    "remote_host_deployed": false
+  }
+}

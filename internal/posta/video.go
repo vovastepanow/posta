@@ -310,7 +310,7 @@ func (u *U) VideoPageAnalysisInput(page string, poster []byte) (*Storyboard, fun
 	cleanup := func() { os.RemoveAll(dir) }
 	ctx, cancel := context.WithTimeout(u.Ctx, 40*time.Second)
 	defer cancel()
-	file, err := u.YtdlpDownload(ctx, page, YtdlpFormatFor(page), dir, config.VideoMaxBytes, nil)
+	file, err := u.YtdlpDownload(ctx, page, YtdlpAnalysisFormat(), dir, config.VideoMaxBytes, nil)
 	if err != nil {
 		u.Log("-> Не удалось получить видео для анализа — оцениваю обложку: %s", err)
 		return fallback, cleanup
@@ -324,6 +324,35 @@ func (u *U) VideoPageAnalysisInput(page string, poster []byte) (*Storyboard, fun
 	board.File = file
 	u.Log("-> Раскадровка: %d кадров из видео длиной %s.", len(board.Frames), FormatVideoTime(board.Duration))
 	return board, cleanup
+}
+
+// Prefer a verified playback copy after admission, retaining the already
+// assessed copy if the provider or its preferred CDN is unavailable.
+func selectAcceptedVideoFile(low, primary, alternate string, download func(string) (string, error), complete func(string) bool) string {
+	for _, format := range []string{primary, alternate} {
+		if format == "" {
+			continue
+		}
+		file, err := download(format)
+		if err == nil && file != "" && complete(file) {
+			return file
+		}
+	}
+	return low
+}
+
+// Quality variants can change at the source between requests. Compare
+// duration and sampled frames before substituting the playback copy.
+func matchingVideoStoryboards(a, b *Storyboard) bool {
+	if a == nil || b == nil || a.Duration <= 0 || b.Duration <= 0 || len(a.Frames) == 0 || len(a.Frames) != len(b.Frames) || math.Abs(a.Duration-b.Duration) > math.Max(1, a.Duration*0.01) {
+		return false
+	}
+	for _, i := range []int{0, len(a.Frames) / 2, len(a.Frames) - 1} {
+		if PhashDistance(ImagePhash(a.Frames[i]), ImagePhash(b.Frames[i])) > config.PhashSameDistance {
+			return false
+		}
+	}
+	return true
 }
 
 // Mp4HasFastStart — индекс moov в начале MP4: браузер играет, не скачав файл целиком.

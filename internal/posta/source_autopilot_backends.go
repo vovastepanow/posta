@@ -1,16 +1,35 @@
 package posta
 
-import "posta/internal/jx"
+import (
+	"posta/internal/jx"
+	"sort"
+)
 
 type autopilotSearchBackend struct {
 	name, setting string
-	search func(*U, string, string, int64, map[string]bool) []DiscoveryCandidate
+	search        func(*U, string, string, int64, map[string]bool) []DiscoveryCandidate
 }
 
 // Search order and public diagnostics are derived from the same registry.
 var autopilotSearchRegistry = []autopilotSearchBackend{
 	{"Telegram", "search_telegram", func(u *U, query, topic string, turn int64, known map[string]bool) []DiscoveryCandidate {
-		return u.autopilotFindPublicSocial(query, PlatformTelegram, known)
+		if u.TBool("publisher_content_search") {
+			posts, postErr := u.autopilotTelegramPostSearch(query)
+			publishers, publisherErr := u.autopilotTelegramIndex(query)
+			found := autopilotDirectoryWindow(autopilotInterleaveSearchResults([][]DiscoveryCandidate{posts, publishers}), known)
+			if u.discoverySearchObservation != nil {
+				status := "empty"
+				if postErr != nil && publisherErr != nil {
+					status = "unavailable"
+				}
+				if len(found) > 0 {
+					status = "ok"
+				}
+				u.discoverySearchObservation("Telegram", query, status)
+			}
+			return found
+		}
+		return u.autopilotFindPublicSocial(query, PlatformTelegram, known, IsPreparedTopic(topic))
 	}},
 	{"ВКонтакте", "search_vk", func(u *U, query, topic string, turn int64, known map[string]bool) []DiscoveryCandidate {
 		return u.autopilotFindPublicSocial(query, PlatformVK, known)
@@ -54,13 +73,76 @@ var autopilotSearchRegistry = []autopilotSearchBackend{
 }
 
 func (u *U) autopilotSearchBackends(query, topic string, turn int64, known map[string]bool) []func() []DiscoveryCandidate {
-	var enabled []func() []DiscoveryCandidate
+	return u.autopilotPlannedSearchBackends(query, topic, turn, known, nil)
+}
+
+// Prefer platforms that actually supplied independent useful content for this
+// topic, rather than spending every cycle on a fixed tour of all directories.
+// Unavailable responses are not negative evidence. Keep explicit exploration
+// so newly useful platforms can be discovered without flooding the review queue.
+func (u *U) autopilotPlannedSearchBackends(query, topic string, turn int64, known map[string]bool, scores jx.M) []func() []DiscoveryCandidate {
+	var names []string
+	byName := map[string]autopilotSearchBackend{}
 	for _, backend := range autopilotSearchRegistry {
 		if u.TBool(backend.setting) {
-			enabled = append(enabled, func() []DiscoveryCandidate { return backend.search(u, query, topic, turn, known) })
+			names = append(names, backend.name)
+			byName[backend.name] = backend
 		}
 	}
+	var enabled []func() []DiscoveryCandidate
+	order := autopilotSearchBackendOrder(names, scores, turn)
+	if IsPreparedTopic(topic) {
+		order = preparedPublisherBackendOrder(topic, query, names, turn)
+	}
+	for _, name := range order {
+		backend := byName[name]
+		enabled = append(enabled, func() []DiscoveryCandidate {
+			actualQuery := preparedPublisherQuery(topic, query, backend.name)
+			results := backend.search(u, actualQuery, topic, turn, known)
+			if IsPreparedTopic(topic) {
+				for i := range results {
+					info := jx.M{}
+					for k, v := range results[i].Info {
+						info[k] = v
+					}
+					info["retrieval_query"], info["retrieval_backend"] = actualQuery, backend.name
+					results[i].Info = info
+				}
+			}
+			return results
+		})
+	}
 	return enabled
+}
+
+func autopilotSearchBackendOrder(names []string, scores jx.M, turn int64) []string {
+	order := append([]string(nil), names...)
+	if len(order) == 0 {
+		return order
+	}
+	turn = max(int64(0), turn)
+	sort.SliceStable(order, func(i, j int) bool { return jx.Int(scores, order[i]) > jx.Int(scores, order[j]) })
+	observed := false
+	for _, name := range names {
+		observed = observed || jx.Int(scores, name) != 0
+	}
+	if !observed || turn%4 == 0 {
+		// Use a stable exploration ring. Switching its membership on a
+		// modulo boundary can permanently miss an untried platform.
+		step := turn
+		if observed {
+			step = turn / 4
+		}
+		first := names[step%int64(len(names))]
+		for i, name := range order {
+			if name == first {
+				copy(order[1:i+1], order[:i])
+				order[0] = first
+				break
+			}
+		}
+	}
+	return order
 }
 
 func autopilotBackendStatus(enabled func(string) bool) []jx.M {

@@ -71,5 +71,5 @@ func (u *U) sourceVisibleQuotaReached(key, source string) bool {
 			n++
 		}
 	}
-	return n >= sourcePoolLimit(u.TInt("per_source_pool"), u.TInt("pool_target"), len(pool))
+	return n >= topicSourcePoolLimit(key, u.TInt("per_source_pool"), u.TInt("pool_target"), len(pool))
 }

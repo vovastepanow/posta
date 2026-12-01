@@ -64,6 +64,11 @@ func (u *U) poolUpdate(fn func(pgx.Tx, []jx.M) ([]jx.M, error)) ([]jx.M, error) 
 		if _, err := tx.Exec(u.Ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "posta:content:"+u.ID); err != nil {
 			return err
 		}
+		// Serialize the final media check + pool insertion with public-cache
+		// eviction. Normal pool writers already take this lock on INSERT.
+		if _, err := tx.Exec(u.Ctx, `LOCK TABLE pool_items IN ROW EXCLUSIVE MODE`); err != nil {
+			return err
+		}
 		cur, stored, snapshot, err := u.poolLoadForUpdate(tx)
 		if err != nil {
 			return err

@@ -15,7 +15,7 @@ import (
 const autopilotPreliminaryProbeLimit = 30
 
 func (a *App) autopilotProbePreliminaryRejection(ctx context.Context, job *autopilotJob, source string, posts []jx.M) (jx.M, bool, error) {
-	if job.Scope != autopilotAutoScope || a.LLM == nil || autopilotBudgetError(ctx) != nil {
+	if job.Scope != autopilotAutoScope || IsPreparedTopic(job.Topic) || a.LLM == nil || autopilotBudgetError(ctx) != nil {
 		return nil, false, nil
 	}
 	var already, scheduled bool
@@ -152,7 +152,7 @@ func (a *App) autopilotProbeTextSampleWith(ctx context.Context, job *autopilotJo
 // While the strict policy is selected this enables counterfactual diagnosis
 // and, with the limited pilot enabled, a normal trial on a positive probe.
 func (a *App) autopilotSchedulePreliminaryProbe(ctx context.Context, job *autopilotJob, yield bool) error {
-	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || a.LLM == nil {
+	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || IsPreparedTopic(job.Topic) || a.LLM == nil {
 		return nil
 	}
 	at := time.Now().UTC()

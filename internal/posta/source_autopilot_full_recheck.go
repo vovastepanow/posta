@@ -54,7 +54,7 @@ func autopilotApplyFullRecheck(ctx context.Context, tx pgx.Tx, scope, key, kind 
 				WHERE (o.scope=$1 OR ($1='public:shadow' AND o.scope='public')) AND o.topic_key=$2
 				AND o.source_id=s.source_id AND o.owner_id='' AND o.decision='pinned') AS pinned
 		FROM source_autopilot_sources s
-		WHERE s.scope=$1 AND s.topic_key=$2 AND s.reason<>'source_identity_recovered'
+		WHERE s.scope=$1 AND s.topic_key=$2 AND s.reason NOT IN ('source_identity_recovered','publisher_plan_rebuild')
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_sources previous
 			WHERE previous.scope=$1 AND previous.topic_key=$2 AND previous.evidence ? 'full_recheck_at')
 		AND NOT EXISTS (SELECT 1 FROM source_autopilot_decisions d WHERE d.scope=$1 AND d.topic_key=$2

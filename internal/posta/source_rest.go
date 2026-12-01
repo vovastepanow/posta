@@ -59,7 +59,7 @@ func (u *U) sourceBusy(topic string) map[string]bool {
 	for _, it := range pool {
 		counts[ContentSourceKey(it)]++
 	}
-	perSource := sourcePoolLimit(u.TInt("per_source_pool"), u.TInt("pool_target"), len(pool))
+	perSource := topicSourcePoolLimit(topic, u.TInt("per_source_pool"), u.TInt("pool_target"), len(pool))
 	for src, n := range counts {
 		if n >= perSource {
 			busy[src] = true
@@ -104,6 +104,10 @@ func (u *U) PruneSourceDuplicates() int {
 		}
 		drop := map[int]bool{}
 		for _, idx := range groups {
+			keep := keep
+			if IsPreparedTopic(jx.Str(pool[idx[0]], "topic")) {
+				keep = preparedSourceLimit(u.TInt("pool_target"))
+			}
 			if len(idx) <= keep {
 				continue
 			}

@@ -117,9 +117,9 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 		t.Fatalf("legacy taxonomy queries leaked into discovery: %+v", profile)
 	}
 	// Independent variants now come from this job's model checkpoint.
-	job := &autopilotJob{Scope: scope, Topic: topic, TopicKey: key, Checkpoint: []byte(`{"generated_queries":["вариант альфа","вариант бета"]}`)}
+	job := &autopilotJob{Scope: scope, Topic: topic, TopicKey: key, Checkpoint: []byte(`{"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета"]}`)}
 	query, err := a.autopilotChooseQuery(ctx, job)
-	if err != nil || query != strings.ToLower(topic) {
+	if err != nil || query != "вариант альфа" {
 		t.Fatalf("first exploration: %q %v", query, err)
 	}
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_query_sources(scope,topic_key,query,source_id,discovered_at) VALUES($1,$2,'вариант альфа','rss:test',1)`, scope, key); err != nil {
@@ -151,7 +151,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	query, err = a.autopilotChooseQuery(ctx, job)
-	if err != nil || query != "вариант бета" {
+	if err != nil || query != strings.ToLower(topic) {
 		t.Fatalf("rejected source still rewarded instead of cold-start rotation: %q %v", query, err)
 	}
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_sources SET state='active' WHERE scope=$1 AND topic_key=$2 AND source_id='rss:test'`, scope, key); err != nil {
@@ -161,7 +161,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	query, err = a.autopilotChooseQuery(ctx, job)
-	if err != nil || query != strings.ToLower(topic) {
+	if err != nil || query != "вариант альфа" {
 		t.Fatalf("duplicated content rewarded as unique yield: %q %v", query, err)
 	}
 	// Restore a genuine positive signal before testing exploitation plus
@@ -169,12 +169,12 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `DELETE FROM source_autopilot_post_evidence WHERE scope=$1 AND topic_key=$2 AND source_id='rss:clone'`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":8,"generated_queries":["вариант альфа","вариант бета"]}`)
+	job.Checkpoint = []byte(`{"query_turn":4,"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("exploration stopped: %q %v", query, err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":12,"generated_queries":["вариант альфа","вариант бета","вариант гамма"]}`)
+	job.Checkpoint = []byte(`{"query_turn":8,"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета","вариант гамма"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант гамма" {
 		t.Fatalf("generated variant ignored: %q %v", query, err)
@@ -190,7 +190,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_post_evidence(scope,topic_key,source_id,post_hash,content_hash,policy_version,published_at,observed_at,relevant,eligible,advertising) VALUES($1,$2,'rss:beta','beta-post','beta-content',$4,$3,$3,true,true,false)`, scope, key, stamp, TopicProfileVersion); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
+	job.Checkpoint = []byte(`{"query_turn":1,"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант альфа" {
 		t.Fatalf("unconfirmed negative evidence penalized query: %q %v", query, err)
@@ -198,7 +198,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_sources SET evidence='{"preliminary_off_topic_confirmed":true}'::jsonb WHERE scope=$1 AND topic_key=$2 AND source_id='rss:negative'`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
+	job.Checkpoint = []byte(`{"query_turn":1,"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("confirmed off-topic source did not penalize query: %q %v", query, err)
@@ -220,7 +220,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err = d.Pool.Exec(ctx, `UPDATE source_autopilot_sources SET evidence='{}'::jsonb WHERE scope=$1 AND topic_key=$2 AND source_id='rss:negative'`, scope, key); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
+	job.Checkpoint = []byte(`{"query_turn":1,"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("superseded verdict rewarded query: %q %v", query, err)
@@ -241,7 +241,7 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 		VALUES('rss:beta',$1,'rss',$2,$3,$3)`, postKey, jx.Marshal(input), stamp); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
+	job.Checkpoint = []byte(`{"query_turn":1,"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
 	if err != nil || query != "вариант бета" {
 		t.Fatalf("current indexed positive not rewarded: %q %v", query, err)
@@ -249,9 +249,9 @@ func TestAutopilotQueryUsesObservedYieldAndExploresPostgres(t *testing.T) {
 	if _, err := d.Pool.Exec(ctx, `UPDATE public_posts SET data=data||'{"text_incomplete":true}'::jsonb WHERE source_key='rss:beta' AND post_key=$1`, postKey); err != nil {
 		t.Fatal(err)
 	}
-	job.Checkpoint = []byte(`{"query_turn":1,"generated_queries":["вариант альфа","вариант бета"]}`)
+	job.Checkpoint = []byte(`{"query_turn":2,"query_plan_version": 2, "generated_queries":["вариант альфа","вариант бета"]}`)
 	query, err = a.autopilotChooseQuery(ctx, job)
-	if err != nil || query != "вариант альфа" {
+	if err != nil || query != strings.ToLower(topic) {
 		t.Fatalf("superseded indexed content rewarded query: %q %v", query, err)
 	}
 }
@@ -262,8 +262,8 @@ func TestAutopilotQueryQualityPrefersCleanSourcesOverRawVolume(t *testing.T) {
 	if clean <= noisy {
 		t.Fatalf("raw post volume outweighed source precision: clean=%d noisy=%d", clean, noisy)
 	}
-	if autopilotQueryQualityScore(0, 0, 0) != 0 || autopilotQueryQualityScore(0, 0, 20) != 0 {
-		t.Fatal("unknown or bad queries must not gain a positive yield score")
+	if autopilotQueryQualityScore(0, 0, 0) != 0 || autopilotQueryQualityScore(0, 0, 20) >= 0 {
+		t.Fatal("unknown queries must stay neutral and bad queries must have a negative score")
 	}
 	if autopilotQueryQualityScore(8, 4, 0) <= autopilotQueryQualityScore(8, 1, 0) {
 		t.Fatal("independent useful sources must beat one prolific source")
@@ -303,7 +303,7 @@ func TestAutopilotQueryBudgetFailurePreservesAttempt(t *testing.T) {
 
 func TestAutopilotIndexReusesGeneratedQueries(t *testing.T) {
 	job := &autopilotJob{Topic: "Новости о морских судах без рекламы", Checkpoint: jx.Marshal(jx.M{
-		"query_turn": 2, "generated_queries": []string{"судостроение", "морские суда", "shipbuilding", "maritime vessels"},
+		"query_turn": 2, "query_plan_version": 2, "generated_queries": []string{"судостроение", "морские суда", "shipbuilding", "maritime vessels"},
 	})}
 	got := publicInventoryTerms(job.Topic, autopilotInventoryVariants(job, "морские суда"))
 	want := []string{job.Topic, "морские суда", "shipbuilding", "maritime vessels"}

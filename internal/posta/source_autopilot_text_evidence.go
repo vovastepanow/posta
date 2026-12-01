@@ -22,7 +22,7 @@ func autopilotPublicPostURL(raw string, media bool) bool {
 		return false
 	}
 	if media && u.RawQuery != "" {
-		_,_,ok:=guardianImageVariant(raw)
+		_, _, ok := guardianImageVariant(raw)
 		return ok
 	}
 	query, err := url.ParseQuery(u.RawQuery)
@@ -285,11 +285,13 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			entry["outcome"] = "complete_album_deferred"
 			if PostItemHasVideo(post) {
 				if videoAttempts >= 1 {
+					entry["outcome"] = "review_batch_deferred"
 					continue
 				}
 				videoAttempts++
 			} else {
 				if imageAttempts >= 2 {
+					entry["outcome"] = "review_batch_deferred"
 					continue
 				}
 				imageAttempts++
@@ -301,6 +303,9 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 		}
 		if PostItemHasVideo(post) {
 			entry["outcome"] = "video_unavailable_or_deferred"
+			if videoAttempts >= 1 {
+				entry["outcome"] = "review_batch_deferred"
+			}
 			_, _, tiktokPage := autopilotTikTokVideoParts(jx.Str(post, "video_page"))
 			if videoAttempts < 1 && (autopilotPublicPostURL(jx.Str(post, "video"), true) || autopilotYouTubeVideoID(jx.Str(post, "video_page")) != "" || tiktokPage) {
 				videoAttempts++
@@ -308,20 +313,21 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 				if err := a.assessAutopilotVideoPost(ctx, job, source, post); err != nil {
 					// A missing stream is not a reason to lose the other
 					// independently reviewable publications in this feed.
-					if autopilotStreamUnavailableReason(err) == "" || ctx.Err()!=nil || autopilotBudgetError(ctx)!=nil {
+					if autopilotStreamUnavailableReason(err) == "" || ctx.Err() != nil || autopilotBudgetError(ctx) != nil {
 						return err
 					}
-					deferredStreamError=err
+					deferredStreamError = err
 				}
 			}
 			continue
 		}
 		if ContentImageKey(post) != "" {
 			entry["outcome"] = "image_unavailable_or_deferred"
-			if !autopilotPublicPostURL(ContentImageKey(post), true) && !autopilotPublicPostURL(jx.Str(post,"image_fallback"), true) {
+			if !autopilotPublicPostURL(ContentImageKey(post), true) && !autopilotPublicPostURL(jx.Str(post, "image_fallback"), true) {
 				continue
 			}
 			if imageAttempts >= 2 {
+				entry["outcome"] = "review_batch_deferred"
 				continue
 			}
 			imageAttempts++

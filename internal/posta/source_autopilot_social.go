@@ -11,33 +11,45 @@ import (
 
 // Search uses public endpoints only. The returned links are merely
 // candidates and always go through public-page validation and assessment.
-func (u *U) autopilotFindPublicSocial(query, platform string, known map[string]bool) []DiscoveryCandidate {
-	// Native directory worked in the public smoke run. Avoid spending two
-	// search-engine requests before using it, when it has usable candidates.
+func (u *U) autopilotFindPublicSocial(query, platform string, known map[string]bool, publisherOnly ...bool) []DiscoveryCandidate {
+	onlyPublishers := len(publisherOnly) > 0 && publisherOnly[0]
+	// Retrieve authors of recent matching publications. Searching channel
+	// descriptions instead answers a different question (and attracts job
+	// boards and services that merely mention the subject).
+	if !onlyPublishers && platform == PlatformTelegram && u.TBool("autopilot_search_telegram_posts") && u.Ctx.Err() == nil && autopilotBudgetError(u.Ctx) == nil {
+		if found, err := u.autopilotTelegramPostSearch(query); err == nil {
+			found = autopilotDirectoryWindow(found, known)
+			if u.discoverySearchObservation != nil {
+				status := "empty"
+				if len(found) > 0 {
+					status = "ok"
+				}
+				u.discoverySearchObservation(platform, query, status)
+			}
+			return found
+		}
+	}
+	// The live broad-topic corpus still contains incidental mentions and
+	// promotional posts. Keep post-search opt-in until precision is measured;
+	// working publisher retrieval remains available meanwhile.
 	if platform == PlatformTelegram && u.Ctx.Err() == nil && autopilotBudgetError(u.Ctx) == nil {
-		if found, err := u.autopilotTelegramIndex(query); err == nil && len(found) > 0 {
+		if found, err := u.autopilotTelegramIndex(query); err == nil {
 			found = autopilotDirectoryWindow(found, known)
 			for i := range found {
 				found[i].Origin = "публичный каталог Telegram «" + query + "»"
 			}
 			if u.discoverySearchObservation != nil {
-				u.discoverySearchObservation(platform, query, "ok")
+				status := "empty"
+				if len(found) > 0 {
+					status = "ok"
+				}
+				u.discoverySearchObservation(platform, query, status)
 			}
 			return found
 		}
 	}
-	// Prefer the public VK directory as well: the live smoke confirmed it
-	// returns publishers even when generic search ignores site:vk.com.
-	// An empty or unavailable directory still permits web discovery.
-	if platform == PlatformVK && u.Ctx.Err() == nil &&
-		autopilotBudgetError(u.Ctx) == nil && !autopilotSearchFetchCapReached(u.Ctx) {
-		if found, err := autopilotVKDirectoryCandidates(query, u.RSSGet, known); err == nil && len(found) > 0 {
-			if u.discoverySearchObservation != nil {
-				u.discoverySearchObservation(platform, query, "ok")
-			}
-			return found
-		}
-	}
+	// A directory category selected by one word loses the rest of the
+	// intent. VK uses the complete query in web search instead.
 	host := "t.me"
 	if platform == PlatformVK {
 		host = "vk.com"
@@ -46,6 +58,9 @@ func (u *U) autopilotFindPublicSocial(query, platform string, known map[string]b
 		host = "tiktok.com"
 	}
 	search := "site:" + host + " " + query
+	if job, ok := u.Ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob); ok && job != nil {
+		search = "site:" + host + " " + autopilotRetrievalQuery(query, job.Topic)
+	}
 	var r FetchResultURL
 	if platform == PlatformTikTok {
 		r = u.autopilotTikTokSearch(search)
@@ -165,7 +180,13 @@ func autopilotPublicSocialPosts(platform, id string, res FetchResultURL) ([]jx.M
 		if (u.Hostname() != "vk.com" && u.Hostname() != "www.vk.com" && u.Hostname() != "m.vk.com") || !strings.EqualFold(strings.TrimSuffix(u.Path, "/"), "/"+id) || (!strings.Contains(page, "wall_post") && !strings.Contains(page, "PostText")) {
 			return nil, errors.New("invalid public VK page")
 		}
-		return vkPublicParse(res.Bytes, id, id, 10, true, 0), nil
+		posts := vkPublicParse(res.Bytes, id, id, 10, true, 0)
+		if len(posts) == 0 {
+			// Login shells and scripts contain wall_post markers too. They
+			// are not proof that the community has an empty wall.
+			return nil, errors.New("VK wall unavailable or unrecognized")
+		}
+		return posts, nil
 	case PlatformOK:
 		q := u.Query()
 		if u.Hostname() != "m.ok.ru" || u.Path != "/dk" || q.Get("st.cmd") != "altGroupMain" || q.Get("st.groupId") != id || !strings.Contains(page, `item it feed-card`) {

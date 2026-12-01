@@ -325,7 +325,7 @@ func (u *U) AddItemToPoolSafely(item jx.M) bool {
 				sourceCount++
 			}
 		}
-		if sourceCount >= sourcePoolLimit(u.TInt("per_source_pool"), target, freshCount) {
+		if sourceCount >= topicSourcePoolLimit(topicKey, u.TInt("per_source_pool"), target, freshCount) {
 			outcome = "pool_source_limit"
 			autopilotDeliveryAuditCount(u.Ctx, u.ID, "pool_source_limit", 1)
 			return nil, nil

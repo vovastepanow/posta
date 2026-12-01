@@ -12,28 +12,31 @@ import (
 // Server — параметры сервера: из переменных окружения, а если их нет — из файла posta.env рядом с бинарником
 // или в рабочей папке (KEY=VALUE, # — комментарий). Секреты (ключи API) — только здесь, не в коде и не в git.
 type Server struct {
-	Root          string // папка проекта: web/, data/
-	Listen        string // адрес HTTP, по умолчанию 127.0.0.1:8090
-	BasePath      string // префикс за обратным прокси, например /posta
-	PostgresDSN   string
-	ClickHouse    string // адрес ClickHouse (tcp), пусто — без аналитики
-	CHDatabase    string
-	MediaDir      string // кэш медиа (было MEDIA_CACHE_DIR)
-	MediaURL      string // как медиа видно браузеру (относительно BasePath)
-	DataDir       string // data/: выгрузки, очередь файлов, кэши yt-dlp
-	SecretKeyFile string
-	PublicURL     string // https-адрес сайта: возвраты из OAuth соцсетей и VK
+	Root             string // папка проекта: web/, data/
+	Listen           string // адрес HTTP, по умолчанию 127.0.0.1:8090
+	BasePath         string // префикс за обратным прокси, например /posta
+	PostgresDSN      string
+	ClickHouse       string // адрес ClickHouse (tcp), пусто — без аналитики
+	CHDatabase       string
+	MediaDir         string // кэш медиа (было MEDIA_CACHE_DIR)
+	MediaURL         string // как медиа видно браузеру (относительно BasePath)
+	MediaMaxBytes    int64  // shared media cache, including personal media
+	DiskReserveBytes int64  // leave this much free on the media filesystem
+	DataDir          string // data/: выгрузки, очередь файлов, кэши yt-dlp
+	SecretKeyFile    string
+	PublicURL        string // https-адрес сайта: возвраты из OAuth соцсетей и VK
 
-	OllamaURL       string
-	OpenRouterKey   string
-	ProxyDirect     bool // development/local: never use configured external proxies
-	RUProxyURL      string
-	RUScraperProxy string
+	OllamaURL          string
+	PublisherGroqKey   string // optional, dedicated free-plan key for public prepared-topic retrieval
+	OpenRouterKey      string
+	ProxyDirect        bool // development/local: never use configured external proxies
+	RUProxyURL         string
+	RUScraperProxy     string
 	GlobalScraperProxy string
-	RUMediaProxy string
-	GlobalMediaProxy string
-	OpenRouterURL   string
-	OpenRouterTitle string // заголовок X-Title для статистики OpenRouter
+	RUMediaProxy       string
+	GlobalMediaProxy   string
+	OpenRouterURL      string
+	OpenRouterTitle    string // заголовок X-Title для статистики OpenRouter
 
 	VKClientID      string
 	VKRedirectURI   string
@@ -62,41 +65,47 @@ func LoadServer() Server {
 	}
 	loadEnvFile(filepath.Join(root, "posta.env"))
 	s := Server{
-		Root:             root,
-		Listen:           env("POSTA_LISTEN", "127.0.0.1:8090"),
-		BasePath:         strings.TrimRight(env("POSTA_BASE_PATH", ""), "/"),
-		PostgresDSN:      env("POSTA_PG", "postgres://posta@127.0.0.1:5432/posta?sslmode=disable"),
-		ClickHouse:       env("POSTA_CH", ""),
-		CHDatabase:       env("POSTA_CH_DB", "posta"),
-		MediaDir:         env("POSTA_MEDIA_DIR", filepath.Join(root, "media_cache")),
-		MediaURL:         env("POSTA_MEDIA_URL", "media_cache"),
-		DataDir:          env("POSTA_DATA_DIR", filepath.Join(root, "data")),
-		SecretKeyFile:    env("POSTA_SECRET_KEY_FILE", filepath.Join(root, "secret.key")),
-		PublicURL:        strings.TrimRight(env("POSTA_PUBLIC_URL", ""), "/"),
-		OllamaURL:        strings.TrimRight(env("OLLAMA_URL", "http://localhost:11434"), "/"),
-		OpenRouterKey:    env("OPENROUTER_API_KEY", ""),
-		RUProxyURL:       env("POSTA_RU_PROXY_URL", ""),
-		RUScraperProxy: env("POSTA_RU_SCRAPER_PROXY", ""),
+		Root:               root,
+		Listen:             env("POSTA_LISTEN", "127.0.0.1:8090"),
+		BasePath:           strings.TrimRight(env("POSTA_BASE_PATH", ""), "/"),
+		PostgresDSN:        env("POSTA_PG", "postgres://posta@127.0.0.1:5432/posta?sslmode=disable"),
+		ClickHouse:         env("POSTA_CH", ""),
+		CHDatabase:         env("POSTA_CH_DB", "posta"),
+		MediaDir:           env("POSTA_MEDIA_DIR", filepath.Join(root, "media_cache")),
+		MediaURL:           env("POSTA_MEDIA_URL", "media_cache"),
+		MediaMaxBytes:      positiveBytes("POSTA_MEDIA_MAX_BYTES", 16<<30),
+		DiskReserveBytes:   positiveBytes("POSTA_DISK_RESERVE_BYTES", 5<<30),
+		DataDir:            env("POSTA_DATA_DIR", filepath.Join(root, "data")),
+		SecretKeyFile:      env("POSTA_SECRET_KEY_FILE", filepath.Join(root, "secret.key")),
+		PublicURL:          strings.TrimRight(env("POSTA_PUBLIC_URL", ""), "/"),
+		OllamaURL:          strings.TrimRight(env("OLLAMA_URL", "http://localhost:11434"), "/"),
+		OpenRouterKey:      env("OPENROUTER_API_KEY", ""),
+		RUProxyURL:         env("POSTA_RU_PROXY_URL", ""),
+		RUScraperProxy:     env("POSTA_RU_SCRAPER_PROXY", ""),
 		GlobalScraperProxy: env("POSTA_GLOBAL_SCRAPER_PROXY", ""),
-		RUMediaProxy: env("POSTA_RU_MEDIA_PROXY", ""),
-		GlobalMediaProxy: env("POSTA_GLOBAL_MEDIA_PROXY", ""),
-		OpenRouterURL:    strings.TrimRight(env("OPENROUTER_URL", "https://openrouter.ai/api/v1"), "/"),
-		OpenRouterTitle:  env("OPENROUTER_TITLE", "Posta"),
-		VKClientID:       vkClientID(root),
-		VKRedirectURI:    env("VK_REDIRECT_URI", ""),
-		VKServiceToken:   env("VK_SERVICE_TOKEN", ""),
-		VKOAuthScope:     env("VK_OAUTH_SCOPE", ""),
-		TelegramAPIID:    env("POSTA_TELEGRAM_API_ID", ""),
-		TelegramAPIHash:  env("POSTA_TELEGRAM_API_HASH", ""),
-		FFmpeg:           env("FFMPEG", "ffmpeg"),
-		FFprobe:          env("FFPROBE", "ffprobe"),
-		YtDlp:            env("YTDLP", filepath.Join(root, "tools/bin/yt-dlp")),
-		Chrome:           env("CHROME", "google-chrome"),
+		RUMediaProxy:       env("POSTA_RU_MEDIA_PROXY", ""),
+		GlobalMediaProxy:   env("POSTA_GLOBAL_MEDIA_PROXY", ""),
+		OpenRouterURL:      strings.TrimRight(env("OPENROUTER_URL", "https://openrouter.ai/api/v1"), "/"),
+		OpenRouterTitle:    env("OPENROUTER_TITLE", "Posta"),
+		VKClientID:         vkClientID(root),
+		VKRedirectURI:      env("VK_REDIRECT_URI", ""),
+		VKServiceToken:     env("VK_SERVICE_TOKEN", ""),
+		VKOAuthScope:       env("VK_OAUTH_SCOPE", ""),
+		TelegramAPIID:      env("POSTA_TELEGRAM_API_ID", ""),
+		TelegramAPIHash:    env("POSTA_TELEGRAM_API_HASH", ""),
+		FFmpeg:             env("FFMPEG", "ffmpeg"),
+		FFprobe:            env("FFPROBE", "ffprobe"),
+		YtDlp:              env("YTDLP", filepath.Join(root, "tools/bin/yt-dlp")),
+		Chrome:             env("CHROME", "google-chrome"),
 		LocalEmbedSocket:   env("POSTA_LOCAL_EMBED_SOCKET", ""),
 		LocalEmbedRevision: env("POSTA_LOCAL_EMBED_REVISION", ""),
-		Dev:              env("POSTA_DEV", "") == "1",
-		LocalNoAuthOwner: env("POSTA_LOCAL_NO_AUTH_OWNER", ""),
-		NetworkKeys:      map[string]string{},
+		Dev:                env("POSTA_DEV", "") == "1",
+		LocalNoAuthOwner:   env("POSTA_LOCAL_NO_AUTH_OWNER", ""),
+		NetworkKeys:        map[string]string{},
+	}
+	path := env("POSTA_PUBLISHER_GROQ_FREE_KEY_FILE", filepath.Join(s.DataDir, "provider-secrets", "publisher-groq-free.key"))
+	if key, err := os.ReadFile(path); err == nil {
+		s.PublisherGroqKey = strings.TrimSpace(string(key))
 	}
 	s.ProxyDirect = deploymentUsesDirectNetwork(root, s.PublicURL, s.Dev, os.Getenv("POSTA_PROXY_MODE"))
 	if s.LocalNoAuthOwner == "" {
@@ -158,6 +167,14 @@ func env(name, def string) string {
 		return v
 	}
 	return def
+}
+
+func positiveBytes(name string, fallback int64) int64 {
+	n, err := strconv.ParseInt(os.Getenv(name), 10, 64)
+	if err != nil || n <= 0 {
+		return fallback
+	}
+	return n
 }
 
 // EnvInt — целое из окружения (для тонкой настройки без пересборки).

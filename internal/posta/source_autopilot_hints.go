@@ -32,7 +32,7 @@ func appendAutopilotSourceHint(hints []string, source string) []string {
 }
 
 func (u *U) suggestAutopilotSource(topic string, candidate DiscoveryCandidate) {
-	if u == nil || u.App == nil || u.DB == nil || !u.TBool("autopilot_auto") || u.TopicIsRestricted(topic) {
+	if u == nil || u.App == nil || u.DB == nil || IsPreparedTopic(topic) || !u.TBool("autopilot_auto") || u.TopicIsRestricted(topic) {
 		return
 	}
 	source, ok := autopilotCandidateID(candidate)
@@ -80,7 +80,7 @@ func (a *App) wakeAutopilotForAcceptedSource(ctx context.Context, topic string) 
 // Register hints only inside the public auto worker's fenced lease. Do not
 // consume hints on errors: a retry can safely register them idempotently.
 func (a *App) autopilotConsumeSourceHints(ctx context.Context, job *autopilotJob, limit int) error {
-	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || limit <= 0 {
+	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || IsPreparedTopic(job.Topic) || limit <= 0 {
 		return nil
 	}
 	key := autopilotSourceHintKey(job.Topic)

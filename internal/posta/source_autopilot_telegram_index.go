@@ -22,9 +22,9 @@ func autopilotTelegramIndexCandidates(data []byte) ([]DiscoveryCandidate, error)
 
 func autopilotTelegramIndexRankedCandidates(data []byte, query string, at time.Time) ([]DiscoveryCandidate, error) {
 	var response struct {
-		JSONRPC string `json:"jsonrpc"`
+		JSONRPC string          `json:"jsonrpc"`
 		Error   json.RawMessage `json:"error"`
-		Result struct {
+		Result  struct {
 			IsError    bool `json:"isError"`
 			Structured struct {
 				Results []struct {
@@ -48,7 +48,7 @@ func autopilotTelegramIndexRankedCandidates(data []byte, query string, at time.T
 	seen := map[string]bool{}
 	type rankedCandidate struct {
 		candidate DiscoveryCandidate
-		score int
+		score     int
 	}
 	var ranked []rankedCandidate
 	for _, row := range response.Result.Structured.Results {
@@ -92,24 +92,30 @@ func autopilotTelegramIndexRankedCandidates(data []byte, query string, at time.T
 			}
 		}
 		if discoveryQueryEvidenceMatch(query, row.Title+" "+row.About) {
-			score++
+			// Query relevance must outweigh posting frequency. An active
+			// off-topic publisher is not a better search result.
+			score += 8
 		}
 		ranked = append(ranked, rankedCandidate{c, score})
 		if len(ranked) >= 30 {
 			break
 		}
 	}
-	sort.SliceStable(ranked, func(i,j int) bool { return ranked[i].score > ranked[j].score })
-	out := make([]DiscoveryCandidate,0,len(ranked))
+	sort.SliceStable(ranked, func(i, j int) bool { return ranked[i].score > ranked[j].score })
+	out := make([]DiscoveryCandidate, 0, len(ranked))
 	for _, r := range ranked {
-		out = append(out,r.candidate)
+		out = append(out, r.candidate)
 	}
 	return out, nil
 }
 
 func (u *U) autopilotTelegramIndexRequest(query string) ([]DiscoveryCandidate, error) {
+	return u.autopilotTelegramIndexRequestArgs(query, jx.M{"query": query, "type": "channel", "sort": "relevance", "limit": 30})
+}
+
+func (u *U) autopilotTelegramIndexRequestArgs(query string, args jx.M) ([]DiscoveryCandidate, error) {
 	req := jx.M{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": jx.M{
-		"name": "find_venues", "arguments": jx.M{"query": query, "type": "channel", "sort": "relevance", "limit": 30},
+		"name": "find_venues", "arguments": args,
 	}}
 	r, err := u.FetchPublic("https://chatcrawler.app/mcp", FetchOpts{
 		Method: "POST", Body: string(jx.Marshal(req)), MaxBytes: 256 << 10, Timeout: 10 * time.Second,
@@ -125,7 +131,7 @@ func (u *U) autopilotTelegramIndexRequest(query string) ([]DiscoveryCandidate, e
 		}
 		return nil, fmt.Errorf("Telegram directory HTTP %d", r.Status)
 	}
-	return autopilotTelegramIndexRankedCandidates(r.Bytes,query,time.Now())
+	return autopilotTelegramIndexRankedCandidates(r.Bytes, query, time.Now())
 }
 
 // Cache only validated public channel identities, not raw directory pages.
@@ -134,8 +140,9 @@ func telegramIndexCacheKey(query string) string {
 	return fmt.Sprintf("telegram_index:v1:%x", sha256.Sum256([]byte(strings.ToLower(strings.Join(strings.Fields(query), " ")))))
 }
 
-// A small optional fallback, not a bulk crawler. Four requests per UTC day
-// across processes, at most one per normalized query. No user credentials
+// A bounded publisher search, not a bulk crawler. 24 requests per UTC day
+// across processes. Successful requests are cached for a day; a failed
+// request may retry in a later 15-minute slot. No user credentials
 // or source contents are sent.
 func (u *U) autopilotTelegramIndex(query string) ([]DiscoveryCandidate, error) {
 	query = strings.Join(strings.Fields(query), " ")
@@ -146,7 +153,13 @@ func (u *U) autopilotTelegramIndex(query string) ([]DiscoveryCandidate, error) {
 	if !leased || !validAutopilotPublicJob(job) {
 		return nil, errors.New("Telegram directory requires an active public worker")
 	}
-	key := telegramIndexCacheKey(query)
+	args := jx.M{"query": query, "type": "channel", "sort": "relevance", "limit": 30}
+	if prepared := preparedTelegramBrowse(job.Topic, query, jx.Int(jx.Unmarshal(job.Checkpoint), "query_turn")); prepared != nil {
+		args = prepared
+	}
+	// Browsing a curated niche must never poison the same words' free search.
+	requestKey := string(jx.Marshal(args))
+	key := telegramIndexCacheKey(requestKey)
 	var cached []DiscoveryCandidate
 	if u.CacheGet(u.Ctx, key, &cached) {
 		return cached, nil
@@ -156,20 +169,35 @@ func (u *U) autopilotTelegramIndex(query string) ([]DiscoveryCandidate, error) {
 		return nil, errors.New("Telegram directory cooldown")
 	}
 	day := now.Format("2006-01-02")
-	id := fmt.Sprintf("telegram_index:%s:%x", day, sha256.Sum256([]byte(strings.ToLower(query))))
-	if err := reserveAutopilotJobBudget(u.Ctx, u.DB, job, id, "server", "telegram_index", now, 1, 4); err != nil {
+	id := fmt.Sprintf("telegram_index:%s:%d:%x", day, now.Unix()/900, sha256.Sum256([]byte(requestKey)))
+	if err := reserveAutopilotJobBudget(u.Ctx, u.DB, job, id, "server", "telegram_index", now, 1, 24); err != nil {
 		return nil, err
 	}
-	out, err := u.autopilotTelegramIndexRequest(query)
+	out, err := u.autopilotTelegramIndexRequestArgs(query, args)
 	if err != nil {
 		// A locally exhausted fetch quota or cancelled worker says nothing
 		// about the health of the external directory.
 		if u.Ctx.Err() == nil && autopilotBudgetError(u.Ctx) == nil && !autopilotSearchFetchCapReached(u.Ctx) {
-			until := max(now.Add(24*time.Hour).Unix(), KV(u.App, u.Ctx, "autopilot_telegram_index_pause_until", int64(0)))
+			// Transient transport errors do not establish a day-long rate limit.
+			// Explicit HTTP 429 above retains the longer provider backoff.
+			until := max(now.Add(15*time.Minute).Unix(), KV(u.App, u.Ctx, "autopilot_telegram_index_pause_until", int64(0)))
 			_ = u.KVSet(u.Ctx, "autopilot_telegram_index_pause_until", until, time.Until(time.Unix(until, 0)))
 		}
 		return nil, err
 	}
 	u.CacheSet(u.Ctx, key, out, 24*time.Hour)
 	return out, nil
+}
+
+// These are explicit retrieval routes for the published collections, not a
+// taxonomy inferred from arbitrary input. Codes come from list_topics.
+func preparedTelegramBrowse(topic, query string, turn int64) jx.M {
+	p := preparedTopicByTitle(topic)
+	if p == nil {
+		return nil
+	}
+	// The complete publication intent is always sent. Catalog topic/niche
+	// labels never replace it, and source ranking happens over actual posts.
+	return jx.M{"query": query, "type": "channel", "language": "ru", "sort": "relevance", "limit": 30,
+		"page": max(int64(0), turn-1) / int64(len(p.Queries)) % 3}
 }

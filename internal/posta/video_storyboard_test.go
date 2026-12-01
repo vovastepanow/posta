@@ -2,6 +2,7 @@ package posta
 
 import (
 	"context"
+	"errors"
 	"math"
 	"os"
 	"os/exec"
@@ -13,6 +14,25 @@ import (
 	"posta/internal/config"
 	"posta/internal/imgx"
 )
+
+func TestAcceptedVideoUsesWorkingPlaybackOrAssessedCopy(t *testing.T) {
+	var tried []string
+	download := func(format string) (string, error) {
+		tried = append(tried, format)
+		if format == "first" {
+			return "", errors.New("CDN unavailable")
+		}
+		return "high.mp4", nil
+	}
+	got := selectAcceptedVideoFile("low.mp4", "first", "second", download, func(path string) bool { return path == "high.mp4" })
+	if got != "high.mp4" || len(tried) != 2 {
+		t.Fatalf("got %q after %v", got, tried)
+	}
+	got = selectAcceptedVideoFile("low.mp4", "first", "second", download, func(string) bool { return false })
+	if got != "low.mp4" {
+		t.Fatalf("incomplete playback copy replaced assessed file: %q", got)
+	}
+}
 
 func TestStoryboardFrameCount(t *testing.T) {
 	for _, tc := range []struct {

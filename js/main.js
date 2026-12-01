@@ -152,7 +152,7 @@ addEventListener('hashchange', openHashTab);
 // A deep link wins on first navigation, but F5 restores the tab the user
 // actually left open (which may differ from the original incoming hash).
 const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
-if (!(isReload && restoreLastTab()) && !openHashTab()) restoreLastTab();
+if (!(isReload && restoreLastTab()) && !openHashTab() && !restoreLastTab()) switchTab('content-tab');
 // Интерфейс доступен сразу; содержимое подбора загружается после регистрации сессии.
 $('app-loading').classList.add('is-done');
 setTimeout(() => $('app-loading')?.remove(), 400);

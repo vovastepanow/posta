@@ -58,6 +58,17 @@ function articleOf(item) {
         cover: a.cover?.src || '', readUrl: safeSourcePostUrl(item) };
 }
 
+// A Telegram link preview is visible content, but is not a photo attachment.
+function linkPreviewOf(item, slides) {
+    const image = String(item?.link_image || '');
+    if (!image || slides.some(slide => slide.image === image || slide.fallbackImage === image)) return null;
+    try {
+        const parsed = new URL(image, location.href);
+        if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) return null;
+        return {image: parsed.href};
+    } catch { return null; }
+}
+
 /** Запись подбора → нормализованный пост: галерея из слайдов, статья, реакции и просмотры из engagement. */
 export function fromRecord(item) {
     const url = safeSourcePostUrl(item);
@@ -93,6 +104,7 @@ export function fromRecord(item) {
         text: plainText(item?.text),
         textHtml: typeof item?.text_html === 'string' ? item.text_html : '',
         media: items,
+        linkPreview: linkPreviewOf(item, slides),
         mediaIncomplete: recordMediaIncomplete(item),
         textIncomplete: Boolean(item?.text_incomplete),
         article: articleOf(item),

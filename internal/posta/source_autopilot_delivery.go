@@ -187,7 +187,7 @@ func (a *App) deliverAutopilotTopicContentMode(ctx context.Context, job *autopil
 	audit := &autopilotDeliveryAudit{owners: map[string]map[string]int{}}
 	ctx = context.WithValue(ctx, autopilotDeliveryAuditKey{}, audit)
 	defer func() {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && preparedReceiver(ctx) == "" {
 			a.saveAutopilotDeliveryAudit(ctx, job, directOnly, audit, resultErr == nil)
 		}
 	}()
@@ -277,7 +277,7 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 	if len(items) == 0 {
 		return nil
 	}
-	rows, err = a.DB.Pool.Query(ctx, `SELECT user_id,topic,posts_per_day,horizon_days FROM source_autopilot_demands WHERE topic_key=$1 AND mode='auto' AND NOT paused AND posts_per_day>0 ORDER BY user_id`, job.TopicKey)
+	rows, err = a.DB.Pool.Query(ctx, `SELECT user_id,topic,posts_per_day,horizon_days FROM source_autopilot_demands WHERE topic_key=$1 AND mode='auto' AND NOT paused AND posts_per_day>0 AND ($2='' OR user_id=$2) ORDER BY user_id`, job.TopicKey, preparedReceiver(ctx))
 	if err != nil {
 		return err
 	}
@@ -304,7 +304,11 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		u := a.User(contextWithAutopilotLease(ctx, job), s.owner, nil)
+		subscriberCtx := ctx
+		if preparedReceiver(ctx) == "" {
+			subscriberCtx = contextWithAutopilotLease(ctx, job)
+		}
+		u := a.User(subscriberCtx, s.owner, nil)
 		count := func(reason string, n int) { autopilotDeliveryAuditCount(ctx, s.owner, reason, n) }
 		count("sources_considered", 1)
 		count("saved_rows_considered", len(items))

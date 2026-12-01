@@ -82,7 +82,7 @@ func autopilotCitationSources(text, parent string, telegram, vk, youtube bool) [
 // The queue is bounded per topic and per day. Repeated links do not reset a
 // previously rejected source, technical cooldown, or manual exclusion.
 func (a *App) autopilotConsumeCitations(ctx context.Context, job *autopilotJob) error {
-	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope {
+	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || IsPreparedTopic(job.Topic) {
 		return nil
 	}
 	telegram, vk, youtube := a.TBool("search_telegram"), a.TBool("search_vk"), a.TBool("search_youtube")

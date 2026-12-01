@@ -28,7 +28,7 @@ func (a *App) autopilotQueueSourceReaudit(ctx context.Context, job *autopilotJob
 				evidence=s.evidence || '{"review_policy_v3_scheduled":true}'::jsonb
 			WHERE s.scope=$1 AND s.topic_key=$2 AND s.checked_at>0
 			AND s.state IN ('candidate','probation','active','cooldown','rejected')
-			AND s.reason<>'source_identity_recovered'
+			AND s.reason NOT IN ('source_identity_recovered','publisher_plan_rebuild')
 			AND NOT (s.evidence ? 'review_policy_v3_scheduled')
 			AND NOT (s.evidence ? 'review_policy_v3_checked')
 			AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o
@@ -61,36 +61,7 @@ func (a *App) autopilotReviewShadowCandidates(ctx context.Context, job *autopilo
 	ctx = withAutopilotAssessmentProbe(ctx)
 	u := a.User(ctx, "", nil)
 	return a.autopilotReviewShadowCandidatesWith(ctx, job, limit, a.TInt("autopilot_preliminary_score"),
-		func(feed string) FetchResultURL {
-			if platform, id, _, ok := autopilotSourceParts(feed); ok {
-				switch platform {
-				case PlatformTelegram:
-					return autopilotReadListing("https://t.me/s/"+id, BrowserUA, u.RSSGet)
-				case PlatformVK:
-					return autopilotReadListing("https://vk.com/"+id, BrowserUA, u.RSSGet)
-				case PlatformOK:
-					return autopilotReadListing(okGroupURL(id), BrowserUA, u.RSSGet)
-				case PlatformTikTok:
-					return u.autopilotTikTokListing(id)
-				}
-			}
-			if autopilotPublicRedditFeed(feed) {
-				return u.RSSGet("https://www.reddit.com/r/"+redditSourceName(feed)+"/new.json?limit=25", rssMaxBytes, 15*time.Second, HTTPUA)
-			}
-			if _, ok := autopilotMastodonFeed(feed); ok {
-				return u.autopilotMastodonListing(feed)
-			}
-			if host, id := osnovaTimelineSource(feed); host != "" {
-				return u.RSSGet(osnovaTimelineURL(host, id), rssMaxBytes, 15*time.Second, HTTPUA)
-			}
-			if id := RutubeChannelID(feed); id != "" {
-				return u.RSSGet("https://rutube.ru/api/video/person/"+id+"/?page=1&format=json", rssMaxBytes, 15*time.Second, HTTPUA)
-			}
-			if pikabuCommunityURL(feed) != "" {
-				return u.RSSGet(feed, rssMaxBytes, 15*time.Second, BrowserUA)
-			}
-			return autopilotReadRSS(feed, u.RSSGet)
-		}, u.autopilotEvaluateSource,
+		u.readPublisherListing, u.autopilotEvaluateSource,
 		func(ctx context.Context, source string, posts []jx.M) error {
 			return a.assessAutopilotPublicPosts(ctx, job, source, posts)
 		}, a.autopilotSourcePolicy())
@@ -289,9 +260,9 @@ func (a *App) autopilotReviewShadowCandidatesWith(ctx context.Context, job *auto
 			feed = source
 		}
 		at := time.Now()
-		// Only initial candidate reviews reuse public listings. Established
-		// sources and explicit rechecks always obtain a new observation.
-		reuse := job.Scope == autopilotAutoScope && state == "candidate" && !row.reaudit && !row.freshRecheck
+		// A bounded continuation may reuse its listing without recording a
+		// new collection pass. Explicit rechecks always fetch a new observation.
+		reuse := job.Scope == autopilotAutoScope && (state == "candidate" || row.reason == "review_batch_pending") && !row.reaudit && !row.freshRecheck
 		res, reused := a.autopilotReviewListing(source, feed, reuse, fetch)
 		if err := autopilotBudgetError(ctx); err != nil {
 			return err
@@ -669,6 +640,10 @@ func (a *App) autopilotReviewShadowCandidatesWith(ctx context.Context, job *auto
 					continue
 				}
 				reason = why
+				if IsPreparedTopic(job.Topic) && autopilotPostAuditBatchPending(trace) {
+					reason = "review_batch_pending"
+					nextCheck = at.Add(2 * time.Minute)
+				}
 			}
 		}
 		// Retry inconclusive model assessments sooner than the normal source
