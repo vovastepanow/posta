@@ -187,6 +187,17 @@ func (a *App) reconcileAutopilotMode(ctx context.Context, enabled bool, mode, sc
 				return err
 			}
 		}
+		if warmEnabled {
+			// A subscription and a public shelf share one job. Restore the shelf's
+			// refill deadline if the subscriber scheduler previously postponed it.
+			if _, err := tx.Exec(ctx, `UPDATE source_autopilot_jobs j SET next_run_at=greatest($3,p.checked_at+300)
+				FROM public_warm_profiles p WHERE p.topic_key=j.topic_key AND p.enabled AND p.start_after<=$3
+				AND p.checked_at>0 AND p.ready_count<least(50,p.target)
+				AND j.scope=$1 AND j.kind=$2 AND j.enabled AND j.demand_active AND j.lease_until<=$3
+				AND j.last_error='' AND j.next_run_at>greatest($3,p.checked_at+300)`, scope, kind, now()); err != nil {
+				return err
+			}
+		}
 		if enabled {
 			if err := autopilotScheduleIdleFullRechecks(ctx, tx, scope, kind, mode); err != nil {
 				return err
@@ -216,8 +227,12 @@ func (a *App) reconcileAutopilotMode(ctx context.Context, enabled bool, mode, sc
 		if enabled {
 			paidLimitMicro := int64(min(0.10, a.TFloat("autopilot_paid_daily_usd"))*1000000 + 0.5)
 			if paidLimitMicro > 0 {
+				publisherCap := int64(64)
+				if a.LLM != nil {
+					publisherCap = publisherIntentAllowance(a.LLM.Settings().FreeDailyLimit)
+				}
 				if _, err := tx.Exec(ctx, `UPDATE source_autopilot_jobs j
-					SET next_run_at=LEAST(j.next_run_at,$3)
+					SET next_run_at=LEAST(j.next_run_at,$3),checkpoint=j.checkpoint || '{"publisher_quota_recovered_v1":true}'::jsonb
 					WHERE j.scope=$1 AND j.kind=$2 AND j.enabled AND j.demand_active
 					AND j.lease_until <= extract(epoch FROM clock_timestamp())::bigint
 					AND j.last_error=$4 AND j.next_run_at>$3
@@ -228,7 +243,10 @@ func (a *App) reconcileAutopilotMode(ctx context.Context, enabled bool, mode, sc
 						AND resource='public_fetch' AND day=(now() AT TIME ZONE 'UTC')::date),0) >= 1000
 					OR COALESCE((SELECT used FROM source_autopilot_budget
 						WHERE scope=(CASE WHEN j.scope='public:shadow' THEN 'public' ELSE j.scope END)||':'||j.topic_key
-						AND resource='llm_attempt' AND day=(now() AT TIME ZONE 'UTC')::date),0) >= 500)
+						AND resource='llm_attempt' AND day=(now() AT TIME ZONE 'UTC')::date),0) >= 500
+     OR (j.scope='public' AND j.kind='auto_discovery' AND NOT (j.checkpoint ? 'publisher_quota_recovered_v1')
+      AND EXISTS(SELECT 1 FROM source_autopilot_budget WHERE scope='server' AND resource='publisher_retrieval_rerank'
+      AND day=(now() AT TIME ZONE 'UTC')::date AND used >= $10)))
 					AND COALESCE((SELECT used FROM source_autopilot_budget
 						WHERE scope=(CASE WHEN j.scope='public:shadow' THEN 'public' ELSE j.scope END)||':'||j.topic_key
 						AND resource='public_fetch' AND day=(now() AT TIME ZONE 'UTC')::date),0) < $5
@@ -247,7 +265,7 @@ func (a *App) reconcileAutopilotMode(ctx context.Context, enabled bool, mode, sc
 					scope, kind, time.Now().Add(15*time.Second).Unix(), errAutopilotBudgetExhausted.Error(),
 					a.TInt("autopilot_fetch_topic_daily"), a.TInt("autopilot_fetch_server_daily"),
 					a.TInt("autopilot_model_topic_daily"), a.TInt("autopilot_model_server_daily"),
-					paidLimitMicro); err != nil {
+					paidLimitMicro, publisherCap); err != nil {
 					return err
 				}
 			}
@@ -427,7 +445,11 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 	paidLimit := min(0.10, a.TFloat("autopilot_paid_daily_usd"))
 	sm, tm, sf, tf := a.TInt("autopilot_model_server_daily"), a.TInt("autopilot_model_topic_daily"), a.TInt("autopilot_fetch_server_daily"), a.TInt("autopilot_fetch_topic_daily")
 	if job.WarmOnly {
-		paidLimit = 0
+		if a.LLM.Settings().PaidPostAnalysis {
+			ctx = llm.WithFreeDiscovery(ctx)
+		} else {
+			paidLimit = 0
+		}
 		wm, wt, wf, wft := publicWarmBudget(sm, tm, sf, tf, a.LLM.Settings().FreeDailyLimit)
 		ctx = withAutopilotWarmBudget(ctx, wm, wt, wf, wft)
 	} else {
@@ -450,8 +472,8 @@ func (a *App) runNextAutopilotKind(ctx context.Context, kind string) {
 	}
 	if job.WarmOnly || (kind == autopilotAutoKind && a.TBool("public_warmup_enabled")) {
 		if supply, supplyErr := a.refreshPublicWarmSupply(ctx, job); supplyErr == nil {
-			if job.WarmOnly {
-				nextInterval = publicWarmInterval(supply.Ready, supply.Target)
+			if supply.Target > 0 {
+				nextInterval = min(nextInterval, publicWarmInterval(supply.Ready, supply.Target))
 			}
 		} else if !errors.Is(supplyErr, errAutopilotLeaseLost) && ctx.Err() == nil {
 			log.Printf("public warmup supply: %v", supplyErr)

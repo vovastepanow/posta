@@ -64,7 +64,7 @@ func (a *App) rerankPublisherCorpus(ctx context.Context, topic, query string, it
 	}
 	limit := int64(64)
 	if a.publisherAuditOllama == "" {
-		limit = min(limit, int64(a.LLM.Settings().FreeDailyLimit)/10)
+		limit = publisherIntentAllowance(a.LLM.Settings().FreeDailyLimit)
 	}
 	for len(pending) > 0 {
 		batch := pending[:min(len(pending), batchSize)]
@@ -74,7 +74,7 @@ func (a *App) rerankPublisherCorpus(ctx context.Context, topic, query string, it
 			documents = append(documents, jx.M{"id": id, "posts": items[i].Documents})
 		}
 		if limit <= 0 {
-			return ranked, errors.New("publisher intent budget disabled")
+			return ranked, errPublisherIntentAllowance
 		}
 		if err := a.reservePublisherIntentCall(ctx, limit); err != nil {
 			return ranked, err
@@ -269,12 +269,23 @@ func (a *App) UsePublisherAuditOllama(ctx context.Context, model string) error {
 	return nil
 }
 
+// A publisher-only allowance cannot exhaust the post collector's allowance.
+var errPublisherIntentAllowance = errors.New("исчерпан лимит проверки авторов")
+
+func publisherIntentAllowance(freeDaily int) int64 {
+	return min(int64(64), int64(freeDaily)/10)
+}
+
 func (a *App) reservePublisherIntentCall(ctx context.Context, limit int64) error {
 	if a.publisherAuditOllama != "" {
 		return nil
 	} // local inference consumes no external free quota
 	if job, ok := ctx.Value(autopilotLeaseContextKey{}).(*autopilotJob); ok {
-		return reserveAutopilotJobBudget(ctx, a.DB, job, randHex(16), "server", "publisher_retrieval_rerank", time.Now(), 1, limit)
+		err := reserveAutopilotJobBudget(ctx, a.DB, job, randHex(16), "server", "publisher_retrieval_rerank", time.Now(), 1, limit)
+		if errors.Is(err, errAutopilotBudgetExhausted) {
+			return errPublisherIntentAllowance
+		}
+		return err
 	}
 	return reserveAutopilotBudget(ctx, a.DB, randHex(16), "server", "publisher_retrieval_rerank", time.Now(), 1, limit)
 }

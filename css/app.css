@@ -92,8 +92,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: #8a7100; }
 
 
 /* ---- Шапка, вкладки, панели ---- */
-.debug-toggle { padding: 3px 8px; font-family: var(--font-ui); border: 1px dashed var(--line-strong); border-radius: 999px; background: transparent; color: var(--faint); font-size: 11px; }
-.debug-toggle[aria-pressed="true"] { border-style: solid; border-color: var(--accent); background: var(--surface-3); color: var(--text); }
 /* Тема поиска: кнопка в стиле вкладки и выпадающий список всех тем */
 
 
@@ -111,7 +109,6 @@ input[type="checkbox"], input[type="radio"] { accent-color: #8a7100; }
 .tab-inactive-bar { position: sticky; top: 0; z-index: 900; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--line-strong); background: var(--surface-3); font-size: 14px; }
 .tab-inactive-bar button { padding: 6px 14px; border: 1px solid var(--accent); border-radius: 5px; background: var(--accent); color: var(--accent-text); }
 body.tab-inactive .app-main { opacity: 0.45; pointer-events: none; }
-.debug-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; box-sizing: border-box; width: min(100%, 640px); margin: 0 0 20px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--muted); font-size: 13px; }
 
 
 
@@ -121,7 +118,6 @@ body.tab-inactive .app-main { opacity: 0.45; pointer-events: none; }
 /* Плашка статуса: серая «Ожидание», в эфире красная «● В ЭФИРЕ»; текст статуса задаёт JS */
 #activity-console-status { margin-left: 0; padding: 3px 8px; border-radius: 4px; background: var(--surface-3); color: var(--muted); font: 700 11px/1.2 var(--font-ui); }
 .console-title { font: 16px/1 var(--font-ui); }
-#debug-toggle { margin-left: auto; }
 .activity-console-log { position: relative; flex: 1; min-height: 0; }
 .activity-console-follow { position: absolute; z-index: 2; right: 14px; bottom: 12px; padding: 8px 12px; border: 1px solid #62656f; border-radius: 999px; background: #343740; color: #fffdf7; box-shadow: 0 3px 12px rgba(0, 0, 0, .3); font: 600 12px/1.2 var(--font-ui); }
 .activity-console-follow:hover { background: #454954; }
@@ -186,10 +182,10 @@ body.tab-inactive .app-main { opacity: 0.45; pointer-events: none; }
 .model-panel button:disabled { opacity: 0.78; }
 
 /* ---- Кнопки: основное действие — белая, второстепенное — тёмная с рамкой ---- */
-.primary-button, .secondary-button, .refresh-button, .danger-button, .topic-row button, .debug-banner button, .database-record-actions button {
+.primary-button, .secondary-button, .refresh-button, .danger-button, .topic-row button, .database-record-actions button {
     min-height: 40px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface-2); font-size: 13px; font-weight: 600; transition: background 0.15s, border-color 0.15s;
 }
-.secondary-button:hover, .refresh-button:hover, .debug-banner button:hover, .database-record-actions button:hover { border-color: rgba(124, 92, 255, .5); background: var(--surface-3); }
+.secondary-button:hover, .refresh-button:hover, .database-record-actions button:hover { border-color: rgba(124, 92, 255, .5); background: var(--surface-3); }
 .primary-button, .topic-row button { border: 0; background: linear-gradient(90deg, #7c5cff, #c86bff); color: #ffffff; box-shadow: 0 8px 26px rgba(124, 92, 255, .45); font-weight: 600; }
 .primary-button:hover:not(:disabled), .topic-row button:hover:not(:disabled) { box-shadow: 0 10px 30px rgba(124, 92, 255, .6); }
 .primary-button:active:not(:disabled), .topic-row button:active:not(:disabled) { transform: none; box-shadow: none; }

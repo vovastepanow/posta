@@ -252,6 +252,10 @@ func (a *App) assessAutopilotPublicPosts(ctx context.Context, job *autopilotJob,
 			entry["outcome"] = "public_content_excluded"
 			continue
 		}
+		if PostItemHasMedia(post) && PostIsAdvertisement(post) {
+			entry["outcome"] = "local_ad_or_spam"
+			continue
+		}
 		if textArticle := autopilotTextArticleAlternative(source, post, u.TopicsAcceptText([]string{job.Topic})); textArticle != nil {
 			post = textArticle
 			entry["representation"] = "article_text_without_unverified_media"

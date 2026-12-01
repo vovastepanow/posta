@@ -155,7 +155,7 @@ func (a *App) deliverAutopilotTopicContentMode(ctx context.Context, job *autopil
 			SELECT r.source_id,false AS direct,CASE WHEN s.state='active' THEN 1 ELSE 2 END AS priority,max(r.published_at) AS newest
 			FROM source_autopilot_content_results r
 			JOIN source_autopilot_sources s ON s.scope=r.scope AND s.topic_key=r.topic_key AND s.source_id=r.source_id
-			WHERE r.scope=$1 AND r.topic_key=$2 AND s.state IN ('probation','active')
+			WHERE r.scope=$1 AND r.topic_key=$2 AND ` + deliverableFeedSourceSQL + `
 			AND r.published_at >= $5 AND r.policy_version=$4
 			AND r.assessed_at >= COALESCE((s.evidence->>'full_recheck_at')::bigint,0)
 			AND ` + autopilotCurrentContentRevisionSQL + `
@@ -401,7 +401,7 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 				post["source"] = SourceDisplayName(platform, id)
 			}
 			text := AnalysisText(post)
-			if (!isImage && !isVideo && text == "") || u.contentAdmissionReason(analysis, post, s.topic, text) != "" {
+			if (!isImage && !isVideo && text == "") || !u.preparedShelfMatches(s.topic, post, analysis) || u.contentAdmissionReason(analysis, post, s.topic, text) != "" {
 				count("content_admission_failed", 1)
 				continue
 			}
@@ -410,6 +410,9 @@ func (a *App) deliverAutopilotSourceContent(ctx context.Context, job *autopilotJ
 				format = "text"
 			}
 			rec := analysisRecord(analysis, post, s.topic, format)
+			if IsPreparedTopic(s.topic) {
+				rec["prepared_public_result"] = true
+			}
 			if !isImage && !isVideo {
 				rec["image_local"] = ""
 				rec["phash"], rec["image"], rec["images"], rec["captions"] = "", "", []any{}, []any{text}

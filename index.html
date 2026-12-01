@@ -26,13 +26,13 @@
 <style>html,body{background:#101116;color:#f3f3f5;color-scheme:dark;margin:0}</style>
 <link rel="preload" href="fonts/Rubik-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/shell.css?v=fast-widgets-2">
-<link rel="stylesheet" href="css/app.css?v=prepared-picker-1">
+<link rel="stylesheet" href="css/app.css?v=remove-demo-1">
 <link rel="stylesheet" data-app-style="css/app-dialogs.css?v=style-split-1" media="not all">
 <link rel="stylesheet" data-app-style="css/app-calendar.css?v=style-split-1" media="not all">
-<link rel="stylesheet" data-app-style="css/app-components.css?v=post-preview-evidence-6" media="not all">
+<link rel="stylesheet" data-app-style="css/app-components.css?v=remove-demo-10" media="not all">
 <link rel="stylesheet" data-app-style="css/home.css?v=content-pipeline-3" media="not all">
-<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=diagnostics-1","./js/content.js":"./js/content.js?v=prepared-picker-1"}}</script>
-<script type="module" src="js/public-entry.js?v=clean-header-1"></script>
+<script type="importmap">{"imports":{"./js/account.js":"./js/account.js?v=remove-demo-1","./js/account-billing.js":"./js/account-billing.js?v=remove-demo-1","./js/content.js":"./js/content.js?v=remove-demo-1","./js/post-view.js":"./js/post-view.js?v=post-media-3","./js/card.js":"./js/card.js?v=post-source-2","./js/core.js":"./js/core.js?v=remove-demo-1","./js/publication-client.js":"./js/publication-client.js?v=remove-demo-1","./js/source-autopilot.js":"./js/source-autopilot.js?v=remove-demo-1","./js/admin-control.js":"./js/admin-control.js?v=admin-layout-1"}}</script>
+<script type="module" src="js/public-entry.js?v=remove-demo-1"></script>
 <script>document.documentElement.classList.add('auth-pending');setTimeout(() => {document.documentElement.classList.remove('auth-pending');document.getElementById('app-loading')?.classList.add('is-done');},20000);</script>
 <style>.auth-pending #public-auth{visibility:hidden}.auth-pending #app-loading{display:flex!important}.auth-pending #app-loading.is-done{display:none!important}</style>
 <link rel="stylesheet" href="css/server-version.css?v=1">
@@ -97,7 +97,7 @@
     </header>
 
 <section id="activity-console" class="activity-console owner-only" aria-label="Журнал приложения">
-  <div class="activity-console-header"><span class="console-indicator"></span><span class="console-title">Сводка</span><span id="activity-console-status">ничего не делается</span><button id="debug-toggle" class="debug-toggle" type="button" aria-pressed="false">🐞 Демо</button><button id="console-toggle" class="console-toggle" type="button" aria-expanded="true" aria-label="Свернуть журнал" title="Свернуть журнал">—</button></div>
+  <div class="activity-console-header"><span class="console-indicator"></span><span class="console-title">Сводка</span><span id="activity-console-status">ничего не делается</span><button id="console-toggle" class="console-toggle" type="button" aria-expanded="true" aria-label="Свернуть журнал" title="Свернуть журнал">—</button></div>
   <div class="activity-console-log">
     <div id="activity-track" class="activity-console-output" role="log" aria-live="polite"></div>
     <button id="activity-console-follow" class="activity-console-follow" type="button" aria-label="Прокрутить к последним записям" title="К последним записям" hidden>↓ К новым</button>
@@ -125,10 +125,7 @@
 </div>
 
 
-<div id="debug-banner" class="debug-banner" hidden>
-  <span>ДЕМО-РЕЖИМ: данные хранятся только в этой сессии и не сохраняются в файлы проекта</span>
-  <button id="debug-reset-button" type="button">Сбросить демо</button>
-</div>
+
 
 <div class="shared-layout" id="shared-layout">
 <div class="shared-content">
@@ -214,8 +211,7 @@
       <div class="info">
         <span id="item-rating" class="badge">0%</span>
         <div class="card-head">
-          <div id="item-source" class="source-text">Источник: —</div>
-          <div id="item-date" class="source-text" hidden></div>
+          <div id="item-quality" class="source-text"></div>
           <div id="item-geo" class="source-text" hidden></div>
         </div>
         <div class="card-chips">
@@ -223,7 +219,6 @@
           <span id="item-relevance" class="relevance-badge">По теме: —</span>
           <div id="item-tags" class="tag-row" aria-label="Метки ИИ: о чём запись" hidden></div>
         </div>
-        <a id="item-source-link" class="source-post-link" target="_blank" rel="noopener noreferrer" hidden>Открыть исходный пост ↗</a>
         <details id="item-ai" class="card-ai">
           <summary>Почему ИИ выбрал</summary>
           <div class="item-ai-note"><strong>Объяснение ИИ:</strong> <span id="item-why-text"></span></div>
@@ -538,16 +533,19 @@
         <span class="account-muted">Останавливает сборщики контента всех пользователей и общий сбор источников, выгружает модели из видеопамяти. Чтобы снова работать, обновите страницу.</span></div>
       <p id="admin-control-note" class="account-muted" role="status"></p>
     </div>
-    <div class="account-card">
+    <div class="account-card admin-ua-card">
       <h3>Украинский контент</h3>
       <label class="check-chip"><input id="admin-ua-on" type="checkbox"><span class="check-box" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span><span>Фильтровать украинский контент</span></label>
       <p class="account-muted">Источники из Украины и посты на украинском не попадают в сбор, автоподбор, «Предложку», публикацию и Keep or Skip. Действует на весь сервер. Выключение ничего не удаляет — скрытое снова появится.</p>
       <p id="admin-ua-state" class="account-muted" role="status"></p>
-      <label><span>Домены (по одному в строке)</span><textarea id="admin-ua-domains" rows="6"></textarea></label>
-      <label><span>Источники (по одному в строке, как telegram:имя)</span><textarea id="admin-ua-sources" rows="3"></textarea></label>
+      <div class="admin-ua-fields">
+        <label><span>Домены <small>по одному в строке</small></span><textarea id="admin-ua-domains" rows="6" spellcheck="false"></textarea></label>
+        <label><span>Источники <small>по одному в строке, например telegram:имя</small></span><textarea id="admin-ua-sources" rows="6" spellcheck="false"></textarea></label>
+      </div>
       <div class="admin-action"><button id="admin-ua-save" class="primary-button" type="button">Сохранить список</button></div>
-      <h3>Заблокированные источники</h3>
-      <div id="admin-ua-blocked" class="account-muted"></div>
+      <div class="admin-ua-blocked-section"><h3>Заблокированные источники</h3>
+        <div id="admin-ua-blocked" class="account-muted"></div>
+      </div>
       <p id="admin-ua-note" class="account-muted" role="status"></p>
     </div>
   </section>
@@ -598,6 +596,7 @@
       <label class="check-chip"><input id="admin-llm-fast-only" type="checkbox"><span class="check-box" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span><span>Только быстрая локальная модель (слабая видеокарта, без облака)</span></label>
       <label class="check-chip"><input id="admin-llm-free-only" type="checkbox" checked><span class="check-box" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span><span>Показывать только бесплатные модели OpenRouter</span></label>
       <div id="admin-llm-roles" class="llm-roles"></div>
+      <label><input id="admin-llm-paid-posts" type="checkbox"> Платный Nemotron для анализа отобранных постов</label>
       <label><span>Дневной бюджет на платные модели, $</span><input id="admin-llm-budget" type="number" min="0" max="50" step="0.01"></label>
       <input id="admin-llm-free-limit" type="hidden">
       <p class="account-muted">Суточный лимит бесплатных моделей определяет OpenRouter. При его исчерпании приложение периодически повторяет запрос.</p>
@@ -653,7 +652,7 @@
         <label><span>Имя (необязательно)</span><input id="admin-proxy-name" type="text" maxlength="120" placeholder="Россия"></label>
         <label><span>Адреса, по одному на строку</span><textarea id="admin-proxy-urls" required rows="4" autocomplete="off" spellcheck="false" placeholder="http://user:pass@host:port&#10;socks5://host:port"></textarea></label>
         <div id="admin-proxy-role"></div>
-      <div id="admin-proxy-scopes"></div>
+        <div class="proxy-scope-field"><span>Площадки</span><div id="admin-proxy-scopes"></div></div>
         <div class="proxy-actions"><button type="submit" class="primary-button">Добавить</button></div>
       </form>
       <p id="admin-proxy-note" class="account-muted" role="status"></p>

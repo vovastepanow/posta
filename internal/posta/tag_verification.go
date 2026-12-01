@@ -121,9 +121,11 @@ func (u *U) completeVideoEditorialEvidence(item jx.M, localVideo, topic string) 
 		(localVideo == "" && len(ContentGallery(item)) <= 1) {
 		return ""
 	}
-	result := jx.M{}
-	u.applyVideoClassification(result, item, localVideo, PostCaptionForAI(item), false)
-	if jx.Bool(result, "tags_classification_pending") || len(u.contentSafetyTags(result["tags"])) > 0 {
+	if len(ContentGallery(item)) > 1 {
+		return u.completeAlbumVideoEditorialEvidence(item, topic)
+	}
+	tags, unsafe := u.describePublicVideoFile(localVideo, PostCaptionForAI(item), true)
+	if unsafe || tags == nil {
 		return ""
 	}
 	return u.completePublicMediaEvidence(item)
@@ -148,7 +150,7 @@ func (u *U) completeAlbumVideoEditorialEvidence(item jx.M, topic string) string 
 		}
 		u.publicMediaDescriptions = nil
 		u.classificationErr = nil
-		tags, unsafe := u.classifyPublicVideoFile(u.MediaPath(local), PostCaptionForAI(item))
+		tags, unsafe := u.describePublicVideoFile(u.MediaPath(local), PostCaptionForAI(item), true)
 		if unsafe || tags == nil || len(u.publicMediaDescriptions) != 1 {
 			return ""
 		}

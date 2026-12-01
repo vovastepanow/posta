@@ -1,4 +1,4 @@
-import { $, api, ask, DEBUG_MODE, el, log, pluralRu } from './core.js';
+import { $, api, ask, el, log, pluralRu } from './core.js';
 import { formatDate, table, status, busy } from './account-ui.js';
 
 // ---- Тариф, баланс в рублях и приглашения ----
@@ -126,7 +126,7 @@ export function initializeBilling() {
 export async function consumeReferralLink() {
     const url = new URL(location.href);
     const code = url.searchParams.get('ref');
-    if (!code || DEBUG_MODE) return;
+    if (!code) return;
     url.searchParams.delete('ref');
     history.replaceState(null, '', url);
     try {

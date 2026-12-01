@@ -13,7 +13,7 @@ import (
 // JokePresent — «есть ли шутка, понятная без додумывания» (вероятность «да» ≥ JokeYesMin). Нет ответа — не подтверждена.
 func (u *U) JokePresent(img []byte, private bool) bool {
 	seed := config.AnalysisSeed
-	r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleJudge, Prompt: u.prompt("joke", nil),
+	r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleJudge, EditorialPost: true, Prompt: u.prompt("joke", nil),
 		Images: [][]byte{img}, MaxTokens: 4, Temperature: 0, Seed: &seed, Logprobs: true, TopLogprobs: 10, UserID: u.ID, Private: private})
 	if err != nil {
 		return false
@@ -73,12 +73,12 @@ func (u *U) AnalyzeContentWithVision(images [][]byte, caption string, h History,
 	var lastErr error
 	for _, at := range attempts {
 		seed := config.AnalysisSeed
-		r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleAnalysis, Prompt: prompt, Images: encoded, Schema: u.contentAnalysisSchemaForTopic(query, topic),
+		r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleAnalysis, EditorialPost: true, Prompt: prompt, Images: encoded, Schema: u.contentAnalysisSchemaForTopic(query, topic),
 			MaxTokens: at.tokens, Temperature: 0, Seed: &seed, Think: at.think, UserID: u.ID, Topic: topic, Private: private,
 			OnThinking: u.thinkingLogger()})
 		if err == nil {
 			a := llm.DecodeJSON(r.Text)
-			if u.validEditorialVerdict(a) && (query == "" || validModelPercent(a["query_match"])) {
+			if u.validEditorialVerdict(a) && (!u.openProfilesEnabled() || validPreparedFormatVerdict(topic, a)) && (query == "" || validModelPercent(a["query_match"])) {
 				result := u.finishAnalysis(a, topic, query, video != nil || PostItemHasVideo(item), encoded[0], private, r.Model)
 				tagCaption := caption
 				if text := PostCaptionForAI(item); text != "" {
@@ -132,7 +132,7 @@ func (u *U) finishAnalysis(a jx.M, topic, query string, isVideo bool, firstImage
 	}
 	evidence := trimRunes(strings.TrimSpace(llm.StripCJK(jx.Str(a, "evidence"))), config.AnalysisEvidenceMax)
 	rel := llm.ClampScore(jx.Float(a, "relevance"))
-	if a["topic_match"] == false {
+	if a["topic_match"] == false || a["prepared_format"] == noPreparedFormat {
 		rel = min(rel, 30)
 	}
 	if evidence == "" { // жёсткое правило: без цитаты оценка не выше QualityNoEvidenceCap
@@ -153,7 +153,7 @@ func (u *U) finishAnalysis(a jx.M, topic, query string, isVideo bool, firstImage
 		rel = min(rel, config.JokeNoCap)
 	}
 	return jx.M{"description": analysisDescription(a), "why_relevant": analysisExplanation(a, evidence), "format": format,
-		"tags": u.contentAnalysisTags(topic, a["tags"], a["safety"]), "quote": a["quote"] == true, "entity": ContentEntityClean(a["entity"]), "geo": GeoFromAnalysis(a), "evidence": evidence, "joke": trimRunes(llm.StripCJK(jx.Str(a, "joke")), config.AnalysisEvidenceMax), "meme_kind": jx.Str(a, "meme_kind"), "relevance": rel, "model_relevance": a["relevance"], "topic_match": a["topic_match"], "rating": nil,
+		"tags": u.contentAnalysisTags(topic, a["tags"], a["safety"]), "quote": a["quote"] == true, "entity": ContentEntityClean(a["entity"]), "geo": GeoFromAnalysis(a), "evidence": evidence, "joke": trimRunes(llm.StripCJK(jx.Str(a, "joke")), config.AnalysisEvidenceMax), "meme_kind": jx.Str(a, "meme_kind"), "relevance": rel, "prepared_format": a["prepared_format"], "model_relevance": a["relevance"], "topic_match": a["topic_match"], "rating": nil,
 		"ukraine": a["ukraine"] == true, "advertising": a["advertising"], "subtopic": nil, "subtopic_p": nil, "model": model, "interest": a["interest"], "practical_value": a["practical_value"], "specificity": a["specificity"]}
 }
 

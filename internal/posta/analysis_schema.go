@@ -62,7 +62,7 @@ func ContentAnalysisSchema(query string, humor bool) jx.M {
 // topics. Global schemas and previously cached analyses remain compatible.
 func (u *U) contentAnalysisSchemaForTopic(query, topic string) jx.M {
 	if u.openProfilesEnabled() {
-		return openAnalysisSchema(ContentAnalysisSchema("", false))
+		return preparedFormatSchema(openAnalysisSchema(ContentAnalysisSchema("", false)), topic)
 	}
 	schema := ContentAnalysisSchema(query, u.TopicIsHumor(topic))
 	if u.professionalValueTopic(topic) {
@@ -94,7 +94,7 @@ func (u *U) textBatchSchemaForTopic(query, topic string) jx.M {
 	}
 	schema := TextBatchSchema("", false)
 	array := jx.Map(jx.Map(schema, "properties"), "items")
-	openAnalysisSchema(jx.Map(array, "items"))
+	preparedFormatSchema(openAnalysisSchema(jx.Map(array, "items")), topic)
 	return schema
 }
 

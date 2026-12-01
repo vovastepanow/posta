@@ -3,7 +3,7 @@
 import { $, COUNT, VIDEO_ICON, api, el, formatAgo } from './core.js';
 import { openViewerGallery, videoPageFor } from './viewer.js';
 import { loadImage, pageCheck, videoProgress, watchVideo } from './video-pending.js';
-import { articleCover, articleMeta, siteBadge } from './card.js';
+import { articleCover, siteBadge } from './card.js';
 import { blockNode } from './article.js';
 import { analyzePost, needsFetch } from './post-adapters.js';
 import { openTelegramAuth } from './account.js';
@@ -219,9 +219,9 @@ function overlayContext(post) {
 /** Встроенный просмотрщик (лист поста в чужой контейнер, например «Подбор»): без оверлея, ‹ ›, клавиш и ловушки фокуса.
  *  opts: actions(post) — кнопки; zoom: {onPost, postCheck} — зум картинок и видео с кнопкой редактора как в «Подборе»;
  *  watchPending — докачка видео ведётся здесь (иначе место вызова следит само); link, stats — ссылка и статистика, если их показывает место вызова. */
-export function renderPostSheet(container, post, { actions = () => [], zoom = null, watchPending = true, link = true, stats = true, big = false, onVideoRetry = null } = {}) {
+export function renderPostSheet(container, post, { actions = () => [], zoom = null, watchPending = true, link = true, stats = true, big = false, selectionReason = true, onVideoRetry = null } = {}) {
     const lifecycle = beginSheet(container);
-    const ctx = { actions, zoom, watchPending, link, stats, sourceUrl: post.url || '', onVideoRetry, lifecycle };
+    const ctx = { actions, zoom, watchPending, link, stats, selectionReason, sourceUrl: post.url || '', onVideoRetry, lifecycle };
     container.classList.add('is-embedded');
     if (layoutOf(post) === 'article') container.replaceChildren(articleBlock(post, ctx));
     else container.replaceChildren(el('article', { className: 'pv-read pv-embedded' }, ...sideBlocks(post, { big, ctx })));
@@ -233,7 +233,7 @@ function sideBlocks(post, { big = false, ctx = overlayContext(post) } = {}) {
     const blocks = [sourceRow(post), post.media?.length ? mosaicBlock(post.media, ctx) : null, linkPreviewBlock(post, ctx), textBlock(post, big)];
     if (post.poll) blocks.push(pollBlock(post.poll));
     if (ctx.stats) blocks.push(statsRow(post), insightBlock(post));
-    blocks.push(selectionReasonBlock(post), actionsBar(post, ctx.actions), ctx.link ? linkRow(post) : null);
+    blocks.push(ctx.selectionReason === false ? null : selectionReasonBlock(post), actionsBar(post, ctx.actions), ctx.link ? linkRow(post) : null);
     return blocks.filter(Boolean);
 }
 
@@ -289,7 +289,7 @@ function youtubeTile(m, id) {
 function openableTile(m, i, media, ctx) {
     if (m.kind === 'video') return videoTile(m, i, media, ctx, isFirstVideo(media, i) && !reducedMotion());
     const img = imageNode(m);
-    const cell = el('button', { type: 'button', className: 'pv-cell', ariaLabel: `Картинка ${i + 1} из ${media.length}`, onclick: event => { event.stopPropagation(); openGallery(media, i, event.currentTarget, ctx); } }, img);
+    const cell = el('button', { type: 'button', className: 'pv-cell pv-cell-image', ariaLabel: `Картинка ${i + 1} из ${media.length}`, onclick: event => { event.stopPropagation(); openGallery(media, i, event.currentTarget, ctx); } }, img);
     ctx.lifecycle.track(loadImage(img, m.src, cell));   // дольше двух секунд — полоса загрузки поверх плитки
     return cell;
 }
@@ -541,10 +541,15 @@ const duration = seconds => { const s = Math.max(0, Math.floor(seconds || 0)); r
 function sourceRow(post) {
     const name = post.source?.name || '';
     const date = post.date ? new Date(post.date * 1000).toLocaleString('ru-RU') : '';
+    const url = post.source?.url || post.url || '';
+    const safeUrl = isHttpUrl(url) ? url : '';
+    const sourceName = safeUrl
+        ? el('a', { className: 'pv-source-name', href: safeUrl, target: '_blank', rel: 'noopener noreferrer', textContent: name || 'Источник', title: 'Открыть исходный пост' })
+        : el('span', { className: 'pv-source-name', textContent: name || 'Источник' });
     return el('div', { className: 'pv-source' },
-        siteBadge(name),
+        siteBadge(name, safeUrl),
         el('div', { className: 'pv-source-text' },
-            el('span', { className: 'pv-source-name', textContent: name || 'Источник' }),
+            sourceName,
             el('span', { className: 'pv-date', title: date, textContent: post.date ? formatAgo(post.date) : '' })),
         post.badge ? el('span', { className: `pv-badge tone-${post.badge.tone || 'muted'}`, textContent: post.badge.text }) : null);
 }
@@ -672,21 +677,22 @@ function articleBlock(post, ctx) {
     const a = post.article;
     const item = { url: a.readUrl || post.url, article: { title: a.title, lead: a.lead, site: a.site, rubric: a.rubric, author: a.author, minutes: a.minutes, cover: { src: a.cover } } };
     const blocks = el('div', { className: 'pv-article-blocks' }, el('div', { className: 'ar-skeleton', ariaHidden: 'true' }));
-    if (a.readUrl) loadBlocks(a.readUrl, blocks, post);
-    else blocks.replaceChildren(articleFallback(post));
+    if (a.readUrl) loadBlocks(a.readUrl, blocks, post, ctx.link);
+    else blocks.replaceChildren(articleFallback(post, ctx.link));
     return el('article', { className: `pv-read pv-article${ctx.link ? '' : ' pv-embedded'}` },
+        sourceRow(post),
         articleCover(item),
-        articleMeta(item),
+        [a.rubric, a.author, a.minutes ? `⏱ ${a.minutes} мин` : ''].filter(Boolean).length ? el('div', { className: 'article-meta', textContent: [a.rubric, a.author, a.minutes ? `⏱ ${a.minutes} мин` : ''].filter(Boolean).join(' · ') }) : null,
         el('h2', { className: 'pv-article-title', textContent: a.title || post.text.split('\n')[0] || '' }),
         a.lead ? el('p', { className: 'pv-article-lead', textContent: a.lead }) : null,
         blocks,
-        selectionReasonBlock(post),
+        ctx.selectionReason === false ? null : selectionReasonBlock(post),
         actionsBar(post, ctx.actions),
         ctx.link ? linkRow(post) : null);
 }
 
 /** Блоки статьи с сервера; ошибка или чужая запись — запасной вид. */
-async function loadBlocks(url, box, post) {
+async function loadBlocks(url, box, post, showLink) {
     try {
         const data = await api('article_read', { params: { url } });
         if (!box.isConnected) return;
@@ -694,15 +700,15 @@ async function loadBlocks(url, box, post) {
         const nodes = (data.article?.blocks || []).map(b => blockNode(b, images));
         box.replaceChildren(...(nodes.length ? nodes : [el('p', { className: 'ar-note', textContent: 'На странице не нашлось текста статьи. Откройте её на сайте.' })]));
     } catch {
-        if (box.isConnected) box.replaceChildren(articleFallback(post));
+        if (box.isConnected) box.replaceChildren(articleFallback(post, showLink));
     }
 }
 
 /** Запасной вид статьи: текст поста и кнопка «Читать на сайте». */
-function articleFallback(post) {
+function articleFallback(post, showLink = true) {
     return el('div', { className: 'pv-article-fallback' },
         post.text ? el('div', { className: 'pv-text' }, ...richText(post.text)) : null,
-        post.url ? el('a', { className: 'pv-link', href: post.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Читать на сайте ↗' }) : null);
+        showLink && post.url ? el('a', { className: 'pv-link', href: post.url, target: '_blank', rel: 'noopener noreferrer', textContent: 'Читать на сайте ↗' }) : null);
 }
 
 // Each rendered sheet owns its video polling and cleanup independently.

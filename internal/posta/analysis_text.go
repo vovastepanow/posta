@@ -80,7 +80,7 @@ func (u *U) AnalyzeTextBatch(texts []string, topic string, h History) ([]Analysi
 // Private batches never contain another owner's public or private records.
 func (u *U) analyzeTextBatch(texts []string, topic string, h History, private, classify bool) ([]Analysis, error) {
 	query := u.editorialRefinement(topic)
-	r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleText, Prompt: u.editableTextPrompt(topic, texts, h), Schema: u.textBatchSchemaForTopic(query, topic),
+	r, err := u.LLM.Generate(u.Ctx, &llm.Request{Role: llm.RoleText, EditorialPost: classify, Prompt: u.editableTextPrompt(topic, texts, h), Schema: u.textBatchSchemaForTopic(query, topic),
 		MaxTokens: config.AnalysisMaxTokens * max(1, min(len(texts), 6)), Temperature: 0.1, UserID: u.ID, Topic: topic, Private: private})
 	if err != nil {
 		return nil, err
@@ -89,7 +89,7 @@ func (u *U) analyzeTextBatch(texts []string, topic string, h History, private, c
 	rows := alignTextBatchAnalysis(jx.Maps(a, "items"), texts)
 	out := make([]Analysis, len(texts))
 	for i, row := range rows {
-		if row != nil && u.validEditorialVerdict(row) && (query == "" || validModelPercent(row["query_match"])) {
+		if row != nil && u.validEditorialVerdict(row) && (!u.openProfilesEnabled() || validPreparedFormatVerdict(topic, row)) && (query == "" || validModelPercent(row["query_match"])) {
 			verdict := u.finishTextAnalysis(row, topic, r.Model)
 			// The uncached public autopilot and the cached collector must
 			// require the same grounded quotation before recording either
@@ -176,7 +176,7 @@ func (u *U) finishTextAnalysis(it jx.M, topic, model string) Analysis {
 	evidence := trimRunes(strings.TrimSpace(llm.StripCJK(jx.Str(it, "evidence"))), config.AnalysisEvidenceMax)
 	joke := strings.TrimSpace(llm.StripCJK(jx.Str(it, "joke")))
 	rel := llm.ClampScore(jx.Float(it, "relevance"))
-	if it["topic_match"] == false {
+	if it["topic_match"] == false || it["prepared_format"] == noPreparedFormat {
 		rel = min(rel, 30)
 	}
 	if query != "" {
@@ -192,5 +192,5 @@ func (u *U) finishTextAnalysis(it jx.M, topic, model string) Analysis {
 
 	return jx.M{"description": analysisDescription(it), "why_relevant": analysisExplanation(it, evidence), "format": format,
 		"tags": u.contentAnalysisTags(topic, it["tags"], it["safety"]), "quote": it["quote"] == true, "entity": ContentEntityClean(it["entity"]), "geo": GeoFromAnalysis(it), "evidence": evidence, "joke": joke, "meme_kind": jx.Str(it, "meme_kind"),
-		"ukraine": it["ukraine"] == true, "advertising": it["advertising"], "relevance": rel, "model_relevance": it["relevance"], "topic_match": it["topic_match"], "rating": nil, "model": model, "interest": it["interest"], "practical_value": it["practical_value"], "specificity": it["specificity"]}
+		"ukraine": it["ukraine"] == true, "advertising": it["advertising"], "relevance": rel, "prepared_format": it["prepared_format"], "model_relevance": it["relevance"], "topic_match": it["topic_match"], "rating": nil, "model": model, "interest": it["interest"], "practical_value": it["practical_value"], "specificity": it["specificity"]}
 }

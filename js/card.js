@@ -38,10 +38,19 @@ export function articleSite(item) {
 }
 
 /** Значок сайта: первая буква в кружке; цвет — один из четырёх тонов темы, выбран по имени сайта. */
-export function siteBadge(site) {
+export function siteBadge(site, url = '') {
     const letter = String(site || '?').replace(/^www\./, '').charAt(0).toUpperCase();
     const tone = [...String(site || '')].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 4;
-    return el('span', { className: `site-badge tone-${tone}`, textContent: letter, 'aria-hidden': 'true' });
+    const badge = el('span', { className: `site-badge tone-${tone}`, textContent: letter, 'aria-hidden': 'true' });
+    try {
+        const parsed = new URL(url);
+        if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password || !parsed.hostname.includes('.')) return badge;
+        const icon = el('img', { alt: '', loading: 'lazy', decoding: 'async', referrerPolicy: 'no-referrer', src: `https://www.google.com/s2/favicons?domain=${encodeURIComponent(parsed.hostname)}&sz=64` });
+        icon.addEventListener('load', () => badge.classList.add('has-favicon'));
+        icon.addEventListener('error', () => icon.remove());
+        badge.append(icon);
+    } catch { /* No usable source URL: keep the letter. */ }
+    return badge;
 }
 
 /** Обложка статьи 16:9; клик — просмотрщик. Нет обложки — плашка с названием сайта, не пустое место. */

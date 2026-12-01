@@ -142,6 +142,16 @@ func (a *App) StartBackground() {
 		a.Go("source-autopilot-auto-stock", func(ctx context.Context) {
 			a.superviseAutopilotWorker(ctx, "auto", a.runAutopilotAutoWorker)
 		})
+		a.Go("prepared-format-review", func(ctx context.Context) {
+			for ctx.Err() == nil {
+				a.backfillPreparedFormats(ctx)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Minute):
+				}
+			}
+		})
 		a.startLocalVisualEncoder()
 		a.Every("public-embedding-backfill", 10*time.Minute, a.backfillPublicEmbeddings)
 		a.Every("publisher-corpus-backfill", time.Minute, a.backfillPublisherCorpus)

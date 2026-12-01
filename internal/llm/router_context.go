@@ -9,6 +9,13 @@ type callReportKey struct{}
 type autopilotFreeFallbackKey struct{}
 type autopilotPaidNemotronFallbackKey struct{}
 type freeOnlyContextKey struct{}
+type freeDiscoveryKey struct{}
+
+// WithFreeDiscovery allows the warm worker to buy only a selected post's
+// Nemotron assessment. Source search and unrelated work retain free routing.
+func WithFreeDiscovery(ctx context.Context) context.Context {
+	return context.WithValue(ctx, freeDiscoveryKey{}, true)
+}
 
 // WithFreeOnly prohibits paid configured fallbacks for every nested model
 // request. Budget gates remain authoritative for all actual free attempts.
@@ -49,6 +56,21 @@ func reportCall(ctx context.Context, target Target, resp *Response, err error) e
 // A failed check prevents the provider call; existing router limits still apply.
 func WithCallGate(ctx context.Context, gate func(context.Context, Target) error) context.Context {
 	return context.WithValue(ctx, callGateKey{}, gate)
+}
+
+// WithAdditionalCallGate applies a local limit before reserving any parent
+// quota. Both must approve the actual provider attempt.
+func WithAdditionalCallGate(ctx context.Context, gate func(context.Context, Target) error) context.Context {
+	parent, _ := ctx.Value(callGateKey{}).(func(context.Context, Target) error)
+	return WithCallGate(ctx, func(call context.Context, target Target) error {
+		if err := gate(call, target); err != nil {
+			return err
+		}
+		if parent != nil {
+			return parent(call, target)
+		}
+		return nil
+	})
 }
 
 func checkCallGate(ctx context.Context, target Target) error {

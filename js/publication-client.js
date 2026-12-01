@@ -1,6 +1,6 @@
 // Publication transport is shared by the content and calendar editor.
 // Resource state and labels stay outside the transport.
-import { api, apiUrl, DEBUG_MODE, log } from './core.js';
+import { api, apiUrl, log } from './core.js';
 import { formatWhen } from './date-picker.js';
 import { appendEditorMedia } from './editor-variants.js';
 
@@ -21,7 +21,7 @@ function postFormWithUpload(action, form, onUpload) {
         });
         xhr.addEventListener('error', () => reject(new Error('Ошибка загрузки')));
         xhr.addEventListener('abort', () => reject(new Error('Загрузка отменена')));
-        xhr.open('POST', apiUrl(action, { debug: DEBUG_MODE ? '1' : undefined }));
+        xhr.open('POST', apiUrl(action));
         xhr.setRequestHeader('X-Posta', '1');
         xhr.send(form);
     });

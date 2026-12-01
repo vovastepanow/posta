@@ -47,7 +47,7 @@
 </div>
 
 <section id="activity-console" class="activity-console" aria-label="Журнал приложения">
-  <div class="activity-console-header"><span class="console-indicator"></span><span class="console-title">Сводка</span><span id="activity-console-status">ничего не делается</span><button id="debug-toggle" class="debug-toggle" type="button" aria-pressed="false">🐞 Демо</button><button id="activity-console-follow" class="activity-console-follow" type="button" hidden>К концу ↓</button><button id="console-toggle" class="console-toggle" type="button" aria-expanded="true" aria-label="Свернуть журнал" title="Свернуть журнал">—</button></div>
+  <div class="activity-console-header"><span class="console-indicator"></span><span class="console-title">Сводка</span><span id="activity-console-status">ничего не делается</span><button id="activity-console-follow" class="activity-console-follow" type="button" hidden>К концу ↓</button><button id="console-toggle" class="console-toggle" type="button" aria-expanded="true" aria-label="Свернуть журнал" title="Свернуть журнал">—</button></div>
   <div id="activity-track" class="activity-console-output" role="log" aria-live="polite"></div>
   <details id="model-panel" class="model-panel">
     <summary><span class="model-panel-title">Модель</span><span id="model-summary">…</span></summary>
@@ -93,10 +93,7 @@
   </div>
 </div>
 
-<div id="debug-banner" class="debug-banner" hidden>
-  <span>ДЕМО-РЕЖИМ: данные хранятся только в этой сессии и не сохраняются в файлы проекта</span>
-  <button id="debug-reset-button" type="button">Сбросить демо</button>
-</div>
+
 
 <!-- Панель управления: справа на всех вкладках -->
 <!-- ПОДБОР -->

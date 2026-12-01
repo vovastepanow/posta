@@ -34,7 +34,7 @@ func (u *U) collectorTextKey(text, topic string, h History, private, full, owner
 	s := u.LLM.Settings()
 	// Include the configured text and classifier routes; a change of model
 	// or prompt cannot reuse a verdict from the former setup.
-	settings := string(jx.Marshal([]any{s.Roles, s.FastOnly}))
+	settings := string(jx.Marshal([]any{s.Roles, s.FastOnly, s.PaidPostAnalysis}))
 	return textVerdictKey(scope, mode, u.editableTextPrompt(topic, []string{text}, h), text, settings)
 }
 

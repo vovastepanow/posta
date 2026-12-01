@@ -52,6 +52,7 @@ function renderLLM(data) {
         ? `Сегодня потрачено ${money(data.spent_today)} из ${money(s.daily_budget_usd)} · бесплатных запросов Posta (примерно): ${data.free_used}${credits}`
         : 'Ключ OpenRouter не задан на сервере (OPENROUTER_API_KEY в posta.env): доступна только Ollama.';
     if (data.ollama_error) $('admin-llm-state').textContent += ` · ${data.ollama_error}`;
+    $('admin-llm-paid-posts').checked = !!s.paid_post_analysis;
     $('admin-llm-budget').value = s.daily_budget_usd;
     $('admin-llm-free-limit').value = s.free_daily_limit;
     $('admin-llm-fast-only').checked = !!s.fast_only;
@@ -76,6 +77,7 @@ async function saveLLM(body, message) {
 
 function saveCustom() {
     const s = llm.settings;
+    s.paid_post_analysis = $('admin-llm-paid-posts').checked;
     s.daily_budget_usd = Number($('admin-llm-budget').value) || 0;
     s.free_daily_limit = Number($('admin-llm-free-limit').value) || 0;
     s.fast_only = $('admin-llm-fast-only').checked;

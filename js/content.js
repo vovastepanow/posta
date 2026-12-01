@@ -2,7 +2,7 @@ import { initializePreparedTopics } from './prepared-topics.js?v=partial-stock-1
 import { readFutureDraft, saveFutureDraft, clearFutureDraft, futureItemKey, futureDraftHasRecord } from './future-draft.js';
 // content.js — вкладка «Подбор»: тема и вторая тема, фильтры, карточка записи (карусель, видео, активность), голоса, жалобы,
 // публикация в подключённые ресурсы (панель 🚀 и редактор поста).
-import { $, ask, COUNT, DEBUG_MODE, NO_TEXT, api, bindMenu, chip, currentTopic, el, hide, log, onParserStateChange, onParserStatus, pluralRu, qualityText, renderTags, safeSourcePostUrl, setCurrentTopic, setMessage, show, watchParser } from './core.js';
+import { $, ask, COUNT, NO_TEXT, api, bindMenu, chip, currentTopic, el, hide, log, onParserStateChange, onParserStatus, pluralRu, qualityText, renderTags, safeSourcePostUrl, setCurrentTopic, setMessage, show, watchParser } from './core.js';
 import { registerViewerGallery, registerViewerPoster, videoFields } from './viewer.js';
 import { openPostEditor } from './editor.js';
 import { restoreEditorMedia } from './editor-media.js';
@@ -102,7 +102,7 @@ function initializeCardAi() {
 function renderPostView(item) {
     renderPostSheet($('item-post'), fromRecord({ ...item, text: state.shownText ?? item.text }), {
         zoom: { onPost: item ? () => composePostFromItem(item).catch(e => log(`Не удалось открыть редактор: ${e.message}`)) : null, postCheck: item.post_check || null },
-        watchPending: false, link: false, stats: false,
+        watchPending: false, link: false, stats: false, selectionReason: false,
         onVideoRetry: async () => {
             const key = item.item_key || item.image;
             const result = await api('retry_item_video', { body: { item_key: key } });
@@ -193,16 +193,12 @@ function renderCard(item, archiveInfo = null) {
     $('complaint-button').hidden = Boolean(item.own);
     if (item.own) { $('item-rating').hidden = true; $('item-relevance').textContent = 'Свой контент'; }
     renderTags($('item-tags'), item.tags_info, async t => { if (await ask('Тема подбора изменится.', { title: `Искать по теме «${t.title}»?`, ok: 'Искать' })) await submitTopic(t.title); });
-    $('item-source').textContent = `Источник: ${item.source || 'неизвестно'}${item.found_by ? ` · ${item.found_by}` : ''} · ${item.board ? `Тред по теме: ${qualityText(item.source_quality)} · Доска по теме: ${qualityText(item.board_quality)}` : qualityText(item.source_quality)}`;
-    const posted = formatPostedAt(item.posted_at);
-    setMessage('item-date', posted && `Опубликовано: ${posted}`);
+    const quality = $('item-quality');
+    if (quality) quality.textContent = [item.found_by, item.board ? `Тред по теме: ${qualityText(item.source_quality)} · Доска по теме: ${qualityText(item.board_quality)}` : qualityText(item.source_quality)].filter(Boolean).join(' · ');
     setMessage('item-geo', item.geo?.name ? `📍 ${item.geo.name}` : '');   // метки нет — строки нет
     // «Свежак!»: пост опубликован меньше двух часов назад
     document.querySelector('#item-card-wrapper .card')?.classList.toggle('is-fresh', Number(item.posted_at) > 0 && Date.now() / 1000 - Number(item.posted_at) < 2 * 3600);
     renderEngagement(item.engagement);
-    const url = safeSourcePostUrl(item);
-    if (url) $('item-source-link').href = url; else $('item-source-link').removeAttribute('href');
-    $('item-source-link').hidden = !url;
     // Текст поста под медиа; у текстового поста без картинки он уже показан вместо медиа
     state.showOriginal = false;   // новая запись — сначала перевод (если галочка включена)
     applyTextMode(item);
@@ -232,6 +228,7 @@ function renderCard(item, archiveInfo = null) {
 
     showArea('card');
     const source = item.source || 'источник не указан';
+    const url = safeSourcePostUrl(item);
     log(`Показана запись: ${url ? `[${source}](${url})` : source}, по теме ${relevance}%${rating === null ? '' : `, прогноз ${rating}%`}.`);
 }
 
@@ -309,7 +306,7 @@ export async function loadCurrentItem(itemKey = '') {
     try {
         const data = await api('get_current_item', { params: itemKey ? { item_key: itemKey } : {}, signal: controller.signal });
         if (request !== itemRequest) return;
-        $('item-search-button').hidden = DEBUG_MODE || Boolean(data.choose_topic);
+        $('item-search-button').hidden = Boolean(data.choose_topic);
         if (data.status === 'loading') {
             state.item = null;
             showArea('searching');
@@ -694,7 +691,6 @@ const scheduleOptions = () => ({
 
 /** Подключённые каналы и личный аккаунт: нужны редактору поста (куда постить, слоты, «Отложенные»). */
 async function refreshPublishTargets() {
-    if (DEBUG_MODE) return;
     const [tg, other] = await Promise.allSettled([api('telegram_queue', { params: { summary: '1' } }), api('networks_list')]);
     if (tg.status === 'fulfilled') { state.channels = tg.value.connected ? tg.value.channels || [] : []; state.nativeAccount = Boolean(tg.value.native_account); }
     if (other.status === 'fulfilled') { state.networkChannels = other.value.channels || []; state.networks = other.value.networks || {}; }
@@ -739,7 +735,6 @@ async function editorContent(item,shown){
 let futureDraftOps = Promise.resolve();
 let futureDraftProfile;
 async function futureDraftKey() {
-    if (DEBUG_MODE) return 'demo';
     if (!futureDraftProfile) futureDraftProfile = api('account_info', { params: { summary: '1' } }).then(info => { if (!info.user_id) throw new Error('Не удалось определить профиль.'); return String(info.user_id); }).catch(error => { futureDraftProfile = null; throw error; });
     return futureDraftProfile;
 }
@@ -939,6 +934,5 @@ export function initializeContentTab({ onAddItem }) {
         renderSearchProgress(data);
         if ($('content-tab').classList.contains('active') && Date.now() - lastPoolRefresh > 15000) refreshContentPool();
     });
-    if (DEBUG_MODE) { hide('item-search-button'); hide('item-add-button'); }
     refreshTopicLabel();
 }

@@ -83,45 +83,7 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		return stats, errors.New("warmup model configuration unavailable")
 	}
 	at := time.Now()
-	rows, err := a.DB.Pool.Query(ctx, `SELECT r.source_id,r.post_hash,r.post,r.analysis,false AS direct,r.published_at
-		FROM source_autopilot_content_results r
-		JOIN source_autopilot_sources s USING(scope,topic_key,source_id)
-		WHERE r.scope='public' AND r.topic_key=$1 AND r.policy_version=$2
-		AND r.published_at >= $3 AND s.state IN ('probation','active')
-		AND r.assessed_at >= COALESCE((s.evidence->>'full_recheck_at')::bigint,0)
-		AND `+autopilotCurrentContentRevisionSQL+`
-		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope='public'
-			AND o.owner_id='' AND o.topic_key=r.topic_key AND o.source_id=r.source_id AND o.decision='excluded')
-		UNION ALL
-		SELECT r.source_id,r.post_hash,r.post,r.analysis,true,r.published_at
-		FROM source_autopilot_direct_results r WHERE r.scope='public' AND r.topic_key=$1
-		AND r.policy_version=$2 AND r.published_at >= $4 AND r.assessed_at >= $4
-		AND `+autopilotCurrentDirectRevisionSQL+`
-		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope='public'
-			AND o.owner_id='' AND o.topic_key=r.topic_key AND o.source_id=r.source_id AND o.decision='excluded')
-		ORDER BY published_at DESC LIMIT 3000`, job.TopicKey, TopicProfileVersion, at.Add(-time.Duration(config.ContentMaxAgeDays)*24*time.Hour).Unix(), at.Add(-autopilotDirectMaxAge).Unix())
-	if err != nil {
-		return stats, err
-	}
-	type result struct {
-		source, hash   string
-		post, analysis jx.M
-		direct         bool
-	}
-	var results []result
-	for rows.Next() {
-		var source, hash string
-		var raw, analysis []byte
-		var direct bool
-		var published int64
-		if err := rows.Scan(&source, &hash, &raw, &analysis, &direct, &published); err != nil {
-			rows.Close()
-			return stats, err
-		}
-		results = append(results, result{source, hash, jx.Unmarshal(raw), jx.Unmarshal(analysis), direct})
-	}
-	err = rows.Err()
-	rows.Close()
+	results, err := a.publicWarmResults(ctx, job.TopicKey, at)
 	if err != nil {
 		return stats, err
 	}
@@ -138,7 +100,7 @@ func (a *App) refreshPublicWarmSupply(ctx context.Context, job *autopilotJob) (p
 		if p == nil || analysis == nil || sourceReviewSensitive(p) || jx.Bool(p, "text_incomplete") ||
 			jx.Bool(p, "media_incomplete") || jx.Bool(p, "video_unavailable") || jx.Bool(analysis, "tags_classification_pending") ||
 			jx.Str(analysis, "model") == "" || jx.Int(p, "posted_at") <= 0 || jx.Int(p, "posted_at") > at.Unix()+300 ||
-			!autopilotFormatAllowsItem(u, job.Topic, p) ||
+			!autopilotFormatAllowsItem(u, job.Topic, p) || !u.preparedShelfMatches(job.Topic, p, analysis) ||
 			u.contentAdmissionReason(analysis, p, job.Topic, AnalysisText(p)) != "" {
 			continue
 		}
@@ -215,4 +177,51 @@ func publicWarmBudget(serverModel, topicModel, serverFetch, topicFetch, freeDail
 	fetchCap := min(serverFetch, max(1, serverFetch/2))
 	return modelCap, min(topicModel, max(1, modelCap/len(preparedTopics))),
 		fetchCap, min(topicFetch, max(1, fetchCap/len(preparedTopics)))
+}
+
+type warmPostResult struct {
+	source, hash   string
+	post, analysis jx.M
+	direct         bool
+}
+
+func (a *App) publicWarmResults(ctx context.Context, topicKey string, at time.Time) ([]warmPostResult, error) {
+	rows, err := a.DB.Pool.Query(ctx, `SELECT r.source_id,r.post_hash,r.post,r.analysis,false AS direct,r.published_at
+		FROM source_autopilot_content_results r
+		JOIN source_autopilot_sources s USING(scope,topic_key,source_id)
+		WHERE r.scope='public' AND r.topic_key=$1 AND r.policy_version=$2
+		AND r.published_at >= $3 AND `+deliverableFeedSourceSQL+`
+		AND r.assessed_at >= COALESCE((s.evidence->>'full_recheck_at')::bigint,0)
+		AND `+autopilotCurrentContentRevisionSQL+`
+		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope='public'
+			AND o.owner_id='' AND o.topic_key=r.topic_key AND o.source_id=r.source_id AND o.decision='excluded')
+		UNION ALL
+		SELECT r.source_id,r.post_hash,r.post,r.analysis,true,r.published_at
+		FROM source_autopilot_direct_results r WHERE r.scope='public' AND r.topic_key=$1
+		AND r.policy_version=$2 AND r.published_at >= $4 AND r.assessed_at >= $4
+		AND `+autopilotCurrentDirectRevisionSQL+`
+		AND NOT EXISTS (SELECT 1 FROM source_autopilot_overrides o WHERE o.scope='public'
+			AND o.owner_id='' AND o.topic_key=r.topic_key AND o.source_id=r.source_id AND o.decision='excluded')
+		ORDER BY published_at DESC LIMIT 3000`, topicKey, TopicProfileVersion, at.Add(-time.Duration(config.ContentMaxAgeDays)*24*time.Hour).Unix(), at.Add(-autopilotDirectMaxAge).Unix())
+	if err != nil {
+		return nil, err
+	}
+	var results []warmPostResult
+	for rows.Next() {
+		var source, hash string
+		var raw, analysis []byte
+		var direct bool
+		var published int64
+		if err := rows.Scan(&source, &hash, &raw, &analysis, &direct, &published); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		results = append(results, warmPostResult{source, hash, jx.Unmarshal(raw), jx.Unmarshal(analysis), direct})
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	return results, nil
 }

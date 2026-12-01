@@ -146,7 +146,11 @@ func (r *Router) provider(t Target) (Provider, error) {
 
 // Generate — запрос к модели роли; нельзя или не вышло — к резервной; 18+ и пустые цели — к локальной быстрой.
 func (r *Router) Generate(ctx context.Context, req *Request) (*Response, error) {
-	if freeOnly, _ := ctx.Value(freeOnlyContextKey{}).(bool); freeOnly && !req.FreeOnly {
+	s := r.Settings()
+	paidPost := req.EditorialPost && !req.Private && s.PaidPostAnalysis && s.DailyBudgetUSD > 0 && s.Roles[req.Role].Primary == FreeVision
+	freeOnly, _ := ctx.Value(freeOnlyContextKey{}).(bool)
+	freeDiscovery, _ := ctx.Value(freeDiscoveryKey{}).(bool)
+	if (freeOnly || (freeDiscovery && !paidPost)) && !req.FreeOnly {
 		copy := *req
 		copy.FreeOnly = true
 		req = &copy
@@ -160,8 +164,10 @@ func (r *Router) Generate(ctx context.Context, req *Request) (*Response, error) 
 			return nil, ctx.Err()
 		}
 	}
-	s := r.Settings()
 	primary, fallback, note := r.resolve(ctx, req.Role, s)
+	if paidPost && !req.FreeOnly {
+		primary, fallback, note = PaidVision, FreeVision, ""
+	}
 	logf := func(line string) {
 		if !req.Quiet && r.Log != nil {
 			r.Log(req.UserID, line)
@@ -261,7 +267,7 @@ func (r *Router) Generate(ctx context.Context, req *Request) (*Response, error) 
 	// Use the SAME multimodal Nemotron on its paid endpoint after the free
 	// variant is rate-limited. Never use it for ordinary tasks, private requests,
 	// FreeOnly requests, or when the scoped database spend gate is exhausted.
-	if allow, _ := ctx.Value(autopilotPaidNemotronFallbackKey{}).(bool); allow && hasCallGate(ctx) && freeRateLimited && nemotronFreeSelected && !req.Private && !req.FreeOnly && ctx.Err() == nil &&
+	if allow, _ := ctx.Value(autopilotPaidNemotronFallbackKey{}).(bool); allow && primary != PaidVision && hasCallGate(ctx) && freeRateLimited && nemotronFreeSelected && !req.Private && !req.FreeOnly && ctx.Err() == nil &&
 		r.OpenRouter != nil && r.OpenRouter.Configured() {
 		paid := Target{Provider: "openrouter", Model: "nvidia/nemotron-3.5-super-vl"}
 		logf("-> бесплатный Nemotron ограничен; пробую платную версию в пределах бюджета автопилота.")
@@ -311,6 +317,9 @@ func (r *Router) tryWithPaidReserve(ctx context.Context, req *Request, t Target,
 			return nil, err
 		}
 		if scopedReserve {
+			if settings := r.Settings(); settings.DailyBudgetUSD > 0 && r.Spent != nil && r.Spent() >= settings.DailyBudgetUSD {
+				return nil, errors.New("дневной бюджет платных моделей исчерпан")
+			}
 			if !hasCallGate(ctx) || req.Private || req.FreeOnly {
 				return nil, errors.New("платный резерв требует проверки отдельного бюджета")
 			}
@@ -402,7 +411,7 @@ func (r *Router) Enabled(ctx context.Context, role Role) bool {
 // ThresholdForModel — порог «по теме» для оценки, которую дала эта модель (кэшированные оценки старой модели — общий порог).
 func (r *Router) ThresholdForModel(model string, def int) int {
 	rc := r.Settings().Roles[RoleAnalysis]
-	if rc.Threshold > 0 && model != "" && model == rc.Primary.Model {
+	if rc.Threshold > 0 && model != "" && (model == rc.Primary.Model || rc.Primary == FreeVision && model == PaidVision.Model) {
 		return rc.Threshold
 	}
 	return def

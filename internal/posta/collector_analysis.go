@@ -63,14 +63,16 @@ func (u *U) fetchCandidatePoster(item jx.M) []byte {
 }
 
 type prescreenRow struct {
-	Item     jx.M
-	Poster   []byte
-	Pos      int
-	Score    *int
-	Source   string
-	Phash    string
-	CacheKey string
-	Private  bool
+	Item        jx.M
+	TextChecked bool
+	TextVerdict Analysis
+	Poster      []byte
+	Pos         int
+	Score       *int
+	Source      string
+	Phash       string
+	CacheKey    string
+	Private     bool
 }
 
 type prescreenCtx struct {
@@ -119,6 +121,9 @@ func (u *U) prescreenBatch(batch []jx.M, topic string, c *prescreenCtx, deadline
 	var passed, toScore []prescreenRow
 	primary, fallback, _ := u.LLM.Resolve(u.Ctx, llm.RolePrescreen)
 	prescreenEnabled := !primary.Empty() || !fallback.Empty()
+	if settings := u.LLM.Settings(); settings.PaidPostAnalysis && primary == llm.FreeVision && settings.Roles[llm.RoleAnalysis].Primary == primary {
+		prescreenEnabled = false
+	}
 	for pos, item := range batch {
 		if time.Now().After(deadline) || !u.Alive() {
 			break
@@ -252,6 +257,9 @@ func (u *U) contentAdmissionReason(a jx.M, item jx.M, topic, text string) string
 	if PostIsAdvertisement(item) || IsSpamContent(CleanPostAttribution(text, item), jx.Str(a, "description")) {
 		return "спам"
 	}
+	if p := preparedTopicByTitle(topic); p != nil && u.openProfilesEnabled() && !p.accepts(u.preparedPostFormat(p, item, a)) {
+		return "не подтверждён формат подготовленной подборки"
+	}
 	o := DefaultQualityOpts()
 	o.Threshold = u.LLM.ThresholdForModel(jx.Str(a, "model"), u.TInt("relevance_threshold"))
 	if reason := u.QualityReasons(a, item, topic, o); reason != "" {
@@ -342,7 +350,7 @@ func analysisRecord(a, item jx.M, topic, defFormat string) jx.M {
 	delete(rec, "_inventory_rank")
 	for k, v := range (jx.M{"description": desc, "why_relevant": why, "relevance": a["relevance"], "rating": nil, "format": format, "tags": orList(jx.List(a, "tags")),
 		"tags_classification_pending": jx.Bool(a, "tags_classification_pending"), "tags_classification_reason": jx.Str(a, "tags_classification_reason"),
-		"quote": jx.Bool(a, "quote"), "entity": jx.Str(a, "entity"), "evidence": jx.Str(a, "evidence"), "source_hashtags": PostSourceHashtags(item), "topic": topic, "analysis_model": jx.Str(a, "model"),
+		"quote": jx.Bool(a, "quote"), "entity": jx.Str(a, "entity"), "evidence": jx.Str(a, "evidence"), "source_hashtags": PostSourceHashtags(item), "topic": topic, "analysis_model": jx.Str(a, "model"), "prepared_format": a["prepared_format"],
 		"interest": a["interest"], "practical_value": a["practical_value"], "specificity": a["specificity"],
 		"media_evidence_complete": jx.Bool(a, "media_evidence_complete"), "album_members_assessed": jx.Int(a, "album_members_assessed")}) {
 		rec[k] = v
@@ -357,7 +365,7 @@ func analysisRecord(a, item jx.M, topic, defFormat string) jx.M {
 }
 
 // analyzeTextCandidate — пост без картинки: оценка текста, те же проверки, запись без картинки.
-func (u *U) analyzeTextCandidate(item jx.M, topic string) bool {
+func (u *U) analyzeTextCandidate(item jx.M, topic string, checked *prescreenRow) bool {
 	if u.openProfilesEnabled() && (PostItemHasMedia(item) || !postMediaInventoryComplete(item)) {
 		u.Log("-> Медиа без полного представления отложено, оценка одной подписи недостаточна.")
 		return false
@@ -377,15 +385,19 @@ func (u *U) analyzeTextCandidate(item jx.M, topic string) bool {
 	u.Log("Полный анализ текстовой записи %s (без картинки)", candidateLogLabel(item))
 	h := u.History()
 	ownerOnly := !u.collectorPublicEvidence(item, topic)
-	res := u.cachedCollectorTextBatch([]string{text}, topic, h, u.analysisPrivate(topic, item), true, ownerOnly)
-	if len(res) == 0 || res[0] == nil {
+	var a Analysis
+	if checked != nil && checked.TextChecked {
+		a = checked.TextVerdict
+	} else {
+		a = u.cachedCollectorTextBatch([]string{text}, topic, h, u.analysisPrivate(topic, item), true, ownerOnly)[0]
+	}
+	if a == nil {
 		if u.run != nil {
 			u.run.UnknownAnalyses++
 		}
 		u.Log("-> ИИ не вернул подтверждённую оценку текста, откладываю.")
 		return false
 	}
-	a := res[0]
 	// A valid relevance verdict is reusable even when the optional tag
 	// classifier failed. Retry only tags, and persist successful completion.
 	if jx.Bool(a, "tags_classification_pending") && !PostItemHasVideo(item) {
@@ -429,7 +441,7 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 		}
 	}
 	if jx.Str(item, "image") == "" {
-		return u.analyzeTextCandidate(item, topic)
+		return u.analyzeTextCandidate(item, topic, nil)
 	}
 	isVideo := PostItemHasVideo(item)
 	kind := "картинка"
@@ -689,4 +701,38 @@ func (u *U) analyzeCandidate(item jx.M, poster []byte, h History, topic string) 
 		u.Log("-> Запись уже в пуле или оценена пользователем, пропускаю.")
 	}
 	return added
+}
+
+// Batch only consecutive text records the collector can actually consume.
+// Do not repeat an inconclusive batch as a second single call in this pass.
+func (u *U) prepareCollectorTexts(queue []prescreenRow, topic string, h History, taken map[string]bool, left int) {
+	if left <= 0 || !u.TBool("text_posts") || len(queue) == 0 {
+		return
+	}
+	var texts []string
+	var private, ownerOnly bool
+	for _, row := range queue[:min(left, 6, len(queue))] {
+		post := row.Item
+		if row.TextChecked || taken[ContentSourceKey(post)] || PostItemHasMedia(post) || !postMediaInventoryComplete(post) {
+			break
+		}
+		text := AnalysisText(post)
+		if text == "" {
+			break
+		}
+		local := u.analysisPrivate(topic, post)
+		owner := local || !u.collectorPublicEvidence(post, topic)
+		if len(texts) > 0 && (local != private || ownerOnly != owner) {
+			break
+		}
+		private, ownerOnly = local, owner
+		texts = append(texts, text)
+	}
+	if len(texts) == 0 {
+		return
+	}
+	for i, verdict := range u.cachedCollectorTextBatch(texts, topic, h, private, true, ownerOnly) {
+		queue[i].TextChecked = true
+		queue[i].TextVerdict = verdict
+	}
 }

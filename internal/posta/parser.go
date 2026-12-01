@@ -1,13 +1,16 @@
 package posta
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"posta/internal/config"
 	"posta/internal/jx"
+	"posta/internal/llm"
 )
 
 // Сборщик: посты всех источников темы → очередь кандидатов → быстрая оценка пачками → полный анализ лучших → пул.
@@ -197,6 +200,25 @@ func (u *U) RunCollector() bool {
 	}
 	u.ParserStage("filter")
 	candidates, skipped := u.buildCandidateQueue(byPlatform, seen, nil, u.CombinedSourceVerdicts(u.Ctx, key), &format, u.ContentFilterValues(), key)
+	var paidAttempts, paidMicros atomic.Int64
+	localRanked := u.rankCollectorPosts(candidates, key)
+	paidPosts := u.LLM.Settings().PaidPostAnalysis && u.openProfilesEnabled()
+	if paidPosts {
+		worker := *u
+		u = &worker
+		u.Ctx = llm.WithAdditionalCallGate(u.Ctx, func(_ context.Context, target llm.Target) error {
+			if !target.Free() {
+				paidAttempts.Add(1)
+			}
+			return nil
+		})
+		u.Ctx = llm.WithCallReport(u.Ctx, func(_ context.Context, target llm.Target, resp *llm.Response, _ error) error {
+			if !target.Free() && resp != nil {
+				paidMicros.Add(int64(resp.CostUSD*1e6 + 0.5))
+			}
+			return nil
+		})
+	}
 	if hs := u.run.HotStats; hs != nil {
 		var per []string
 		for p, n := range hs["per"].(map[string]int) {
@@ -240,6 +262,9 @@ func (u *U) RunCollector() bool {
 	firstAddedSeconds := 0.0
 	funnel := func() jx.M {
 		f := passFunnel(collected, len(candidates), skipped, pc.stats, analyzed, added)
+		f["local_ranked_posts"] = localRanked
+		f["paid_attempts"] = paidAttempts.Load()
+		f["paid_cost_usd"] = float64(paidMicros.Load()) / 1e6
 		f["fast_search_found"] = fastPostFound
 		f["fast_search_added"] = fastPostAdded
 		f["fast_search_seconds"] = fastSearchSeconds
@@ -292,7 +317,9 @@ outer:
 			break
 		}
 		originalCount := len(batch)
-		batch = u.hotTextJudge(batch, key)
+		if !paidPosts {
+			batch = u.hotTextJudge(batch, key)
+		}
 		done += originalCount - len(batch)
 		if stop = u.collectorStopReason(started, analyzed, added); stop != "" {
 			break
@@ -328,7 +355,8 @@ outer:
 		}
 		u.ParserStage("analysis")
 		u.parserPhaseWithTopic("полный анализ", topic)
-		for _, c := range queue {
+		for i := range queue {
+			c := &queue[i]
 			if stop = u.collectorStopReason(started, analyzed, added); stop != "" {
 				break outer
 			}
@@ -336,9 +364,25 @@ outer:
 				done++
 				continue
 			}
+			if paidPosts && jx.Str(c.Item, "image") == "" && (!u.TBool("text_posts") || u.run.TextAnalysesLeft <= 0) {
+				u.run.TextAnalysesDeferred++
+				done++
+				continue
+			}
 			analyzed++
 			t0 := time.Now()
-			if u.analyzeCandidate(c.Item, c.Poster, u.History(), key) {
+			history := u.History()
+			if paidPosts && !c.TextChecked && jx.Str(c.Item, "image") == "" {
+				left := min(need-added, u.TInt("analyze_per_run")-analyzed+1, u.run.TextAnalysesLeft)
+				u.prepareCollectorTexts(queue[i:], key, history, takenSrc, left)
+			}
+			var accepted bool
+			if c.TextChecked {
+				accepted = u.analyzeTextCandidate(c.Item, key, c)
+			} else {
+				accepted = u.analyzeCandidate(c.Item, c.Poster, history, key)
+			}
+			if accepted {
 				added++
 				if added == 1 {
 					firstAddedSeconds = time.Since(started).Seconds()
@@ -355,6 +399,7 @@ outer:
 			u.ParserProgress(jx.M{"done": done, "analyzed": analyzed, "added": added, "funnel": funnel()}, false)
 		}
 		queue = nil
+
 	}
 	u.cacheMerge(pc.newCache)
 	u.ParserProgress(jx.M{"done": len(candidates)}, false)

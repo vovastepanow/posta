@@ -2,6 +2,7 @@ package posta
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -236,6 +237,34 @@ func publisherSearchHits(posts map[string][]jx.M, alreadyRead map[string]bool, a
 	return hits
 }
 
+// When the author judge is out of calls, send locally ranked public posts
+// to the ordinary full post analysis. No new author verdict is inferred.
+func addPublisherPostCandidates(result publisherSearchResult, ranked []publisherCorpusItem) publisherSearchResult {
+	if result.Posts == nil {
+		result.Posts = map[string][]jx.M{}
+	}
+	seen := map[string]bool{}
+	for _, items := range result.Posts {
+		for _, p := range items {
+			seen[CandidatePostKey(p)] = true
+		}
+	}
+	for _, it := range ranked[:min(8, len(ranked))] {
+		for _, post := range it.Posts {
+			key := CandidatePostKey(post)
+			if key == "" || seen[key] || sourceReviewSensitive(post) || PostIsAdvertisement(post) {
+				continue
+			}
+			seen[key] = true
+			copy := jx.Copy(post)
+			delete(copy, "retrieval_description")
+			platform := it.Candidate.Platform
+			result.Posts[platform] = append(result.Posts[platform], copy)
+		}
+	}
+	return result
+}
+
 // First search the shared recent-post corpus. External services expand that
 // corpus when coverage is insufficient; they no longer determine admission
 // order from catalog categories, source titles or one-off video matches.
@@ -260,6 +289,9 @@ func (a *App) retrievePublishers(ctx context.Context, u *U, topic, query string,
 		}
 		checked, err = a.rerankPublisherCorpus(ctx, topic, query, ranked[:min(len(ranked), 8)])
 		first := publisherSearchSelection(checked, known)
+		if errors.Is(err, errPublisherIntentAllowance) {
+			return addPublisherPostCandidates(first, ranked), nil
+		}
 		if err != nil || len(first.Sources) >= 4 {
 			return first, err
 		}
@@ -337,8 +369,12 @@ func (a *App) retrievePublishers(ctx context.Context, u *U, topic, query string,
 	}
 	ranked = append(ranked, publisherSearchHits(nativePosts, read, now())...)
 	if len(ranked) > 0 {
-		ranked, err = a.rerankPublisherCorpus(ctx, topic, query, ranked)
-		checked = append(checked, ranked...)
+		judgments, judgeErr := a.rerankPublisherCorpus(ctx, topic, query, ranked)
+		checked = append(checked, judgments...)
+		if errors.Is(judgeErr, errPublisherIntentAllowance) {
+			return addPublisherPostCandidates(publisherSearchSelection(checked, known), ranked), nil
+		}
+		err = judgeErr
 	}
 	sort.SliceStable(checked, func(i, j int) bool { return checked[i].Score > checked[j].Score })
 	return publisherSearchSelection(checked, known), err

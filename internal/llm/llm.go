@@ -50,6 +50,7 @@ func (r Role) Vision() bool {
 
 type Request struct {
 	ProviderOrder      []string // optional OpenRouter endpoint preference
+	EditorialPost      bool     // actual post assessment, including necessary full-video evidence
 	FreeOnly           bool     // never use a paid primary or fallback
 	Role               Role
 	MaxPromptPrice     float64

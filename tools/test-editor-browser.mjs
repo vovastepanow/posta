@@ -181,6 +181,22 @@ try{
     assert.equal(await previewPage.evaluate(()=>window.previewAction),1);
     await previewPage.keyboard.press('Escape');
     await previewPage.locator('.pv').waitFor({state:'hidden'});
+    await previewPage.evaluate(async()=>{
+        const {fromRecord}=await import('/js/post-adapters.js');
+        const {renderPostSheet}=await import('/js/post-view.js');
+        const host=document.createElement('div'); host.id='item-post'; host.style.width='600px'; document.body.append(host);
+        const image='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="red"/></svg>');
+        renderPostSheet(host,fromRecord({image,source:'Тест'}),{link:false,stats:false});
+    });
+    await previewPage.waitForFunction(()=>{const img=document.querySelector('#item-post .pv-cell-image img');return img?.complete && img.naturalWidth>0;});
+    const mediaLayout=await previewPage.locator('#item-post .pv-mosaic').evaluate(mosaic=>{
+        const cell=mosaic.querySelector('.pv-cell-image'), img=cell.querySelector('img');
+        const bounds=cell.getBoundingClientRect(), picture=img.getBoundingClientRect();
+        return {outer:getComputedStyle(mosaic).backgroundColor,inner:getComputedStyle(cell).backgroundColor,
+            sameWidth:Math.abs(bounds.width-picture.width)<1,sameHeight:Math.abs(bounds.height-picture.height)<1};
+    });
+    assert.deepEqual(mediaLayout,{outer:'rgba(0, 0, 0, 0)',inner:'rgba(0, 0, 0, 0)',sameWidth:true,sameHeight:true});
+    assert.equal(await previewPage.locator('#item-post .pv-cell-image').getAttribute('type'),'button');
     await previewPage.close();
     // Load the actual home module with the real markup and a deterministic API.
     const homePage=await browser.newPage({viewport:{width:1440,height:900}});
@@ -761,14 +777,21 @@ try{
             return route.fulfill({ json: {topic:selectedTopic, prepared_count:2} });
         }
         return route.fulfill({json:action==='settings' ? {topic:selectedTopic} : action==='get_current_item' ? {
-            item_key:'layout-post',text:'Три инструмента для контент-команды\n\nТекст публикации для проверки размещения фильтров, карточки и панели действий.',text_post:true,source:'Telegram | Контент',relevance:94
+            item_key:'layout-post',text:'Три инструмента для контент-команды\n\nТекст публикации для проверки размещения фильтров, карточки и панели действий.',text_post:true,source:'Telegram | Контент',source_url:'https://t.me/example/1',why_relevant:'Соответствует теме',relevance:94
         } : {}});
     });
-    await proposalPage.goto('http://127.0.0.1:'+server.address().port+'/home-test');
+    await proposalPage.goto('http://127.0.0.1:'+server.address().port+'/home-test?debug=1');
+    assert.equal(await proposalPage.locator('#debug-toggle, #debug-banner, #debug-reset-button').count(),0);
     await proposalPage.evaluate(async()=>{
         const {initializeCore,switchTab}=await import('/js/core.js');initializeCore();switchTab('content-tab');
         const {initializeContentTab,loadCurrentItem}=await import('/js/content.js');initializeContentTab({onAddItem:()=>{}});await loadCurrentItem();
     });
+    assert.equal(await proposalPage.locator('#item-card-wrapper').isVisible(),true);
+    assert.equal(await proposalPage.locator('#item-error').isVisible(),false);
+    assert.equal(await proposalPage.locator('#item-post .pv-source-name').getAttribute('href'),'https://t.me/example/1');
+    assert.equal(await proposalPage.locator('#item-post').getByText('Почему отобран:',{exact:false}).count(),0);
+    assert.equal(await proposalPage.locator('#item-why-text').textContent(),'Соответствует теме');
+    assert.equal(await proposalPage.evaluate(async()=>{const {apiUrl}=await import('/js/core.js');return new URL(apiUrl('settings'),location.href).searchParams.has('debug');}),false);
     assert.equal(await proposalPage.locator('.prepared-collections').count(),0);
     assert.equal(await proposalPage.locator('#free-search').count(),0);
     assert.equal(preparedRequests,0);

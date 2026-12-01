@@ -23,9 +23,9 @@ type autopilotProjectionContextKey struct{}
 type autopilotDeliveryContextKey struct{}
 
 type autopilotDeliveryGuard struct {
-	owner, source, topic string
-	post, analysis       jx.M
-	direct               bool
+	owner, source, topic    string
+	post, analysis          jx.M
+	direct, independentFeed bool
 }
 
 func databaseAppCatalogEntryMatches(job *autopilotJob, entry jx.M) bool {
@@ -158,12 +158,26 @@ func validateAutopilotDelivery(ctx context.Context, tx pgx.Tx, job *autopilotJob
 		if err := lockAutopilotSource(ctx, tx, job.Scope, job.TopicKey, guard.source); err != nil {
 			return err
 		}
-		var state string
-		if err := tx.QueryRow(ctx, `SELECT state FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 AND source_id=$3`, job.Scope, job.TopicKey, guard.source).Scan(&state); err != nil {
+		var state, reason string
+		if err := tx.QueryRow(ctx, `SELECT state,reason FROM source_autopilot_sources WHERE scope=$1 AND topic_key=$2 AND source_id=$3`, job.Scope, job.TopicKey, guard.source).Scan(&state, &reason); err != nil {
 			return err
 		}
 		if state != "probation" && state != "active" {
-			return errAutopilotSourceChanged
+			if state != "candidate" || reason != "publisher_plan_rebuild" || !autopilotPostMatchesSource(guard.source, guard.post) {
+				return errAutopilotSourceChanged
+			}
+			var current bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM source_autopilot_content_results r
+				JOIN source_autopilot_sources s USING(scope,topic_key,source_id) WHERE r.scope=$1 AND r.topic_key=$2
+				AND r.source_id=$3 AND r.post_hash=$4 AND `+independentFeedResultSQL+`)`,
+				job.Scope, job.TopicKey, guard.source, repeatDigest(CandidatePostKey(guard.post))).Scan(&current)
+			if err != nil {
+				return err
+			}
+			if !current {
+				return errAutopilotSourceChanged
+			}
+			guard.independentFeed = true
 		}
 	}
 	if err := autopilotDeliveryRevisionCurrent(ctx, tx, job, guard); err != nil {
@@ -182,7 +196,7 @@ func validateAutopilotDelivery(ctx context.Context, tx pgx.Tx, job *autopilotJob
 	if err := tx.QueryRow(ctx, `SELECT version FROM catalog_revision WHERE id=true FOR SHARE`).Scan(&catalogRevision); err != nil {
 		return err
 	}
-	if !guard.direct {
+	if !guard.direct && !guard.independentFeed {
 		var catalogRaw []byte
 		_, id, kind, valid := autopilotSourceParts(guard.source)
 		if !valid {

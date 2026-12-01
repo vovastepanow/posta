@@ -1,14 +1,14 @@
-// main.js — точка входа (ES-модуль, без сборки): вкладки, панель модели, демо-режим.
-import { $, DEBUG_MODE, api, el, initializeCore, log, show, startTabSession, switchTab, watchParser } from './core.js';
+// main.js — точка входа (ES-модуль, без сборки): вкладки, панель модели.
+import { $, api, el, initializeCore, log, startTabSession, switchTab, watchParser } from './core.js';
 import { initializeImageViewer } from './viewer.js';
 import * as content from './content.js';
 import { openPostEditor } from './editor.js';
 const { initializeContentTab, loadCurrentItem } = content;
 // Compatibility with a stale cached content module during rolling deployment.
 const openGuestEditor = content.openGuestEditor || (() => openPostEditor({ key:'guest-new', targets:[{value:'tg:preview',label:'Telegram · предпросмотр',hashtags:'off'}],picked:['tg:preview'],media:[],original:'',previewOnly:true,onSubmit:async()=>{throw new Error('Для публикации войдите и подключите свой ресурс.');} }));
-import { initializeSourceTab } from './sources.js?v=source-tools-13';
+import { initializeSourceTab } from './sources.js?v=remove-demo-1';
 import { consumeReferralLink, consumeVkRedirectResult, initializeAccountTab, openAccountSection, openNewItemEditor } from './account.js';
-import { initializeTabs, initializeAdminImageTest } from './tabs.js?v=clean-header-1';
+import { initializeTabs, initializeAdminImageTest } from './tabs.js?v=remove-demo-1';
 import { loadProfileSummary, showPlan, showProfile } from './profile.js';
 import { initializeRadarTab } from './radar.js';
 import { initializeCalendarTab } from './calendar.js';
@@ -63,22 +63,6 @@ async function controlModel(body) {
     finally { model.busy = false; buttons.forEach(b => { b.disabled = false; }); refreshModel(); }
 }
 
-// ---- Демо-режим (?debug=1): переключатель в шапке перезагружает страницу с параметром или без него ----
-
-function initializeDebugMode() {
-    const toggle = $('debug-toggle');
-    toggle.setAttribute('aria-pressed', String(DEBUG_MODE));
-    toggle.title = DEBUG_MODE ? 'Выключить демо-режим: вернуться к своим данным' : 'Включить демо-режим: тестовые записи, файлы и модель не трогаются';
-    toggle.onclick = () => {
-        const url = new URL(location.href);
-        DEBUG_MODE ? url.searchParams.delete('debug') : url.searchParams.set('debug', '1');
-        location.assign(url);
-    };
-    if (!DEBUG_MODE) return;
-    show('debug-banner');
-    $('debug-reset-button').onclick = () => api('debug_reset', { body: null }).then(() => loadCurrentItem()).catch(e => log(`Ошибка сброса демо: ${e.message}`));
-}
-
 initializeCore();
 initializeImageViewer();
 initializeContentTab({ onAddItem: document.body.classList.contains("is-owner") ? openNewItemEditor : openGuestEditor });
@@ -124,7 +108,7 @@ initializeRadarTab();
 try { initializeCalendarTab(); } catch (error) { log(`Календарь не запущен: ${error.message}`); }   // вкладка не должна ронять запуск всего приложения
 $('model-panel').addEventListener('toggle', refreshModel);
 document.querySelectorAll('#model-panel [data-model-op]').forEach(b => b.addEventListener('click', () => controlModel({ op: b.dataset.modelOp, role: b.dataset.role })));
-if (document.body.classList.contains('is-owner')) { refreshModel(); initializeDebugMode(); }
+if (document.body.classList.contains('is-owner')) refreshModel();
 
 log('Приложение запущено. Загружаю пул контента.');
 if (consumeVkRedirectResult()) openAccountSection('social');

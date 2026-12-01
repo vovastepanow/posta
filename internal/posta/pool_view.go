@@ -43,7 +43,19 @@ func (u *U) poolItemMatchesTopic(i jx.M, topic, key string) bool {
 		// Unstamped legacy records cannot satisfy a specific search.
 		return TopicQueryOf(key) == "" && len(TopicParts(key)) == 1
 	}
-	return u.poolProfileMatches(t, key)
+	if !u.poolProfileMatches(t, key) {
+		return false
+	}
+	// A rechecked public verdict also applies to previously delivered copies.
+	if p := preparedTopicByTitle(key); p != nil && u.openProfilesEnabled() && jx.Str(i, "analysis_model") != "" {
+		if jx.Bool(i, "prepared_public_result") && !u.preparedShelfMatches(key, i, i) {
+			return false
+		}
+		if format := u.preparedPostFormat(p, i, i); !p.accepts(format) {
+			return false
+		}
+	}
+	return true
 }
 
 // PoolItemInTopic — запись можно показать: подходит теме, не скрыта фильтром Украины и не 18+ без флага.

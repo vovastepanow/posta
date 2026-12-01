@@ -171,6 +171,9 @@ body.is-panning, body.is-panning * { cursor: grabbing !important; }
 .article-plate-name { font-family: var(--font-ui); font-size: 22px; font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
 .article-meta { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .site-badge { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border: 1.5px solid var(--line-strong); border-radius: 50%; font-size: 13px; font-weight: 700; color: var(--accent-text); }
+.site-badge { position: relative; overflow: hidden; }
+.site-badge img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--surface); opacity: 0; }
+.site-badge.has-favicon img { opacity: 1; }
 .site-badge.tone-0 { background: var(--accent); }
 .site-badge.tone-1 { background: var(--blue); color: var(--on-bright); }
 .site-badge.tone-2 { background: var(--ok); }
@@ -402,10 +405,18 @@ body.pv-open { overflow: hidden; }
 .pv-mosaic.n-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 150px 150px; }
 .pv-mosaic.n-many { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .pv-mosaic.n-many .pv-cell { height: auto; aspect-ratio: 1; }
+/* In the proposal card media sits directly on the card, without backdrop panels. */
+#item-post .pv-mosaic { background: transparent; border-radius: 0; }
+#item-post .pv-cell { background: transparent; }
+#item-post .pv-cell-media { background: transparent; }
+#item-post .pv-mosaic.n-1 .pv-cell-image { width: fit-content; height: auto; max-width: 100%; aspect-ratio: auto; }
+#item-post .pv-mosaic.n-1 .pv-cell-image img { width: auto; height: auto; max-width: 100%; max-height: 360px; }
 .pv-quiet { margin: 0; color: var(--faint); font-style: italic; }
 .pv-source { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pv-source-text { display: grid; min-width: 0; }
 .pv-source-name { color: var(--text); font-family: var(--font-ui); font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+a.pv-source-name { text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+a.pv-source-name:hover { color: var(--accent); }
 .pv-date { color: var(--muted); font-size: 13px; }
 .pv-badge { align-self: flex-start; padding: 3px 10px; border: 1.5px solid var(--line-strong); border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 12px; font-weight: 700; }
 .pv-badge.tone-ok { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
@@ -459,6 +470,8 @@ body.pv-open { overflow: hidden; }
     .pv-frame.is-scrolling .pv-side-nav { opacity: 0; pointer-events: none; }
     .pv-actions { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
     .pv-mosaic.n-1 .pv-cell { height: 270px; }
+    #item-post .pv-mosaic.n-1 .pv-cell-image { height: auto; }
+    #item-post .pv-mosaic.n-1 .pv-cell-image img { max-height: 270px; }
     .pv-mosaic.n-2 { grid-template-rows: 210px; }
     .pv-mosaic.n-3 { grid-template-rows: 118px 118px; }
     .pv-mosaic.n-4 { grid-template-rows: 133px 133px; }
@@ -706,7 +719,7 @@ dialog::backdrop {
 /* Финальная привязка интерактивных акцентов к теме после компонентных правил. */
 .primary-button, .topic-row button { background: #ffda1a; color: #27251f; box-shadow: 0 2px 0 rgba(39, 37, 31, .16); }
 .primary-button:hover:not(:disabled), .topic-row button:hover:not(:disabled) { background: #f0cb00; box-shadow: 0 3px 0 rgba(39, 37, 31, .18); }
-.secondary-button:hover, .refresh-button:hover, .debug-banner button:hover, .database-record-actions button:hover { border-color: #bdb29e; background: #f3e8ae; }
+.secondary-button:hover, .refresh-button:hover, .database-record-actions button:hover { border-color: #bdb29e; background: #f3e8ae; }
 .topic-row button { border-radius: 6px; }
 .btn-main { background: #ffda1a; color: #27251f; box-shadow: 0 2px 0 rgba(39, 37, 31, .16); }
 .activity-console-line.console-box { border-left-color: #8a7100; }
@@ -1112,6 +1125,34 @@ dialog::backdrop {
 #admin-proxy-import textarea{min-height:110px;resize:vertical;font-family:monospace}
 
 .proxy-role-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}.proxy-usage{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;color:var(--muted);font-size:13px}.proxy-usage strong{color:var(--text)}
+
+/* Administrative navigation and forms. */
+#admin-tab { min-width: 0; }
+#admin-tab .account-nav { justify-content: flex-start; }
+#admin-tab .account-nav button { flex: 0 0 auto; white-space: nowrap; }
+.admin-ua-card .check-chip { justify-self: start; max-width: 100%; min-height: 38px; box-sizing: border-box; }
+.admin-ua-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.admin-ua-fields label, .proxy-editor > label, .proxy-role-grid label, .proxy-scope-field { display: grid; align-content: start; gap: 7px; min-width: 0; font-size: 13px; font-weight: 600; }
+.admin-ua-fields small { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.admin-ua-fields textarea, .proxy-editor > label input, .proxy-editor > label textarea, .proxy-role-grid input, .proxy-role-grid select { box-sizing: border-box; width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: var(--surface-2); line-height: 1.45; }
+.admin-ua-fields textarea, .proxy-editor textarea { resize: vertical; font-family: var(--mono); font-size: 13px; }
+.admin-ua-blocked-section { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.admin-ua-blocked-section h3 { margin: 0; }
+#admin-ua-blocked { display: grid; gap: 8px; }
+.admin-ua-blocked-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); overflow-wrap: anywhere; }
+.admin-ua-blocked-row > span { flex: 1 1 200px; min-width: 0; }
+.proxy-editor { gap: 16px; }
+.proxy-role-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.proxy-scopes { gap: 8px; }
+.proxy-scope { min-height: 34px; padding: 6px 10px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2); cursor: pointer; }
+.proxy-scope:has(input:checked) { border-color: var(--line-strong); color: var(--text); }
+.proxy-scope input { accent-color: var(--accent); }
+.proxy-actions button { min-height: 36px; }
+@media (max-width: 600px) {
+    .admin-ua-fields, .proxy-role-grid { grid-template-columns: minmax(0, 1fr); }
+    #admin-tab .account-nav { gap: 4px; }
+    #admin-tab .account-nav button { padding: 8px 10px; }
+}
 
 /* Sources: a quiet overview, with the source states as the primary navigation. */
 #source-tab { max-width: 1160px; margin-inline: auto; }

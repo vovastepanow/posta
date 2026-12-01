@@ -2,7 +2,7 @@ import { initializeDiagnostics, loadDiagnostics } from './admin-diagnostics.js';
 import { initializeAdminProxies, loadProxies } from './admin-proxies.js?v=3';
 // account.js — личный кабинет: профиль, соцсети (VK на весь сайт, бот и аккаунт Telegram), «Мои данные и куки», базы данных.
 import { initializeNetworks, loadNetworks } from './networks.js';
-import { $, ask, DEBUG_MODE, api, apiUrl, el, log, onTabOpen, switchTab } from './core.js';
+import { $, ask, api, apiUrl, el, log, onTabOpen, switchTab } from './core.js';
 import { initializeDatabases, loadDatabaseOptions, openPoolRecordEditor } from './account-database.js';
 import { pickDateTime } from './date-picker.js';
 import { createPoller } from './account-poll.js';
@@ -540,7 +540,6 @@ let accountRequest = 0;
 async function loadAccount() {
     const request = ++accountRequest;
     const telegramRevision = telegramUserRevision;
-    if (DEBUG_MODE) return void ($('account-profile-body').textContent = 'В демо-режиме личного кабинета нет: данные живут только в сессии демо.');
     try {
         const info = await api('account_info');
         if (request !== accountRequest) return;
@@ -583,12 +582,10 @@ export function initializeAccountTab({ onDatabasesReset } = {}) {
     Object.assign(adminSections, { privacy: loadAccount, databases: loadDatabaseOptions });
     initializeBilling();
     onTabOpen('account-tab', () => openAccountSection(current));
-    if (DEBUG_MODE) ['billing', 'api'].forEach(name => { document.querySelector(`[data-account-section="${name}"]`).hidden = true; });
-    else initializeDatabases(onDatabasesReset, () => adminCurrent === 'databases');
+    initializeDatabases(onDatabasesReset, () => adminCurrent === 'databases');
 }
 
 export function openNewItemEditor() {
-    if (DEBUG_MODE) return;
     openAdminSection('databases');
     return openPoolRecordEditor();
 }

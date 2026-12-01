@@ -65,6 +65,19 @@ const autopilotCurrentDirectRevisionSQL = `EXISTS (
 	AND posta_autopilot_input_revision(p.data)=` + autopilotDirectRevisionSQL + `
 	AND ` + publicEmbeddingSafeSQL + `)`
 
+// A publisher-plan rebuild changes the author queue, not the contents of
+// an individual publication. Only an indexed, unchanged positive observation
+// can stand on its own. Explicit rechecks and newer negative evidence win.
+const independentFeedResultSQL = `(s.state='candidate' AND s.reason='publisher_plan_rebuild'
+ AND ` + autopilotCurrentDirectRevisionSQL + `
+ AND NOT EXISTS(SELECT 1 FROM source_autopilot_post_evidence e WHERE e.scope=r.scope AND e.topic_key=r.topic_key
+ AND e.source_id=r.source_id AND e.post_hash=r.post_hash AND e.policy_version=r.policy_version
+ AND e.input_revision=r.input_revision AND NOT e.eligible AND e.observed_at>=r.assessed_at)
+ AND NOT EXISTS(SELECT 1 FROM source_autopilot_decisions d WHERE d.scope=r.scope AND d.topic_key=r.topic_key
+ AND d.source_id=r.source_id AND d.reason='publisher_plan_rebuild' AND (d.evidence->>'full_recheck_at')::bigint>r.assessed_at))`
+
+const deliverableFeedSourceSQL = `(s.state IN ('probation','active') OR ` + independentFeedResultSQL + `)`
+
 func autopilotDeliveryRevisionCurrent(ctx context.Context, tx pgx.Tx, job *autopilotJob, guard autopilotDeliveryGuard) error {
 	key := CandidatePostKey(guard.post)
 	if key == "" || !autopilotMediaEvidenceComplete(guard.post, guard.analysis) {
@@ -94,7 +107,7 @@ func autopilotDeliveryRevisionCurrent(ctx context.Context, tx pgx.Tx, job *autop
 	if err != nil {
 		return err
 	}
-	current, err := autopilotPublicRevisionCurrent(ctx, tx, guard.source, key, revision, guard.direct)
+	current, err := autopilotPublicRevisionCurrent(ctx, tx, guard.source, key, revision, guard.direct || guard.independentFeed)
 	if err != nil {
 		return err
 	}

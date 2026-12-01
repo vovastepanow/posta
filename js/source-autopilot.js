@@ -1,5 +1,5 @@
 // Автопилот источников: состояние, диагностика, история и отчёты.
-import { $, DEBUG_MODE, api, el, formatAgo, isTabActive } from './core.js';
+import { $, api, el, formatAgo, isTabActive } from './core.js';
 import { openAutopilotSourceDialog } from './source-autopilot-sources.js';
 import { reconcileChildren } from './dom-reconcile.js';
 import { autopilotDiagnosticReport, autopilotExportSourcesForTopic } from './source-autopilot-model.js';
@@ -345,7 +345,6 @@ async function mutateAutopilot(action, body) {
 }
 
 export async function loadAutopilot(reloadTopics = false) {
-    if (DEBUG_MODE) { $('autopilot-status').textContent = 'В демо-режиме проверка недоступна.'; return; }
     if (autopilotStatusLoading || autopilotPendingMutations) return;
     autopilotStatusLoading = true;
     const revision = autopilotStatusRevision;

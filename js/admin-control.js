@@ -29,10 +29,12 @@ function renderUa(u) {
     if (!u.blocked_sources.length) { box.textContent = 'Нет.'; return; }
     for (const s of u.blocked_sources) {
         const row = document.createElement('div');
+        row.className = 'admin-ua-blocked-row';
         const name = document.createElement('span');
         name.textContent = `${s.name} — ${s.reason} `;
         const button = document.createElement('button');
         button.type = 'button';
+        button.className = 'secondary-button';
         button.textContent = 'Разблокировать';
         button.onclick = () => unblockUa(s.id);
         row.append(name, button);

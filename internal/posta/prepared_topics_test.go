@@ -114,6 +114,8 @@ func TestPreparedImmediateDeliveryFiftyPostsPostgres(t *testing.T) {
 	if err = saveAutopilotDemand(ctx, d.Pool, other, autopilotDemandSettings{Topic: topic, Mode: "auto", PostsPerDay: 5, HorizonDays: 20}, now()); err != nil {
 		t.Fatal(err)
 	}
+	a.Mem = NewMemCache(1000)
+	verified := map[string]preparedFormatDecision{}
 	var entries []jx.M
 	for n := 0; n < 50; n++ {
 		feed := fmt.Sprintf("https://example.org/prepared-%s/%d/feed", suffix, n/5)
@@ -124,13 +126,28 @@ func TestPreparedImmediateDeliveryFiftyPostsPostgres(t *testing.T) {
 		}
 		entries = append(entries, jx.M{"id": feed, "autopilot_managed": true, "autopilot_profiles": jx.M{key: jx.M{"topic": topic, "state": state}}})
 		post := jx.M{"url": fmt.Sprintf("https://example.org/prepared-%s/%d/post", suffix, n), "text": fmt.Sprintf("Проверенный рецепт %d, ингредиенты и подробное приготовление: %s", n, randHex(100)), "posted_at": now(), "text_post": true}
-		analysis := jx.M{"advertising": false, "topic_match": true, "relevance": 95, "model": "test", "evidence": "recipe", "description": "Рецепт", "why_relevant": "Еда", "tags": []any{}}
-		if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,policy_version,first_seen_at) VALUES('public',$1,$2,$5,$3,$4) ON CONFLICT DO NOTHING`, key, source, TopicProfileVersion, now(), state); err != nil {
+		reason := ""
+		if n < 5 {
+			id := "recipe" + suffix
+			source = "telegram:" + id
+			post["url"] = fmt.Sprintf("https://t.me/%s/%d", id, n+1)
+			post["source_url"] = "https://t.me/" + id
+			post["source_key"] = source
+			state, reason = "candidate", "publisher_plan_rebuild"
+			if _, err = d.Pool.Exec(ctx, `INSERT INTO public_posts(source_key,post_key,platform,data,first_seen,last_seen)
+				VALUES($1,$2,$3,$4,$5,$5)`, source, CandidatePostKey(post), PlatformTelegram, jx.Marshal(post), now()); err != nil {
+				t.Fatal(err)
+			}
+			defer d.Pool.Exec(ctx, "DELETE FROM public_posts WHERE source_key=$1", source)
+		}
+		analysis := jx.M{"advertising": false, "topic_match": true, "relevance": 95, "model": "test", "prepared_format": "рецепт или способ приготовления", "evidence": "recipe", "description": "Рецепт", "why_relevant": "Еда", "tags": []any{}}
+		verified[preparedFormatKey(post, analysis)] = preparedFormatDecision{"рецепт или способ приготовления", now()}
+		if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,reason,policy_version,first_seen_at) VALUES('public',$1,$2,$5,$6,$3,$4) ON CONFLICT DO NOTHING`, key, source, TopicProfileVersion, now(), state, reason); err != nil {
 			t.Fatal(err)
 		}
 		defer d.Pool.Exec(ctx, `DELETE FROM source_autopilot_sources WHERE scope='public' AND topic_key=$1 AND source_id=$2`, key, source)
-		if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_content_results(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version)
-			VALUES('public',$1,$2,$3,$4,$5,$6,$6,$7)`, key, source, repeatDigest(CandidatePostKey(post)), jx.Marshal(post), jx.Marshal(analysis), now(), TopicProfileVersion); err != nil {
+		if _, err = d.Pool.Exec(ctx, `INSERT INTO source_autopilot_content_results(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version,input_revision)
+			VALUES('public',$1,$2,$3,$4,$5,$6,$6,$7,posta_autopilot_input_revision($4::jsonb))`, key, source, repeatDigest(CandidatePostKey(post)), jx.Marshal(post), jx.Marshal(analysis), now(), TopicProfileVersion); err != nil {
 			t.Fatal(err)
 		}
 		defer d.Pool.Exec(ctx, `DELETE FROM source_autopilot_content_results WHERE scope='public' AND topic_key=$1 AND source_id=$2`, key, source)
@@ -148,6 +165,7 @@ func TestPreparedImmediateDeliveryFiftyPostsPostgres(t *testing.T) {
 		c.RSS = keep
 		return true
 	})
+	a.Mem.Set(shelfReviewCacheKey, verified, time.Hour)
 	u := a.User(ctx, owner, nil)
 	start := time.Now()
 	count, err := u.HydratePreparedTopic(topic)
@@ -221,5 +239,47 @@ func TestReviewBatchContinuationNeedsActualProgress(t *testing.T) {
 		if autopilotPostAuditBatchPending(trace) != tc.want {
 			t.Fatalf("text continuation for %s", tc.outcome)
 		}
+	}
+}
+
+func TestReplannedPublisherReturnsOnlyCurrentPublicPostForNewAssessment(t *testing.T) {
+	dsn := os.Getenv("POSTA_AUTOPILOT_TEST_DSN")
+	if dsn == "" {
+		t.Skip("requires isolated PostgreSQL")
+	}
+	ctx := context.Background()
+	d, err := db.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	if _, err := d.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{DB: d}
+	key, source := randHex(6), "telegram:recipe"+randHex(5)
+	job := &autopilotJob{TopicKey: key}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := d.Pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO source_autopilot_sources(scope,topic_key,source_id,state,reason,policy_version,first_seen_at) VALUES('public',$1,$2,'candidate','publisher_plan_rebuild',$3,$4)", key, source, TopicProfileVersion, now())
+	defer d.Pool.Exec(ctx, "DELETE FROM source_autopilot_sources WHERE topic_key=$1", key)
+	post := jx.M{"source_key": source, "url": "https://t.me/" + strings.TrimPrefix(source, "telegram:") + "/1", "text": "Описание блюда и способ приготовления", "posted_at": now()}
+	exec("INSERT INTO public_posts(source_key,post_key,platform,data,first_seen,last_seen) VALUES($1,$2,$3,$4,$5,$5)", source, CandidatePostKey(post), PlatformTelegram, jx.Marshal(post), now())
+	defer d.Pool.Exec(ctx, "DELETE FROM public_posts WHERE source_key=$1", source)
+	exec(`INSERT INTO source_autopilot_content_results(scope,topic_key,source_id,post_hash,post,analysis,published_at,assessed_at,policy_version,input_revision)
+ VALUES('public',$1,$2,posta_public_post_hash($3),$4,'{"topic_match":true}',$5,$5,$6,posta_autopilot_input_revision($4::jsonb))`, key, source, CandidatePostKey(post), jx.Marshal(post), now(), TopicProfileVersion)
+	defer d.Pool.Exec(ctx, "DELETE FROM source_autopilot_content_results WHERE topic_key=$1", key)
+	got, err := a.postsFromReplannedPublishers(ctx, job)
+	if err != nil || len(got[PlatformTelegram]) != 1 || jx.Has(got[PlatformTelegram][0], "topic_match") {
+		t.Fatalf("expected raw publication, err=%v rows=%v", err, got)
+	}
+	exec(`UPDATE public_posts SET data=jsonb_set(data,'{text}','"Изменённый пост"') WHERE source_key=$1`, source)
+	got, err = a.postsFromReplannedPublishers(ctx, job)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("superseded post returned: %v %v", got, err)
 	}
 }

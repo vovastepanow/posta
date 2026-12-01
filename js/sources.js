@@ -1,5 +1,5 @@
 // Источники: автопилот, каталог, добавление и исключение выбранных источников.
-import { $, ask, COUNT, DEBUG_MODE, api, chip, el, hide, isTabActive, log, onParserStateChange, onTabOpen, onTopicChange, currentTopic } from './core.js';
+import { $, ask, COUNT, api, chip, el, hide, isTabActive, log, onParserStateChange, onTabOpen, onTopicChange, currentTopic } from './core.js';
 
 import { initRegistry, loadRegistry } from './registry.js';
 import { initializeSourceTools, loadSourceTools } from './source-tools.js';
@@ -140,7 +140,7 @@ function topicSourceCard(source, topic) {
         await api(endpoint, { body: { ...body, expected_topic: topic } });
         if (topicSources.topic === topic) await loadTopicSources();
     };
-    if (!DEBUG_MODE && ['RSS', 'Telegram', 'ВКонтакте', 'Одноклассники', 'TikTok'].includes(source.platform)) {
+    if (['RSS', 'Telegram', 'ВКонтакте', 'Одноклассники', 'TikTok'].includes(source.platform)) {
         actions.append(action(source.pinned ? 'Открепить' : 'Закрепить для меня',
             () => mutate('source_personal_pin', { source_id: source.source_id, pinned: !source.pinned })));
     }
@@ -148,11 +148,9 @@ function topicSourceCard(source, topic) {
         card.classList.add('is-frozen');
         card.querySelector('.source-status')?.replaceChildren(document.createTextNode('выключен по вашим оценкам'));
     }
-    if (source.muted || !DEBUG_MODE) {
-        actions.append(action(source.muted ? 'Включить' : 'Исключить для меня',
-            () => mutate('source_mute', { source_id: source.source_id, on: Boolean(source.muted) })));
-    }
-    if (!DEBUG_MODE && source.own && !source.autopilot_managed) {
+    actions.append(action(source.muted ? 'Включить' : 'Исключить для меня',
+        () => mutate('source_mute', { source_id: source.source_id, on: Boolean(source.muted) })));
+    if (source.own && !source.autopilot_managed) {
         actions.append(action('✕ Убрать', async () => {
             if (!(await ask('Посты из него перестанут попадать в подбор по этой теме.', { title: `Убрать «${source.name}» из темы «${topic}»?`, ok: 'Убрать', danger: true }))) return;
             card.classList.add('is-removing');

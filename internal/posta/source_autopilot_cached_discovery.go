@@ -117,9 +117,6 @@ func autopilotCachedListingCandidates(platform, id, source string, res FetchResu
 // it has already read, using the same limits and proof checks as search.
 // No extra external search, source nomination, or collection pass.
 func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJob) error {
-	if job != nil && IsPreparedTopic(job.Topic) {
-		return nil
-	}
 	if !validAutopilotPublicJob(job) || job.Scope != autopilotAutoScope || job.Kind != autopilotAutoKind || a.LLM == nil {
 		return nil
 	}
@@ -130,7 +127,7 @@ func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJo
 	if err != nil {
 		return err
 	}
-	if len(posts) == 0 {
+	if len(posts) == 0 && !IsPreparedTopic(job.Topic) {
 		return nil
 	}
 	checkpoint := jx.Unmarshal(job.Checkpoint)
@@ -138,6 +135,21 @@ func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJo
 		checkpoint = jx.M{}
 	}
 	turn := jx.Int(checkpoint, "cached_backlog_turn")
+	excluded, err := a.autopilotSearchExclusions(ctx, job)
+	if err != nil {
+		return err
+	}
+	query := job.Topic
+	if p := preparedTopicByTitle(job.Topic); p != nil {
+		// While author reviews are pending, look for deliverable posts by one
+		// published format. These results never nominate or approve the publisher.
+		query = p.Queries[max(int64(0), turn)%int64(len(p.Queries))]
+		u := a.User(ctx, "", nil)
+		indexed := u.searchPublicInventory(query, func(source string) bool { return !excluded[source] })
+		for platform, items := range indexed {
+			posts[platform] = append(items, posts[platform]...)
+		}
+	}
 	checkpoint["cached_backlog_turn"] = turn + 1
 	checkpoint["last_cached_backlog_at"] = time.Now().Unix()
 	count := 0
@@ -149,11 +161,10 @@ func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJo
 	if err := saveAutopilotCheckpoint(ctx, a.DB, job); err != nil {
 		return err
 	}
-	excluded, err := a.autopilotSearchExclusions(ctx, job)
-	if err != nil {
-		return err
+	if count == 0 && !IsPreparedTopic(job.Topic) {
+		return nil
 	}
-	candidates, _, media, err := a.autopilotPrepareDirectCandidates(ctx, job, posts, job.Topic, autopilotDirectMaxPerRun*autopilotPostHintLimit, turn, excluded)
+	candidates, _, media, err := a.autopilotPrepareDirectCandidates(ctx, job, posts, query, autopilotDirectMaxPerRun*autopilotPostHintLimit, turn, excluded)
 	if err != nil {
 		return err
 	}
@@ -165,4 +176,42 @@ func (a *App) autopilotAssessCachedBacklog(ctx context.Context, job *autopilotJo
 		resultErr = errors.Join(resultErr, a.autopilotAssessDirectComplex(ctx, job, media))
 	}
 	return resultErr
+}
+
+// Rebuilding an author's discovery plan can retire its feed approval. Fresh
+// original posts from that feed can still compete for independent analysis.
+func (a *App) postsFromReplannedPublishers(ctx context.Context, job *autopilotJob) (map[string][]jx.M, error) {
+	rows, err := a.DB.Pool.Query(ctx, `SELECT p.source_key,p.data-'previous_complete_snapshot'
+ FROM source_autopilot_content_results r
+ JOIN source_autopilot_sources s USING(scope,topic_key,source_id)
+ JOIN public_posts p ON p.source_key=r.source_id AND posta_public_post_hash(p.post_key)=r.post_hash
+ WHERE r.scope='public' AND r.topic_key=$1 AND r.policy_version=$2 AND r.published_at>=$3
+ AND s.state='candidate' AND s.reason='publisher_plan_rebuild'
+ AND posta_autopilot_input_revision(p.data)=r.input_revision AND `+publicEmbeddingSafeSQL+`
+ AND NOT EXISTS(SELECT 1 FROM source_autopilot_direct_results d WHERE d.scope=r.scope AND d.topic_key=r.topic_key
+ AND d.source_id=r.source_id AND d.post_hash=r.post_hash AND d.input_revision=r.input_revision AND d.policy_version=r.policy_version AND d.assessed_at>=$3)
+ ORDER BY r.published_at DESC,r.source_id,r.post_hash LIMIT 64`, job.TopicKey, TopicProfileVersion, time.Now().Add(-autopilotDirectMaxAge).Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	posts := map[string][]jx.M{}
+	for rows.Next() {
+		var source string
+		var raw []byte
+		if err := rows.Scan(&source, &raw); err != nil {
+			return nil, err
+		}
+		platform, _, _, ok := autopilotSourceParts(source)
+		if !ok {
+			continue
+		}
+		post := jx.Unmarshal(raw)
+		if post == nil {
+			continue
+		}
+		post["source_key"] = source
+		posts[platform] = append(posts[platform], post)
+	}
+	return posts, rows.Err()
 }

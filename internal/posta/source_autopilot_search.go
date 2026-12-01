@@ -923,7 +923,33 @@ func (a *App) autopilotFindSourcesFromPosts(ctx context.Context, job *autopilotJ
 
 // Shared staging logic for network discovery and cache-only backlog recovery.
 func (a *App) autopilotPrepareDirectCandidates(ctx context.Context, job *autopilotJob, posts map[string][]jx.M, query string, limit int, turn int64, excluded map[string]bool) ([]DiscoveryCandidate, []DiscoveryCandidate, []autopilotDirectCandidate, error) {
+	if job.Scope == autopilotAutoScope && IsPreparedTopic(job.Topic) {
+		recovered, err := a.postsFromReplannedPublishers(ctx, job)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		for platform, items := range posts {
+			recovered[platform] = append(recovered[platform], items...)
+		}
+		posts = recovered
+	}
 	posts = autopilotUnexcludedPosts(posts, excluded)
+	// Rank the post candidates before the small per-source assessment windows
+	// are selected. Feed reviews used to qualify an author keep their own sample.
+	if a.publisherEncoder != nil && len(posts) > 0 {
+		intent := job.Topic
+		if p := preparedTopicByTitle(job.Topic); p != nil && contains(p.Queries, query) {
+			intent = publisherRetrievalQuery(job.Topic, query)
+		}
+		ranked := make(map[string][]jx.M, len(posts))
+		u := a.User(ctx, "", nil)
+		for _, platform := range sortedKeys(posts) {
+			items := append([]jx.M(nil), posts[platform]...)
+			u.rankCollectorPostWindow(items, intent, 64/len(posts))
+			ranked[platform] = items
+		}
+		posts = ranked
+	}
 	at := time.Now().Unix()
 	candidates, bySource := autopilotAssessablePostCandidates(posts, at, limit, turn)
 	nominations := autopilotPostSearchNominations(posts, query, at, min(8, limit), bySource)

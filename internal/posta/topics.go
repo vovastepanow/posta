@@ -1166,6 +1166,9 @@ func (a *App) TopicProfileHint(topic string) string {
 		}
 		return out
 	}
+	if prepared := preparedTopicByTitle(topic); prepared != nil {
+		return prepared.formatInstruction()
+	}
 	p := a.TopicProfileForPrompts(topic)
 	if p == nil {
 		return ""

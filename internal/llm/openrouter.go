@@ -249,6 +249,14 @@ func (o *OpenRouter) Generate(ctx context.Context, model string, req *Request) (
 		}
 		provider["order"] = req.ProviderOrder
 	}
+	if model == PaidVision.Model && req.EditorialPost && len(req.ProviderOrder) == 0 {
+		provider, ok := payload["provider"].(map[string]any)
+		if !ok {
+			provider = map[string]any{}
+			payload["provider"] = provider
+		}
+		provider["sort"] = "price"
+	}
 	timeout := req.Timeout
 	if timeout == 0 {
 		timeout = 120 * time.Second
@@ -267,7 +275,12 @@ func (o *OpenRouter) Generate(ctx context.Context, model string, req *Request) (
 			// у модели нет поставщика с logprobs — тот же запрос без них (ответ словом)
 			delete(payload, "logprobs")
 			delete(payload, "top_logprobs")
-			delete(payload, "provider")
+			if provider, ok := payload["provider"].(map[string]any); ok {
+				delete(provider, "require_parameters")
+				if len(provider) == 0 {
+					delete(payload, "provider")
+				}
+			}
 			req.Logprobs = false
 			continue
 		}

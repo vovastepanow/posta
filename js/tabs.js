@@ -1,5 +1,5 @@
 // Independent search profiles and the image assessment tool.
-import { $, DEBUG_MODE, api, el, hide, isTabActive, onTabOpen, onTopicChange, renderTags, setMessage, show } from './core.js';
+import { $, api, el, hide, isTabActive, onTabOpen, onTopicChange, renderTags, setMessage, show } from './core.js';
 import { loadCurrentItem, refreshTopicLabel, saveTopic } from './content.js';
 import { filterSearchProfiles } from './search-profile-model.js';
 
@@ -41,7 +41,6 @@ async function renderProfileDetail() {
 }
 
 async function loadProfiles() {
-    if (DEBUG_MODE) return;
     const seq = ++request;
     try {
         const data = await api('topics');
@@ -117,7 +116,6 @@ export function initializeTabs() {
     $('tree-input').addEventListener('input', renderProfiles);
     onTabOpen('tree-tab', loadProfiles);
     onTopicChange(() => { if (isTabActive('tree-tab')) loadProfiles(); });
-    if (DEBUG_MODE) { hide('tree-form'); hide('tree-refresh'); }
 
 }
 

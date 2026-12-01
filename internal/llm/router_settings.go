@@ -34,12 +34,13 @@ type RoleConfig struct {
 
 // Settings — настройки моделей (kv admin:llm), меняются в админке.
 type Settings struct {
-	Preset         string              `json:"preset"` // local | cloud | hybrid | custom
-	Roles          map[Role]RoleConfig `json:"roles"`
-	FastOnly       bool                `json:"fast_only"`        // все задачи vision — на модель быстрой оценки (локальный режим слабой видеокарты)
-	DailyBudgetUSD float64             `json:"daily_budget_usd"` // платные модели: 0 — не вызываются вовсе; превышен — задача идёт в резерв
-	FreeDailyLimit int                 `json:"free_daily_limit"` // бесплатных запросов OpenRouter в сутки (у ключа 1000); исчерпаны — резерв
-	ThinkInParser  bool                `json:"think_in_parser"`
+	Preset           string              `json:"preset"` // local | cloud | hybrid | custom
+	Roles            map[Role]RoleConfig `json:"roles"`
+	PaidPostAnalysis bool                `json:"paid_post_analysis"` // use the paid Nemotron endpoint for selected posts
+	FastOnly         bool                `json:"fast_only"`          // все задачи vision — на модель быстрой оценки (локальный режим слабой видеокарты)
+	DailyBudgetUSD   float64             `json:"daily_budget_usd"`   // платные модели: 0 — не вызываются вовсе; превышен — задача идёт в резерв
+	FreeDailyLimit   int                 `json:"free_daily_limit"`   // бесплатных запросов OpenRouter в сутки (у ключа 1000); исчерпаны — резерв
+	ThinkInParser    bool                `json:"think_in_parser"`
 }
 
 // Модели по умолчанию. Облачные выбраны по замеру на истории оценок (posta ai-bench) — см. docs/MODELS.md.
@@ -48,6 +49,7 @@ var (
 	LocalSmart  = Target{"ollama", "qwen3.5-vision:latest"}
 	LocalEmbed  = Target{"ollama", "bge-m3"}
 	FreeVision  = Target{"openrouter", "nvidia/nemotron-3.5-super-vl:free"}
+	PaidVision  = Target{"openrouter", "nvidia/nemotron-3.5-super-vl"}
 	CloudFast   = Target{"openrouter", "qwen/qwen3.7-flash"}
 	CloudVision = Target{"openrouter", "google/gemini-3.1-flash-lite"}
 	CloudJudge  = Target{"openrouter", "qwen/qwen3.8-flash"}

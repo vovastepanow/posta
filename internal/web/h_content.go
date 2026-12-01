@@ -156,7 +156,6 @@ func init() {
 		stats := c.U.MediaRepairUser(false)
 		return ok(jx.M{"refreshing": c.U.ProposalBackfillAsync(), "repair": stats}), nil
 	})
-	post("debug_reset", func(c *Ctx) (any, error) { return nil, fail(403, "Демо-режим убран.") })
 	get("article_read", articleRead)
 }
 

@@ -1,6 +1,5 @@
 // core.js — общее: DOM-помощники, журнал, запросы к API, опрос парсера, вкладки и привязка процессов к вкладке.
 
-export const DEBUG_MODE = new URLSearchParams(location.search).get('debug') === '1';
 export const $ = id => document.getElementById(id);
 const node = target => (typeof target === 'string' ? $(target) : target);
 export const show = (target, visible = true) => { node(target).hidden = !visible; };
@@ -72,7 +71,7 @@ export function safeSourcePostUrl(record) {
     try {
         const url = new URL(record?.source_url);
         if (url.protocol !== 'https:' || url.username || url.password) return '';
-        const hosts = ['2ch.hk', 't.me', 'vk.com', 'vkvideo.ru', 'www.vkvideo.ru', 'ok.ru', 'www.tiktok.com', 'youtube.com', 'www.youtube.com', 'rutube.ru', 'www.rutube.ru', '9gag.com', 'joyreactor.cc', 'x.com', 'boards.4chan.org'];
+        const hosts = ['2ch.hk', 't.me', 'vk.com', 'vkvideo.ru', 'www.vkvideo.ru', 'ok.ru', 'www.tiktok.com', 'youtube.com', 'www.youtube.com', 'youtu.be', 'rutube.ru', 'www.rutube.ru', '9gag.com', 'joyreactor.cc', 'x.com', 'boards.4chan.org', 'bsky.app', 'reddit.com', 'www.reddit.com', 'pikabu.ru', 'www.pikabu.ru', 'vc.ru', 'dtf.ru', 'habr.com', 'www.tumblr.com', 'tumblr.com'];
         const key = String(record?.source_key || '');
         const fediverse = /^(mastodon|lemmy):/.test(key) && url.hostname.includes('.') && !/\.(local|internal)$/i.test(url.hostname) && !/^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) && (!url.port || url.port === '443');
         return key.startsWith('rss:') || hosts.includes(url.hostname) || fediverse ? url.href : '';
@@ -242,7 +241,7 @@ const ACTION_LABELS = {
     topic_parent: 'Сохранение общей темы', topic_reprofile: 'Пересоставление профиля темы', control_search: 'Поиск контента', control_sources: 'Обновление базы источников',
     app_stop: 'Остановка приложения', analyze_image: 'Запущен анализ изображения', suggest_sources: 'Поиск нового источника', vote: 'Сохранение оценки',
     source_vote: 'Сохранение решения по источнику', database_add: 'Добавление записи в базу', database_update: 'Обновление записи в базе', database_delete: 'Удаление записи из базы',
-    database_read: 'Загрузка записей базы', database_options: 'Загрузка списка баз', database_reset: 'Очистка всех баз', discover_sources: 'Запуск автоподбора источников', debug_reset: 'Сброс демо-данных'
+    database_read: 'Загрузка записей базы', database_options: 'Загрузка списка баз', database_reset: 'Очистка всех баз', discover_sources: 'Запуск автоподбора источников'
 };
 
 /** Идентификатор этой вкладки (новый при каждой загрузке): к нему привязаны фоновые процессы. */
@@ -250,7 +249,6 @@ export const TAB_ID = Array.from(crypto.getRandomValues(new Uint8Array(16)), b =
 
 export function apiUrl(action, params = {}) {
     const query = new URLSearchParams({ action, ...params });
-    if (DEBUG_MODE) query.set('debug', '1');
     return `index.php?${query}`;
 }
 
@@ -315,7 +313,7 @@ async function pollParser() {
 }
 
 /** Запускает опрос; повторный вызов опрашивает сразу. */
-export function watchParser() { if (!DEBUG_MODE) pollParser(); }
+export function watchParser() { pollParser(); }
 
 // ---- Вкладки ----
 
@@ -446,7 +444,6 @@ async function claimSession() {
 
 /** Вызывать до первого запроса пула: он может запустить парсер. Парсер вкладкой не управляется: переключение и закрытие его не останавливают. */
 export async function startTabSession() {
-    if (DEBUG_MODE) return;
     $('tab-inactive-reload').addEventListener('click', () => location.reload());
     addEventListener('pagehide', () => {   // keepalive: запрос дойдёт и после закрытия; не дошёл — сервер остановит сам по таймауту
         if (!session.inactive) fetch(apiUrl('tab_close'), { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Posta': '1' }, body: JSON.stringify({ tab: TAB_ID }) }).catch(() => {});
