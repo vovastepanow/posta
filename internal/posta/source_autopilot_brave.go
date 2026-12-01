@@ -173,10 +173,11 @@ func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSea
 	switch final.Host {
 	case "search.brave.com":
 		lower := strings.ToLower(string(r.Bytes))
-		if strings.Contains(lower, "captcha") || strings.Contains(lower, "challenge_required") {
+		if strings.Contains(lower, "challenge_required") {
 			return autopilotSearchDocument{}
 		}
 		d := autopilotSearchDocument{empty: strings.Contains(lower, "no results found for")}
+		blocked := false
 		z := html.NewTokenizer(strings.NewReader(string(r.Bytes)))
 		for {
 			t := z.Next()
@@ -187,6 +188,16 @@ func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSea
 				continue
 			}
 			token := z.Token()
+			// A normal Brave page contains the word "captcha" in its
+			// translation scripts. Only a challenge element is evidence
+			// of a blocked page, not incidental script or result text.
+			for _, attr := range token.Attr {
+				value := strings.ToLower(attr.Val)
+				if (attr.Key == "id" || attr.Key == "class" || (token.Data == "form" && attr.Key == "action") || (token.Data == "iframe" && attr.Key == "src")) &&
+					(strings.Contains(value, "captcha") || strings.Contains(value, "challenge")) {
+					blocked = true
+				}
+			}
 			if token.Data != "a" {
 				continue
 			}
@@ -196,6 +207,9 @@ func autopilotReadSearchDocument(r FetchResultURL, platform string) autopilotSea
 					break
 				}
 			}
+		}
+		if blocked {
+			return autopilotSearchDocument{}
 		}
 		d.valid = len(d.links) > 0 || d.empty
 		return d

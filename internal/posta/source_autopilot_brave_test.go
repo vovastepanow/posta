@@ -86,7 +86,7 @@ func TestAutopilotSearchLinksUseActualPlatformDestinations(t *testing.T) {
 	r := FetchResultURL{URL: "https://search.brave.com/search", FetchResult: FetchResult{OK: true, Bytes: []byte(page)}}
 	for _, tc := range []struct {
 		platform string
-		want []string
+		want     []string
 	}{
 		{PlatformTelegram, []string{"garden_digest"}},
 		{PlatformVK, []string{"club123", "videomaker"}},
@@ -250,6 +250,26 @@ func TestAutopilotSearchDocumentRejectsInvalidResponses(t *testing.T) {
 	}
 }
 
+func TestBraveSearchIgnoresCaptchaTextButRejectsChallengeElements(t *testing.T) {
+	url := "https://search.brave.com/search?q=cat"
+	for _, tc := range []struct {
+		name, body, status string
+	}{
+		{"translation script", `<script>window.labels={"switch to traditional captcha":"captcha"}</script><a href="https://t.me/cat_channel">Cats</a>`, "ok"},
+		{"result text", `<a href="https://t.me/cat_channel">A post about captcha</a>`, "ok"},
+		{"captcha form", `<form action="/captcha"><a href="https://t.me/cat_channel">Cats</a></form>`, "unavailable"},
+		{"challenge container", `<div id="captcha-challenge"></div><a href="https://t.me/cat_channel">Cats</a>`, "unavailable"},
+		{"challenge iframe", `<iframe src="https://example.org/captcha"></iframe><a href="https://t.me/cat_channel">Cats</a>`, "unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := FetchResultURL{URL: url, FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte(tc.body)}}
+			if got := autopilotPublisherSearchStatus(r, PlatformTelegram); got != tc.status {
+				t.Fatalf("got %q, want %q", got, tc.status)
+			}
+		})
+	}
+}
+
 func TestAutopilotPublisherSearchPrefersConfirmedEmpty(t *testing.T) {
 	primary := FetchResultURL{URL: "https://search.brave.com/search", FetchResult: FetchResult{OK: true, Status: 200, Bytes: []byte("No results found for your query")}}
 	bing := func(raw string, _ int64, _ time.Duration, _ string) FetchResultURL {
@@ -308,8 +328,8 @@ func TestAutopilotSearchPausesOnAccessRestrictionAndDDGChallenge(t *testing.T) {
 	u := (&App{}).User(context.Background(), "", nil)
 	for _, tc := range []struct {
 		name, endpoint string
-		status int
-		paused bool
+		status         int
+		paused         bool
 	}{
 		{"brave forbidden", "https://search.brave.com/search?q=cats", 403, true},
 		{"bing unauthorized", "https://www.bing.com/search?q=cats", 401, true},
