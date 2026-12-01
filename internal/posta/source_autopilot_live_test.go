@@ -476,6 +476,35 @@ func TestAutopilotLiveRSSAutoDelivery(t *testing.T) {
 	}
 }
 
+// Only skip an external comparison when every usable search result is known
+// to be off-site and neither an older extractor nor an unknown page signals
+// a possible parsing regression.
+func liveSearchUnavailable(observed, available, unavailable, legacy, unknown, found int) bool {
+	return observed > 0 && found == 0 && legacy == 0 && unknown == 0 && (available == 0 || unavailable == available)
+}
+
+func TestLiveSearchUnavailableClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name                                                     string
+		observed, available, unavailable, legacy, unknown, found int
+		want                                                     bool
+	}{
+		{"blocked", 3, 0, 0, 0, 0, 0, true},
+		{"offsite", 4, 2, 2, 0, 0, 0, true},
+		{"no requests", 0, 0, 0, 0, 0, 0, false},
+		{"legacy found", 4, 2, 2, 1, 0, 0, false},
+		{"unknown page", 4, 2, 2, 0, 1, 0, false},
+		{"recognized empty", 4, 2, 1, 0, 0, 0, false},
+		{"positive", 4, 2, 1, 0, 0, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := liveSearchUnavailable(tc.observed, tc.available, tc.unavailable, tc.legacy, tc.unknown, tc.found); got != tc.want {
+				t.Fatalf("got %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
 // Compare both extractors on exactly the same live HTML. This is a bounded
 // public connectivity and parser check, NOT a semantic precision benchmark:
 // no search provider key or AI credentials are used in this workflow.
@@ -493,14 +522,18 @@ func TestAutopilotLiveSearchLinkComparison(t *testing.T) {
 		{"site:vk.com уход за домашними кошками", PlatformVK},
 		{"site:youtube.com/channel astrophotography tutorials", PlatformRSS},
 	}
-	available, found, unavailableSiteSearch := 0, 0, 0
+	observed, available, found, legacyFound, unavailableSiteSearch, unknownSuccess := 0, 0, 0, 0, 0, 0
 	for _, tc := range cases {
 		if ctx.Err() != nil {
 			break
 		}
 		res := u.autopilotPublisherSearchObserved(tc.query, tc.platform, func(provider string, response FetchResultURL) {
+			observed++
 			doc := autopilotReadSearchDocument(response, tc.platform)
 			candidates, status := doc.assess(tc.platform)
+			if response.OK && !doc.valid {
+				unknownSuccess++
+			}
 			t.Logf("LIVE PROVIDER: query=%q provider=%s HTTP=%d cooldown=%t recognized=%t links=%d target_candidates=%d status=%s",
 				tc.query, provider, response.Status, response.Error == "search cooldown", doc.valid, len(doc.links), len(candidates), status)
 		})
@@ -521,6 +554,7 @@ func TestAutopilotLiveSearchLinkComparison(t *testing.T) {
 				old[candidate.ID] = true
 			}
 		}
+		legacyFound += len(old)
 		newIDs := []string{}
 		for _, candidate := range autopilotSearchLinkedCandidates(res, tc.platform) {
 			newIDs = append(newIDs, candidate.ID)
@@ -537,12 +571,26 @@ func TestAutopilotLiveSearchLinkComparison(t *testing.T) {
 		t.Logf("LIVE SEARCH RSS: result_hosts=%q", resultHosts[:min(12, len(resultHosts))])
 		t.Logf("LIVE SEARCH: query=%q provider=%s legacy=%d direct=%d ids=%v", tc.query, p.Host, len(old), len(newIDs), newIDs[:min(len(newIDs), 8)])
 	}
-	if available == 0 {
-		t.Fatal("all anonymous search providers unavailable; no live comparison can be claimed")
+	if found > 0 {
+		return
 	}
-	if found == 0 {
-		t.Fatalf("external site search yielded no publishers (unavailable or ignored site filter=%d/%d); native discovery is tested separately", unavailableSiteSearch, available)
+	// Do not mistake a broken extractor or a changed, unrecognized 200 page
+	// for an outage. Only classify recognized off-site results (and blocked
+	// providers) as unavailable, and independently exercise a real native
+	// discovery route before explicitly skipping the external comparison.
+	if ctx.Err() != nil || !liveSearchUnavailable(observed, available, unavailableSiteSearch, legacyFound, unknownSuccess, found) {
+		t.Fatalf("external search produced no extracted publishers: legacy=%d unrecognized_success=%d unavailable=%d/%d", legacyFound, unknownSuccess, unavailableSiteSearch, available)
 	}
+	native, err := u.autopilotNativeYouTubeSearch("astrophotography tutorials")
+	if err != nil || len(native) == 0 {
+		t.Fatalf("external search unavailable and native fallback returned no publishers: %v", err)
+	}
+	for _, candidate := range native {
+		if _, ok := canonicalYouTubeFeed(candidate.ID); !ok {
+			t.Fatalf("native fallback returned invalid publisher: %q", candidate.ID)
+		}
+	}
+	t.Skipf("external search comparison unavailable (blocked or site filter ignored: %d/%d); native YouTube discovery returned %d valid publishers", unavailableSiteSearch, available, len(native))
 }
 
 // Exercise actual anonymous native endpoints without relying on any
