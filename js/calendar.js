@@ -120,13 +120,12 @@ async function loadCalendar() {
         clearTimeout(historyTimer);
         if (data.history_pending) historyTimer = setTimeout(loadCalendar, 8000);   // прошлые посты каналов собираются в фоне — перечитаем
         const usable = state.connected && state.channels.length > 0;
-        main.hidden = !usable;
+        main.hidden = false;
         empty.hidden = usable;
         main.classList.toggle('is-single', state.channels.length < 2);
-        if (!usable) return;
         state.disabled = calendarDisabledChannels(state.channels, readStore(CHIP_KEY, []));
         renderAll();
-        if (!state.hintsSeen && !readStore(HINT_KEY, false)) showHint();
+        if (usable && !state.hintsSeen && !readStore(HINT_KEY, false)) showHint();
         await refreshPool();   // телефон берёт число Предложки отсюда
         if (request === calendarRequest && isPhone()) scheduleRender();
     } catch (error) {

@@ -287,6 +287,40 @@ try{
     await homePage.keyboard.press('Escape');
     await homePage.locator('.pv').waitFor({state:'hidden'});
     await homePage.close();
+    // The calendar stays usable without connected communities on desktop and
+    // mobile, and refreshes normally when a community is later connected.
+    for (const viewport of [{width:1440,height:900},{width:390,height:844}]) {
+        const calendarPage=await browser.newPage({viewport});
+        calendarPage.on('pageerror',e=>errors.push(e.message));
+        let calendarData={connected:false,channels:[],posts:[],hints_seen:true};
+        await calendarPage.route('**/*',route=>{
+            const url=new URL(route.request().url());
+            if(url.hostname!=='127.0.0.1')return route.abort();
+            if(url.pathname!=='/index.php')return route.continue();
+            const fixtures={calendar:calendarData,calendar_fill_plan:{plan:[]},proposals:{items:[]}};
+            return route.fulfill({json:fixtures[url.searchParams.get('action')]||{}});
+        });
+        await calendarPage.goto('http://127.0.0.1:'+server.address().port+'/home-test');
+        await calendarPage.evaluate(async()=>{
+            const {initializeCore,switchTab}=await import('/js/core.js');
+            const {initializeCalendarTab}=await import('/js/calendar.js');
+            initializeCore(); initializeCalendarTab(); switchTab('calendar-tab');
+        });
+        await calendarPage.locator('#cal-main').waitFor({state:'visible'});
+        await calendarPage.locator(viewport.width<700?'.cal-phone-week':'.cal-days').waitFor({state:'visible'});
+        assert.ok((await calendarPage.locator('#cal-empty').textContent()).includes('Подключите сообщество'));
+        assert.equal(await calendarPage.locator('#cal-empty').isVisible(),true);
+        assert.equal(await calendarPage.locator('.cal-hint-layer').isVisible(),false);
+        calendarData={connected:true,channels:[],posts:[],hints_seen:true};
+        await calendarPage.evaluate(async()=>{const {switchTab}=await import('/js/core.js');switchTab('home-tab');switchTab('calendar-tab');});
+        assert.equal(await calendarPage.locator('#cal-main').isVisible(),true);
+        assert.equal(await calendarPage.locator('#cal-empty').isVisible(),true);
+        calendarData={connected:true,channels:[{id:'c1',title:'Тестовый канал',schedule:{slots:{}}}],posts:[{id:'scheduled',at:Math.floor(Date.now()/1000),channel:'c1',status:'queued',text:'Запланированный пост'}],hints_seen:true};
+        await calendarPage.evaluate(async()=>{const {switchTab}=await import('/js/core.js');switchTab('home-tab');switchTab('calendar-tab');});
+        await calendarPage.locator('#cal-empty').waitFor({state:'hidden'});
+        await calendarPage.locator(viewport.width<700?'.cal-phone-card':'[data-post-key="scheduled"]').waitFor({state:'visible'});
+        await calendarPage.close();
+    }
     // Refreshing source status must preserve an opened, already loaded history.
     const sourcesPage=await browser.newPage({viewport:{width:1440,height:900}});
     sourcesPage.on('pageerror',e=>errors.push(e.message));
